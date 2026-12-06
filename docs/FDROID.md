@@ -4,6 +4,9 @@ Status: **prepared, not submitted, not ready to submit.** Nothing has been sent 
 (commit `7bca71aa2155645b184b4cfcceace2c9cf5c0cde`) is untouched; the changes below are uncommitted and
 only take effect in the *next* release.
 
+The in-app updater (`REQUEST_INSTALL_PACKAGES`) was added after this review. F-Droid builds must not
+update themselves from GitHub, so resolve that before submitting.
+
 ## What is in the repository
 
 | Path | Purpose |

@@ -74,8 +74,6 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.viewpager2.widget.ViewPager2
-import android.content.ActivityNotFoundException
-import androidx.core.net.toUri
 import com.wynh.appapp.updates.GitHubSource
 import com.wynh.appapp.updates.SubappUpdateIndicators
 import com.wynh.appapp.updates.VersionUpdateChecker
@@ -107,6 +105,10 @@ class SubappLibraryActivity : AppCompatActivity() {
         guidedUpdates = com.wynh.appapp.updates.GuidedUpdatesController(this, records,
             changed = { refreshRows(); refreshUpdateIndicators() }, finished = { guidedUpdates = null }, downloader = downloader)
         guidedUpdates?.start()
+    }
+    internal fun reviewHostUpdate(release: VersionUpdateChecker.Release, checker: VersionUpdateChecker = VersionUpdateChecker()) {
+        hostUpdateSheet?.dismiss()
+        hostUpdateSheet = com.wynh.appapp.updates.HostUpdateSheet(this, release, checker).show()
     }
     private var refreshSettingsPermissions: (() -> Unit)? = null
     private var notificationPromptRefused = false
@@ -222,6 +224,7 @@ class SubappLibraryActivity : AppCompatActivity() {
     private var updateCheckBusy = false
     private var hostUpdateRelease: VersionUpdateChecker.Release? = null
     private var detailSheet: BottomSheetDialog? = null
+    private var hostUpdateSheet: BottomSheetDialog? = null
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importApp(uri)
     }
@@ -238,6 +241,7 @@ class SubappLibraryActivity : AppCompatActivity() {
         configDescriptionDraft = savedInstanceState?.getString("config_description").orEmpty()
         hasConfigDraft = restoringConfig != null
 
+        lifecycleScope.launch(Dispatchers.IO) { com.wynh.appapp.updates.HostUpdateController.removeInstalled(application) }
         showLibrary()
         restoringConfig?.let(::showConfigure)
         savedInstanceState?.getString("backup_app_id")?.let(repository::resolve)?.let(::reopenBackup)
@@ -373,6 +377,7 @@ class SubappLibraryActivity : AppCompatActivity() {
         configDialog?.dismiss()
         backupDialog?.dismiss()
         detailSheet?.dismiss(); detailSheet = null
+        hostUpdateSheet?.dismiss(); hostUpdateSheet = null
         librarySettingsDialog?.dismiss(); librarySettingsDialog = null
         guidedUpdates?.stop()
         backupProgress?.dismiss()
@@ -442,12 +447,7 @@ class SubappLibraryActivity : AppCompatActivity() {
             }
         }
         binding.hostUpdateBannerAction.setOnClickListener {
-            val url = hostUpdateRelease?.url ?: return@setOnClickListener
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, R.string.updates_browser_missing, Toast.LENGTH_SHORT).show()
-            }
+            hostUpdateRelease?.let { reviewHostUpdate(it) }
         }
         binding.hostUpdateBannerDismiss.setOnClickListener {
             hostUpdateRelease = null
@@ -597,7 +597,8 @@ class SubappLibraryActivity : AppCompatActivity() {
                     hostNewer = latest?.isNewer(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), BuildConfig.BUILD_TYPE == "dev") == true
                     if (hostNewer && latest != null) {
                         hostUpdateRelease = latest
-                        binding.hostUpdateBannerText.text = getString(R.string.updates_banner_host, latest.version)
+                        binding.hostUpdateBannerText.text = latest.devBuild?.let { getString(R.string.updates_banner_host_dev, it) }
+                            ?: getString(R.string.updates_banner_host, latest.version)
                         binding.hostUpdateBanner.visibility = View.VISIBLE
                     } else {
                         hostUpdateRelease = null
@@ -775,7 +776,8 @@ class SubappLibraryActivity : AppCompatActivity() {
             .show()
         val controller = com.wynh.appapp.updates.SettingsUpdateController(
             this, dialog, records = { repository.list() }, changed = ::refreshUpdateIndicators,
-            review = { librarySettingsDialog?.dismiss(); reviewUpdates(it) }
+            review = { librarySettingsDialog?.dismiss(); reviewUpdates(it) },
+            reviewHost = { librarySettingsDialog?.dismiss(); reviewHostUpdate(it) }
         )
         dialog.setOnDismissListener { controller.close() }
         controller.start()

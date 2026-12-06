@@ -88,7 +88,7 @@ class VersionUpdatesDeviceTest {
         try {
             scenario.onActivity { activity ->
                 dialog = Dialog(activity).apply { setContentView(R.layout.dialog_update_check) }
-                val controller = SettingsUpdateController(activity, dialog, { records }, {}, {}, checker = checker)
+                val controller = SettingsUpdateController(activity, dialog, { records }, {}, {}, {}, checker = checker)
                 dialog.setOnDismissListener { controller.close() }
                 dialog.show()
                 dialog.findViewById<View>(R.id.settings_check_updates).performClick()

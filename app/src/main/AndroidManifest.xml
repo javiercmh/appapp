@@ -2,7 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Permissions, the AI service, notification receivers and the file provider come from :runtime. -->
+    <!-- App² hands a downloaded update of itself to Android's installer, which asks the user. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Other permissions, the AI service, notification receivers and the file provider come from :runtime. -->
     <application
         android:name=".ai.AppAiApplication"
         android:allowBackup="true"

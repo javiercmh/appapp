@@ -1,12 +1,8 @@
 package com.wynh.appapp.updates
 
 import android.app.Dialog
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import androidx.core.net.toUri
 import android.view.View
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
@@ -27,6 +23,7 @@ class SettingsUpdateController(
     private val records: () -> List<SubappRecord>,
     private val changed: () -> Unit,
     private val review: (List<SubappRecord>) -> Unit,
+    private val reviewHost: (VersionUpdateChecker.Release) -> Unit,
     private val checker: VersionUpdateChecker = VersionUpdateChecker(),
 ) {
     private val indicators = SubappUpdateIndicators.of(activity)
@@ -63,10 +60,7 @@ class SettingsUpdateController(
                         else activity.getString(if (newer) R.string.updates_host_new else R.string.updates_host_current, latest.version)
                     if (newer) {
                         release.visibility = View.VISIBLE
-                        release.setOnClickListener {
-                            try { activity.startActivity(Intent(Intent.ACTION_VIEW, latest.url.toUri())) }
-                            catch (_: ActivityNotFoundException) { Toast.makeText(activity, R.string.updates_browser_missing, Toast.LENGTH_SHORT).show() }
-                        }
+                        release.setOnClickListener { dialog.dismiss(); reviewHost(latest) }
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { failed = true; host.setText(R.string.updates_host_failed) }

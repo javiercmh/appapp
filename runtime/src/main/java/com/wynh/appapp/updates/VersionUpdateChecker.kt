@@ -7,7 +7,10 @@ import java.net.URLEncoder
 
 /** Only metadata is fetched here; checking never stages or installs a package. */
 class VersionUpdateChecker(private val connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }) {
-    data class Release(val version: String, val url: String, val devBuild: Long? = null) {
+    /** The installable file of a release; its address is built from the tag, never taken from the response. */
+    data class Apk(val url: String, val size: Long, val sha256: String)
+    /** [notes] is the release's Markdown text; [apk] is null when the release has no verifiable APK. */
+    data class Release(val version: String, val url: String, val devBuild: Long? = null, val tag: String = version, val notes: String = "", val apk: Apk? = null) {
         fun isNewer(installed: String, installedBuild: Long, dev: Boolean): Boolean =
             if (dev) devBuild != null && devBuild > installedBuild
             else (UpdateReviewCopy.compareVersions(version, installed) ?: error("Couldn't compare App² versions")) > 0
@@ -40,6 +43,10 @@ class VersionUpdateChecker(private val connect: (URL) -> HttpURLConnection = { i
         }
         error("Too many releases to determine the latest Dev build")
     }
+
+    /** Commit subjects between two published Dev builds, for an update's What's new. */
+    fun devChanges(installedBuild: Long, release: Release): List<String> = UpdateReviewCopy.whatsNew(
+        Comparison.parse(get("https://api.github.com/repos/javiercmh/appapp/compare/dev-$installedBuild...${release.tag}", COMPARE_LIMIT)))
 
     fun subappPackage(source: GitHubSource): PublishedPackage {
         val branch = URLEncoder.encode(source.branch, "UTF-8").replace("+", "%20")
@@ -133,11 +140,21 @@ class VersionUpdateChecker(private val connect: (URL) -> HttpURLConnection = { i
             val tag = obj.get("tag_name").asString
             if (dev) {
                 val build = Regex("dev-([0-9]+)").matchEntire(tag)?.groupValues?.get(1)?.toLongOrNull() ?: return null
-                return Release(tag, "https://github.com/javiercmh/appapp/releases/tag/$tag", build)
+                return Release(tag, "https://github.com/javiercmh/appapp/releases/tag/$tag", build, tag, apk = apk(obj, tag, "app2-dev.apk"))
             }
             require(Regex("v?[0-9]+(?:\\.[0-9]+)*").matches(tag) && UpdateReviewCopy.compareVersions(tag, tag) != null) { "Unrecognized release version" }
             // Construct a trusted destination; never open an arbitrary response URL.
-            return Release(tag.removePrefix("v"), "https://github.com/javiercmh/appapp/releases/tag/$tag")
+            val version = tag.removePrefix("v")
+            return Release(version, "https://github.com/javiercmh/appapp/releases/tag/$tag", tag = tag,
+                notes = obj.get("body")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(), apk = apk(obj, tag, "AppApp-$version.apk"))
         }
+
+        private fun apk(release: com.google.gson.JsonObject, tag: String, name: String): Apk? = runCatching {
+            val asset = release.getAsJsonArray("assets").map { it.asJsonObject }.single { it.get("name").asString == name }
+            val sha256 = requireNotNull(Regex("sha256:([0-9a-f]{64})").matchEntire(asset.get("digest").asString)).groupValues[1]
+            val size = asset.get("size").asLong
+            require(size in 1..HostUpdateDownloader.MAX_BYTES)
+            Apk("https://github.com/javiercmh/appapp/releases/download/$tag/$name", size, sha256)
+        }.getOrNull()
     }
 }

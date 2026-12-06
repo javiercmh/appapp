@@ -83,7 +83,11 @@ production app accepts (see [subapp updates](SUBAPP_UPDATES.md)).
 Existing tags are never replaced, so rerunning an already published run fails at
 release creation rather than silently replacing a download.
 
-On your phone, open the prerelease, download `app2-dev.apk`, and open it. Android
+An installed App² Dev updates itself: tap `↻`, then **Review** and **Download and
+install**. It downloads exactly `app2-dev.apk` and lists the commits between the two
+`dev-N` tags, so keep that file name and the tags.
+
+For a first install, on your phone, open the prerelease, download `app2-dev.apk`, and open it. Android
 may ask you to allow installations from that browser or file manager. App² Dev
 appears beside App². Future Dev APKs update Dev and preserve its data when signed
 with the same Dev key. These prereleases are explicitly not marked Latest.
