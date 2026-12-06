@@ -22,7 +22,8 @@ object WorkspaceOperations {
             try { return synchronized(WorkspaceLocks.forWorkspace(root)) { operation() } }
             finally { thread = null }
         }
-        override fun close() { owners.remove(key, this) }
+        // Whatever the operation wrote, the bridge's cached quota figure is recounted next time.
+        override fun close() { WorkspaceUsage.forget(root); owners.remove(key, this) }
     }
 
     /**

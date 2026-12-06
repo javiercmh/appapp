@@ -182,4 +182,97 @@ class BridgeWorkspaceFilesTest {
         assertFalse(files(root).writeText("data/sub", "x"))
         assertTrue(File(root, "data/sub").isDirectory)
     }
+
+    @Test fun nearTheQuotaEveryRefusalIsDecidedByAnExactCount() {
+        val root = workspace()
+        val bridge = files(root)
+        val filler = File(root, "filler.bin")
+        RandomAccessFile(filler, "rw").use { it.setLength((BridgeFileLimits.WORKSPACE_QUOTA_BYTES * 0.95).toLong()) }
+        assertTrue(bridge.writeText("a.json", "1"))
+        // An untracked writer fills the rest; the cached figure does not know, but it is above the
+        // exact-count margin, so the next write is counted again and refused.
+        RandomAccessFile(filler, "rw").use { it.setLength(BridgeFileLimits.WORKSPACE_QUOTA_BYTES - 5) }
+        assertFalse(bridge.writeText("b.json", "123456"))
+        assertFalse(File(root, "b.json").exists())
+    }
+
+    @Test fun cachedQuotaIsRecountedAfterAWorkspaceOperationOrWhenStale() {
+        val root = workspace()
+        val bridge = files(root)
+        assertTrue(bridge.writeText("a.json", "1"))
+        val filler = File(root, "filler.bin")
+        RandomAccessFile(filler, "rw").use { it.setLength(BridgeFileLimits.WORKSPACE_QUOTA_BYTES - 5) }
+        WorkspaceOperations.run(root, replacement = false) { }
+        assertFalse("an operation clears the cached figure", bridge.writeText("b.json", "123456"))
+
+        filler.delete()
+        assertTrue(bridge.writeText("c.json", "1"))
+        RandomAccessFile(filler, "rw").use { it.setLength(BridgeFileLimits.WORKSPACE_QUOTA_BYTES - 5) }
+        val clock = WorkspaceUsage.clock
+        try {
+            val now = System.nanoTime()
+            WorkspaceUsage.clock = { now + WorkspaceUsage.MAX_AGE_NANOS + 1 }
+            assertFalse("a stale figure is recounted", bridge.writeText("d.json", "123456"))
+        } finally { WorkspaceUsage.clock = clock }
+    }
+
+    @Test fun cachedQuotaFollowsBridgeWritesAndDeletes() {
+        val root = workspace()
+        val bridge = files(root)
+        assertTrue(bridge.writeText("a.json", "12345"))
+        assertTrue(bridge.writeText("a.json", "123"))
+        assertTrue(bridge.writeText("b.json", "1234567"))
+        assertTrue(bridge.delete("b.json"))
+        assertEquals(WorkspaceFiles.usedBytes(root), WorkspaceUsage.current(root, 0))
+    }
+
+    @Test fun appendAddsWholeLinesAndRepairsAnUnterminatedLastLine() {
+        val root = workspace()
+        val bridge = files(root)
+        assertTrue(bridge.appendText("data/events.jsonl", "{\"a\":1}", 4096))
+        assertTrue(bridge.appendText("data/events.jsonl", "{\"a\":2}\n", 4096))
+        assertEquals("{\"a\":1}\n{\"a\":2}\n", File(root, "data/events.jsonl").readText())
+        // An interrupted append left a partial line: the next line starts on its own line.
+        File(root, "data/events.jsonl").appendText("{\"a\":")
+        assertTrue(bridge.appendText("data/events.jsonl", "{\"a\":3}", 4096))
+        assertEquals(listOf("{\"a\":1}", "{\"a\":2}", "{\"a\":", "{\"a\":3}"), File(root, "data/events.jsonl").readLines())
+    }
+
+    @Test fun appendTrimsOldestWholeLinesPastTheLimit() {
+        val root = workspace()
+        val bridge = files(root)
+        val lines = (0 until 400).map { "{\"n\":$it,\"pad\":\"" + "x".repeat(20) + "\"}" }
+        lines.forEach { assertTrue(bridge.appendText("events.jsonl", it, 4096)) }
+        val kept = File(root, "events.jsonl").readText()
+        assertTrue(kept.length <= 4096)
+        assertTrue(kept.endsWith("\n"))
+        val keptLines = kept.trimEnd('\n').split('\n')
+        // Only whole lines, newest last, contiguous with the end of what was appended.
+        assertEquals(lines.takeLast(keptLines.size), keptLines)
+        assertTrue(keptLines.size > 10)
+    }
+
+    @Test fun appendClampsTheLimitAndRefusesBadInput() {
+        val root = workspace()
+        val bridge = files(root)
+        assertFalse(bridge.appendText("a.jsonl", "", 4096))
+        assertFalse(bridge.appendText("a.jsonl", "x".repeat(BridgeFileLimits.MAX_APPEND_BYTES.toInt() + 1), 4096))
+        assertFalse(bridge.appendText("../a.jsonl", "x", 4096))
+        File(root, "dir.jsonl").mkdirs()
+        assertFalse(bridge.appendText("dir.jsonl", "x", 4096))
+        // A limit below the minimum is raised to it, so a line still fits.
+        repeat(200) { assertTrue(bridge.appendText("b.jsonl", "y".repeat(40), 1)) }
+        val size = File(root, "b.jsonl").length()
+        assertTrue(size in 1..BridgeFileLimits.MIN_APPEND_FILE_BYTES)
+        assertFalse(File(root, "a.jsonl").exists())
+    }
+
+    @Test fun appendCountsAgainstTheQuota() {
+        val root = workspace()
+        val bridge = files(root)
+        RandomAccessFile(File(root, "filler.bin"), "rw").use { it.setLength(BridgeFileLimits.WORKSPACE_QUOTA_BYTES - 4) }
+        assertTrue(bridge.appendText("a.jsonl", "12", 4096))
+        assertFalse(bridge.appendText("a.jsonl", "34", 4096))
+        assertEquals("12\n", File(root, "a.jsonl").readText())
+    }
 }

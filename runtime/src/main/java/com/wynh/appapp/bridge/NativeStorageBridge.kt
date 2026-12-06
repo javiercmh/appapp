@@ -64,7 +64,9 @@ class NativeStorageBridge(
             "removeState" to BridgeMethod(s) { removeState(it[0] as String) },
             "clearAllState" to BridgeMethod { clearAllState() },
             "writeFile" to BridgeMethod(s, s) { writeFile(it[0] as String, it[1] as String) },
+            AWAIT_ASYNC_WRITES to BridgeMethod(s, i) { awaitAsyncReceived(it[0] as String, it[1] as Int); true },
             "readFile" to BridgeMethod(s) { readFile(it[0] as String) },
+            "appendFile" to BridgeMethod(s, s, i) { appendFile(it[0] as String, it[1] as String, it[2] as Int) },
             "writeFileBase64" to BridgeMethod(s, s) { writeFileBase64(it[0] as String, it[1] as String) },
             "readFileBase64" to BridgeMethod(s) { readFileBase64(it[0] as String) },
             "fileExists" to BridgeMethod(s) { fileExists(it[0] as String) },
@@ -132,7 +134,74 @@ class NativeStorageBridge(
 
     private fun bridgeFiles() = BridgeWorkspaceFiles(workspaceDir, ::log)
 
+    private val asyncWrites = AsyncWriteQueue.forWorkspace(appWorkspaceDir)
+
+    /** Highest `writeFileAsync` sequence number received per document, for [awaitAsyncReceived]. */
+    private val asyncReceived = object : LinkedHashMap<String, Int>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?) = size > 32
+    }
+    private val asyncReceivedLock = Object()
+
+    /**
+     * Queues one `writeFileAsync` body that arrived through [AsyncFileChannel]: UTF-8 bytes from
+     * [offset] to the end of [frame]. [done] receives the outcome on the queue's thread. A write
+     * refused before queueing (stale page, too much text queued) reports false at once.
+     */
+    fun writeUtf8Async(document: String, sequence: Int, fileName: String, frame: ByteArray, offset: Int, done: (Boolean) -> Unit) {
+        try {
+            if (workspaceUnavailable()) { done(false); return }
+            val queued = asyncWrites.submit((frame.size - offset).toLong()) {
+                done(runCatching { writeUtf8Now(fileName, frame.copyOfRange(offset, frame.size)) }.getOrDefault(false))
+            }
+            if (!queued) {
+                log("[Storage Error] Refused asynchronous write of '${com.wynh.appapp.workspace.WorkspaceFiles.printable(fileName)}': earlier asynchronous writes are still pending")
+                done(false)
+            }
+        } finally {
+            synchronized(asyncReceivedLock) {
+                if ((asyncReceived[document] ?: 0) < sequence) asyncReceived[document] = sequence
+                asyncReceivedLock.notifyAll()
+            }
+        }
+    }
+
+    /**
+     * Called by the shim before a synchronous file call while its document has `writeFileAsync`
+     * calls in flight: waits until message [sequence] has been received and queued, so the
+     * synchronous call (which then waits for the queue) cannot overtake it. Bounded by a timeout
+     * because the message travels on another channel.
+     */
+    fun awaitAsyncReceived(document: String, sequence: Int) {
+        val deadline = System.nanoTime() + ASYNC_RECEIVE_TIMEOUT_NANOS
+        synchronized(asyncReceivedLock) {
+            while ((asyncReceived[document] ?: 0) < sequence) {
+                val remaining = (deadline - System.nanoTime()) / 1_000_000
+                if (remaining <= 0) {
+                    // Never wait for the same lost message twice.
+                    asyncReceived[document] = sequence
+                    log("[Storage Warning] An asynchronous write did not arrive in time; continuing")
+                    return
+                }
+                asyncReceivedLock.wait(remaining)
+            }
+        }
+    }
+
+    private fun writeUtf8Now(fileName: String, bytes: ByteArray): Boolean {
+        if (workspaceUnavailable()) return false
+        return synchronized(com.wynh.appapp.updates.WorkspaceLocks.forWorkspace(appWorkspaceDir)) {
+            if (workspaceUnavailable()) return@synchronized false
+            try {
+                bridgeFiles().writeUtf8(fileName, bytes)
+            } catch (e: Exception) {
+                log("[Storage Error] Failed to write file: ${e.message}")
+                false
+            }
+        }
+    }
+
     fun writeFile(fileName: String, content: String): Boolean {
+        asyncWrites.awaitIdle()
         if (workspaceUnavailable()) return false
         return synchronized(com.wynh.appapp.updates.WorkspaceLocks.forWorkspace(appWorkspaceDir)) {
             if (workspaceUnavailable()) return@synchronized false
@@ -145,7 +214,23 @@ class NativeStorageBridge(
         }
     }
 
+    /** Appends whole lines to a bounded event-log file; see [BridgeWorkspaceFiles.appendText]. */
+    fun appendFile(fileName: String, content: String, maxBytes: Int): Boolean {
+        asyncWrites.awaitIdle()
+        if (workspaceUnavailable()) return false
+        return synchronized(com.wynh.appapp.updates.WorkspaceLocks.forWorkspace(appWorkspaceDir)) {
+            if (workspaceUnavailable()) return@synchronized false
+            try {
+                bridgeFiles().appendText(fileName, content, maxBytes.toLong())
+            } catch (e: Exception) {
+                log("[Storage Error] Failed to append to file: ${e.message}")
+                false
+            }
+        }
+    }
+
     fun readFile(fileName: String): String {
+        asyncWrites.awaitIdle()
         if (workspaceUnavailable()) return ""
         return synchronized(com.wynh.appapp.updates.WorkspaceLocks.forWorkspace(appWorkspaceDir)) {
             if (workspaceUnavailable()) return@synchronized ""
@@ -167,6 +252,7 @@ class NativeStorageBridge(
      * simply reference it: `<img src="assets/photo_123.jpg">`.
      */
     fun writeFileBase64(fileName: String, base64: String): Boolean {
+        asyncWrites.awaitIdle()
         if (workspaceUnavailable()) return false
         return synchronized(com.wynh.appapp.updates.WorkspaceLocks.forWorkspace(appWorkspaceDir)) {
             if (workspaceUnavailable()) return@synchronized false
@@ -184,6 +270,7 @@ class NativeStorageBridge(
      * Encoded without line wrapping so the result is safe to hand to `atob()` or embed in a `data:` URL.
      */
     fun readFileBase64(fileName: String): String {
+        asyncWrites.awaitIdle()
         if (workspaceUnavailable()) return ""
         return synchronized(com.wynh.appapp.updates.WorkspaceLocks.forWorkspace(appWorkspaceDir)) {
             if (workspaceUnavailable()) return@synchronized ""
@@ -197,6 +284,7 @@ class NativeStorageBridge(
     }
 
     fun fileExists(fileName: String): Boolean {
+        asyncWrites.awaitIdle()
         if (workspaceUnavailable()) return false
         return synchronized(com.wynh.appapp.updates.WorkspaceLocks.forWorkspace(appWorkspaceDir)) {
             if (workspaceUnavailable()) return@synchronized false
@@ -209,6 +297,7 @@ class NativeStorageBridge(
     }
 
     fun deleteFile(fileName: String): Boolean {
+        asyncWrites.awaitIdle()
         if (workspaceUnavailable()) return false
         return synchronized(com.wynh.appapp.updates.WorkspaceLocks.forWorkspace(appWorkspaceDir)) {
             if (workspaceUnavailable()) return@synchronized false
@@ -222,6 +311,7 @@ class NativeStorageBridge(
     }
 
     fun listFiles(): String {
+        asyncWrites.awaitIdle()
         if (workspaceUnavailable()) return "[]"
         return synchronized(com.wynh.appapp.updates.WorkspaceLocks.forWorkspace(appWorkspaceDir)) {
             if (workspaceUnavailable()) return@synchronized "[]"
@@ -245,6 +335,7 @@ class NativeStorageBridge(
     // --- Storage & System Telemetry ---
 
     fun getStorageStats(): String {
+        asyncWrites.awaitIdle()
         if (workspaceUnavailable()) return "{}"
         return synchronized(com.wynh.appapp.updates.WorkspaceLocks.forWorkspace(appWorkspaceDir)) {
             if (workspaceUnavailable()) return@synchronized "{}"
@@ -504,6 +595,22 @@ class NativeStorageBridge(
     }
 
     companion object {
+        /** Internal method the shim calls before synchronous file calls; not part of the public objects. */
+        const val AWAIT_ASYNC_WRITES = "__awaitAsyncWrites"
+        private const val ASYNC_RECEIVE_TIMEOUT_NANOS = 10_000_000_000L
+
+        /** Methods that touch workspace files; the shim orders them after pending asynchronous writes. */
+        val FILE_METHODS = setOf(
+            "writeFile", "readFile", "appendFile", "writeFileBase64", "readFileBase64", "fileExists", "deleteFile",
+            "listFiles", "getStorageStats", "getWorkspaceFiles", "readWorkspaceFile", "writeWorkspaceFile", "workspaceFileExists"
+        )
+
+        /** True for error and warning lines (`[Storage Error] …`), which belong in `app.log`. */
+        fun isProblemLine(line: String): Boolean {
+            val tag = line.substringBefore(']', "")
+            return line.startsWith('[') && (tag.endsWith(" Error") || tag.endsWith(" Warning"))
+        }
+
         const val CHANNEL_ID = "appapp_notifications"
         const val CHANNEL_NAME = "App² Notifications"
         private const val ALARM_PREFS = "runtime_scheduled_alarms"

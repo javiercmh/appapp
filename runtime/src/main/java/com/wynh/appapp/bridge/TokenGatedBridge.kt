@@ -46,7 +46,45 @@ class TokenGatedBridge(
         }
     }
 
+    /**
+     * Fast path for methods whose parameters are all strings ([textMethods]). Arguments arrive as
+     * plain strings and the result is tagged rather than JSON-encoded, so a large file body is not
+     * stringified, escaped and parsed again on each side. [b] is null for one-parameter methods.
+     * Returns `s<text>`, `t`, `f`, `j<json>` for other result types, or `e<error>`.
+     */
+    @JavascriptInterface
+    fun callText(token: String?, method: String?, a: String?, b: String?): String {
+        if (!tokenMatches(this.token, token)) {
+            if (!rejectionLogged) {
+                rejectionLogged = true
+                onLog("[Bridge Warning] Rejected a native bridge call from a frame without bridge access.")
+            }
+            return "eBridge access denied"
+        }
+        val target = method?.let(methods::get)?.takeIf { isTextMethod(it) } ?: return "eMethod not found"
+        val args = when (target.params.size) {
+            1 -> if (a != null && b == null) listOf(a) else null
+            2 -> if (a != null && b != null) listOf(a, b) else null
+            else -> null
+        } ?: return "eInvalid arguments for $method"
+        return try {
+            when (val value = target.invoke(args)) {
+                is String -> "s$value"
+                true -> "t"
+                false -> "f"
+                else -> "j" + gson.toJson(value)
+            }
+        } catch (e: Exception) {
+            onLog("[Bridge Error] $method failed: ${e.message}")
+            "eJava exception was raised during method invocation"
+        }
+    }
+
     companion object {
+        /** Methods eligible for [callText]: one or two parameters, all strings. */
+        fun isTextMethod(method: BridgeMethod): Boolean =
+            method.params.size in 1..2 && method.params.all { it == ArgType.STRING }
+
         /** Name of the raw interface; the shim deletes it from `window` before page scripts run. */
         const val INTERFACE_NAME = "__app2NativeBridge"
         val PUBLIC_NAMES = listOf("AndroidStorage", "AndroidMemory", "AndroidNotification")
@@ -93,18 +131,50 @@ class TokenGatedBridge(
          * the three historical synchronous objects with the same method names, arity checks and
          * return values.
          */
-        fun shimScript(token: String, methods: Map<String, BridgeMethod>): String {
-            val arity = gson.toJson(methods.mapValues { it.value.params.size })
+        fun shimScript(
+            token: String,
+            methods: Map<String, BridgeMethod>,
+            asyncChannel: String? = null,
+            fileMethods: Set<String> = emptySet()
+        ): String {
+            // Names starting with `_` are internal to the shim and absent from the public objects.
+            val arity = gson.toJson(methods.filterKeys { !it.startsWith("_") }.mapValues { it.value.params.size })
+            val text = gson.toJson(methods.filterValues(::isTextMethod).mapValues { true })
+            val files = gson.toJson(fileMethods.filter { it in methods }.associateWith { true })
+            val barrier = gson.toJson(methods.keys.firstOrNull { it == "__awaitAsyncWrites" })
             return """(function(){'use strict';
 var raw=window.$INTERFACE_NAME,token=${gson.toJson(token)},stringify=JSON.stringify,parse=JSON.parse,slice=Array.prototype.slice;
 try{delete window.$INTERFACE_NAME;}catch(e){}
 if(!raw||typeof raw.call!=='function')return;
-var arity=$arity,api={};
+var arity=$arity,text=$text,files=$files,barrier=$barrier,fast=typeof raw.callText==='function',api={};
+var doc=Math.random().toString(36).slice(2)+Date.now().toString(36),seq=0,pending=0,waiting={};
 Object.keys(arity).forEach(function(name){api[name]=function(){
 if(arguments.length!==arity[name])throw new Error('Method not found');
+if(pending>0&&barrier&&files[name]===true){try{raw.call(token,barrier,stringify([doc,seq]));}catch(e){}}
+var a=arguments[0],b=arguments[1];
+if(fast&&text[name]===true&&typeof a==='string'&&(arity[name]===1||typeof b==='string')){
+var t=raw.callText(token,name,a,arity[name]===2?b:null),k=t.charAt(0);
+if(k==='s')return t.slice(1);if(k==='t')return true;if(k==='f')return false;if(k==='j')return parse(t.slice(1));
+throw new Error(t.slice(1));}
 var r=parse(raw.call(token,name,stringify(slice.call(arguments))));
 if(!r.ok)throw new Error(r.error);
 return r.value;};});
+var channelName=${gson.toJson(asyncChannel)},channel=null,encoder=typeof TextEncoder==='function'?new TextEncoder():null;
+function asyncChannel(){
+if(channel===null){channel=channelName&&encoder&&window[channelName]&&typeof window[channelName].postMessage==='function'?window[channelName]:false;
+if(channel)channel.addEventListener('message',function(e){var m;try{m=parse(e.data);}catch(x){return;}
+var r=m&&waiting[m.id];if(r){delete waiting[m.id];pending--;r(m.ok===true);}});}
+return channel;}
+if(typeof api.writeFile==='function')api.writeFileAsync=function(path,content){
+if(arguments.length!==2)throw new Error('Method not found');
+var c=asyncChannel();
+if(!c||typeof path!=='string'||typeof content!=='string'||content.length>${com.wynh.appapp.workspace.BridgeFileLimits.MAX_TEXT_BYTES}){
+try{return Promise.resolve(api.writeFile(path,content));}catch(e){return Promise.reject(e);}}
+var id='a'+(seq+1),head=encoder.encode(stringify({id:id,doc:doc,seq:seq+1,path:path})),body=encoder.encode(content),frame=new Uint8Array(4+head.length+body.length);
+new DataView(frame.buffer).setUint32(0,head.length);frame.set(head,4);frame.set(body,4+head.length);
+var p=new Promise(function(resolve){waiting[id]=resolve;});
+try{c.postMessage(frame.buffer);}catch(e){delete waiting[id];return Promise.reject(e);}
+seq++;pending++;return p;};
 Object.freeze(api);
 ${gson.toJson(PUBLIC_NAMES)}.forEach(function(n){window[n]=api;});
 })();"""

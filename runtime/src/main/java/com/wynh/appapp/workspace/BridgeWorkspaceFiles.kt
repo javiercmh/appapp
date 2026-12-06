@@ -35,8 +35,52 @@ object BridgeFileLimits {
     /** Largest raw base64 argument accepted before decoding (about 6 MiB decoded, plus a data-URL prefix). */
     const val MAX_BASE64_CHARS = 8_400_000
 
+    /** Largest UTF-8 text accepted by one `appendFile` call. */
+    const val MAX_APPEND_BYTES = 64L * 1024
+
+    /** Range that the `maxBytes` argument of `appendFile` is clamped to. */
+    const val MIN_APPEND_FILE_BYTES = 4L * 1024
+    const val DEFAULT_APPEND_FILE_BYTES = 1L * 1024 * 1024
+
     /** Total size of all regular files in one workspace after a bridge write completes. */
     const val WORKSPACE_QUOTA_BYTES = 512L * 1024 * 1024
+}
+
+/**
+ * Cached quota usage per workspace, so a bridge write does not add up every file each time.
+ * Bridge writes and deletes adjust the cached figure by their own delta. Writers that bypass the
+ * bridge (log appends, replacements, single-file saves) make it drift, so it is recounted exactly
+ * when the workspace generation changed, when it is older than [MAX_AGE_NANOS], or when a write
+ * would bring it within [EXACT_MARGIN] of the quota: a refusal is always decided by an exact count.
+ * Callers hold the workspace lock.
+ */
+internal object WorkspaceUsage {
+    private class Entry(var bytes: Long, val version: Long, val countedAt: Long)
+    private val entries = java.util.concurrent.ConcurrentHashMap<String, Entry>()
+    const val MAX_AGE_NANOS = 30_000_000_000L
+    const val EXACT_MARGIN = 0.9
+
+    @androidx.annotation.VisibleForTesting
+    internal var clock: () -> Long = System::nanoTime
+
+    /** Bytes in use, counted exactly unless a fresh cached figure leaves room for [incoming] more. */
+    fun current(root: File, incoming: Long): Long {
+        val key = root.canonicalPath
+        val version = WorkspaceOperations.version(root)
+        val cached = entries[key]
+        val fresh = cached != null && cached.version == version && clock() - cached.countedAt < MAX_AGE_NANOS
+        if (fresh && cached!!.bytes + incoming <= BridgeFileLimits.WORKSPACE_QUOTA_BYTES * EXACT_MARGIN) return cached.bytes
+        val exact = WorkspaceFiles.usedBytes(root)
+        entries[key] = Entry(exact, version, clock())
+        return exact
+    }
+
+    /** Applies a completed bridge change of [delta] bytes to the cached figure, if there is one. */
+    fun adjust(root: File, delta: Long) {
+        entries[root.canonicalPath]?.let { it.bytes = maxOf(0L, it.bytes + delta) }
+    }
+
+    fun forget(root: File) { entries.remove(root.canonicalPath) }
 }
 
 /**
@@ -75,6 +119,85 @@ class BridgeWorkspaceFiles(
             log("[Storage] Wrote ${content.length} chars to workspace file '${path.relative}' (${bytes.size} bytes)")
             true
         } else false
+    }
+
+    /**
+     * Appends [content] as one or more whole lines (a final newline is added when missing). When
+     * the file would grow past [maxBytes] (clamped to [BridgeFileLimits.MIN_APPEND_FILE_BYTES] ..
+     * [BridgeFileLimits.MAX_TEXT_BYTES]), the oldest whole lines are dropped so that about half of
+     * it remains, and the result is published atomically. A file that does not end in a newline
+     * (an interrupted append, or text written by `writeFile`) gets one first, so a damaged last
+     * line never merges with the new one.
+     */
+    fun appendText(rawPath: String, content: String, maxBytes: Long): Boolean {
+        if (content.isEmpty()) return refuse("append", rawPath, "empty content")
+        if (content.length > BridgeFileLimits.MAX_APPEND_BYTES) {
+            return refuse("append", rawPath, "content exceeds ${BridgeFileLimits.MAX_APPEND_BYTES} bytes")
+        }
+        val line = (if (content.endsWith('\n')) content else content + "\n").toByteArray(StandardCharsets.UTF_8)
+        if (line.size > BridgeFileLimits.MAX_APPEND_BYTES) {
+            return refuse("append", rawPath, "content exceeds ${BridgeFileLimits.MAX_APPEND_BYTES} bytes")
+        }
+        val limit = maxBytes.coerceIn(BridgeFileLimits.MIN_APPEND_FILE_BYTES, BridgeFileLimits.MAX_TEXT_BYTES)
+        val path = resolveOrLog("append", rawPath) ?: return false
+        val target = path.file.toPath()
+        return try {
+            if (Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
+                return refuse("append", path.relative, "a directory exists at this path")
+            }
+            val existing = if (Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) Files.size(target) else 0L
+            val separator = existing > 0 && lastByte(path.file) != '\n'.code.toByte()
+            val added = line.size + (if (separator) 1 else 0)
+            val kept: ByteArray? = if (existing + added > limit) tailLines(path.file, existing, limit / 2 - line.size) else null
+            val newSize = kept?.let { it.size.toLong() + line.size } ?: (existing + added)
+            val usage = WorkspaceUsage.current(root, newSize - existing)
+            if (usage - existing + newSize > BridgeFileLimits.WORKSPACE_QUOTA_BYTES) {
+                return refuse("append", path.relative, "workspace quota of ${BridgeFileLimits.WORKSPACE_QUOTA_BYTES} bytes would be exceeded ($usage bytes used)")
+            }
+            if (kept != null) {
+                WorkspaceFiles(root).writeBytes(path.relative, kept + line)
+            } else {
+                path.file.parentFile?.let { parent ->
+                    if (!parent.isDirectory && !parent.mkdirs()) return refuse("append", path.relative, "could not create parent directory")
+                }
+                java.io.FileOutputStream(path.file, true).use { output ->
+                    if (separator) output.write('\n'.code)
+                    output.write(line)
+                    output.fd.sync()
+                }
+            }
+            WorkspaceUsage.adjust(root, newSize - existing)
+            true
+        } catch (e: Exception) {
+            log("[Storage Error] Failed to append to file '${path.relative}': ${e.message}")
+            false
+        }
+    }
+
+    private fun lastByte(file: File): Byte = java.io.RandomAccessFile(file, "r").use { it.seek(it.length() - 1); it.readByte() }
+
+    /** The newest whole lines of [file] that fit in [budget] bytes, ending in a newline (or empty). */
+    private fun tailLines(file: File, size: Long, budget: Long): ByteArray {
+        if (budget <= 0 || size == 0L) return ByteArray(0)
+        val window = minOf(size, budget)
+        val bytes = ByteArray(window.toInt())
+        java.io.RandomAccessFile(file, "r").use { it.seek(size - window); it.readFully(bytes) }
+        // Drop the partial first line unless the window starts exactly at a line boundary.
+        val startsAtLine = window == size || java.io.RandomAccessFile(file, "r").use { it.seek(size - window - 1); it.readByte() } == '\n'.code.toByte()
+        val start = if (startsAtLine) 0 else bytes.indexOf('\n'.code.toByte()) + 1
+        if (start <= 0 && !startsAtLine) return ByteArray(0)
+        val tail = bytes.copyOfRange(start, bytes.size)
+        return if (tail.isEmpty() || tail.last() == '\n'.code.toByte()) tail else tail + '\n'.code.toByte()
+    }
+
+    /** Writes UTF-8 bytes received for a text file (`writeFileAsync`), with the text limits. */
+    fun writeUtf8(rawPath: String, bytes: ByteArray): Boolean {
+        if (bytes.size > BridgeFileLimits.MAX_TEXT_BYTES) {
+            return refuse("write", rawPath, "content exceeds ${BridgeFileLimits.MAX_TEXT_BYTES} bytes")
+        }
+        if (!WorkspaceFiles.isValidUtf8(bytes)) return refuse("write", rawPath, "content is not valid UTF-8")
+        val path = resolveOrLog("write", rawPath) ?: return false
+        return store(path, bytes)
     }
 
     fun readText(rawPath: String): String {
@@ -127,7 +250,9 @@ class BridgeWorkspaceFiles(
         val target = path.file.toPath()
         if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) return false
         return try {
+            val size = Files.size(target)
             Files.delete(target)
+            WorkspaceUsage.adjust(root, -size)
             log("[Storage] Deleted file '${path.relative}': true")
             val rootFile = root.canonicalFile
             var parent = path.file.parentFile
@@ -157,7 +282,7 @@ class BridgeWorkspaceFiles(
                 return refuse("write", path.relative, "a directory exists at this path")
             }
             val existing = if (Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) Files.size(target) else 0L
-            val usage = WorkspaceFiles.usedBytes(root)
+            val usage = WorkspaceUsage.current(root, bytes.size - existing)
             if (usage - existing + bytes.size > BridgeFileLimits.WORKSPACE_QUOTA_BYTES) {
                 return refuse(
                     "write", path.relative,
@@ -170,6 +295,7 @@ class BridgeWorkspaceFiles(
                 }
             }
             WorkspaceFiles(root).writeBytes(path.relative, bytes)
+            WorkspaceUsage.adjust(root, bytes.size - existing)
             true
         } catch (e: Exception) {
             log("[Storage Error] Failed to write file '${path.relative}': ${e.message}")

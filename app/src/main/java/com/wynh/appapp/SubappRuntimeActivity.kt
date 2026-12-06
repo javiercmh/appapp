@@ -108,6 +108,8 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
         val log: (String) -> Unit = { com.wynh.appapp.workspace.WorkspaceLog.append(applicationContext, record.workspaceDir, it) }
         val bridge = NativeStorageBridge(
             this, record.id, record.workspaceDir,
+            // Refusals and failures reach app.log; routine success lines would churn it on every save.
+            onLogListener = { if (NativeStorageBridge.isProblemLine(it)) log(it) },
             onRequestNotificationPermission = {
                 if (android.os.Build.VERSION.SDK_INT >= 33) runOnUiThread {
                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)

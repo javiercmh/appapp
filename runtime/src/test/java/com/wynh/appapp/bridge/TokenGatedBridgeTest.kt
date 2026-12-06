@@ -11,7 +11,10 @@ class TokenGatedBridgeTest {
         "write" to BridgeMethod(ArgType.STRING, ArgType.STRING) { calls += it; true },
         "schedule" to BridgeMethod(ArgType.INT, ArgType.STRING) { calls += it; it[0] },
         "toggle" to BridgeMethod(ArgType.BOOLEAN) { calls += it; "done" },
-        "fail" to BridgeMethod { error("boom") }
+        "fail" to BridgeMethod { error("boom") },
+        "read" to BridgeMethod(ArgType.STRING) { calls += it; "body \"quoted\"" },
+        "stats" to BridgeMethod(ArgType.STRING) { mapOf("n" to 1) },
+        "explode" to BridgeMethod(ArgType.STRING) { error("boom") }
     ))
 
     private fun result(json: String) = JsonParser.parseString(json).asJsonObject
@@ -72,5 +75,55 @@ class TokenGatedBridgeTest {
         assertTrue(script.contains("delete window.${TokenGatedBridge.INTERFACE_NAME}"))
         assertTrue(script.contains("{\"loadState\":2}"))
         for (name in TokenGatedBridge.PUBLIC_NAMES) assertTrue(script.contains("\"$name\""))
+    }
+
+    @Test fun `text fast path needs the token and dispatches strings without JSON wrapping`() {
+        for (bad in listOf(null, "", TokenGatedBridge.newToken())) assertEquals('e', bridge.callText(bad, "write", "a", "b")[0])
+        assertTrue(calls.isEmpty())
+        assertEquals("t", bridge.callText(token, "write", "data/a.json", "{\"a\":1}"))
+        assertEquals(listOf<Any>("data/a.json", "{\"a\":1}"), calls.single())
+        assertEquals("sbody \"quoted\"", bridge.callText(token, "read", "data/a.json", null))
+        assertEquals("j{\"n\":1}", bridge.callText(token, "stats", "x", null))
+    }
+
+    @Test fun `text fast path refuses non-string methods, wrong arity and exceptions`() {
+        calls.clear()
+        val failures = listOf(
+            bridge.callText(token, "schedule", "7", "x"), bridge.callText(token, "toggle", "true", null),
+            bridge.callText(token, "fail", null, null), bridge.callText(token, "nope", "a", null),
+            bridge.callText(token, "write", "only one", null), bridge.callText(token, "read", "a", "extra"),
+            bridge.callText(token, "write", null, "b"), bridge.callText(token, null, "a", "b"),
+            bridge.callText(token, "explode", "a", null)
+        )
+        for (result in failures) assertEquals(result, 'e', result[0])
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun `shim lists only all-string methods for the fast path`() {
+        val script = TokenGatedBridge.shimScript(token, mapOf(
+            "writeFile" to BridgeMethod(ArgType.STRING, ArgType.STRING) { true },
+            "cancel" to BridgeMethod(ArgType.INT) { true },
+            "clear" to BridgeMethod { true }
+        ))
+        assertTrue(script.contains("text={\"writeFile\":true}"))
+    }
+
+    @Test fun `problem lines are recognised by their tag`() {
+        assertTrue(NativeStorageBridge.isProblemLine("[Storage Error] Refused write of 'x': y"))
+        assertTrue(NativeStorageBridge.isProblemLine("[Notification Warning] z"))
+        assertFalse(NativeStorageBridge.isProblemLine("[Storage] Wrote 3 chars"))
+        assertFalse(NativeStorageBridge.isProblemLine("Storage Error] x"))
+        assertFalse(NativeStorageBridge.isProblemLine("[Storage] mentions [x Error] later"))
+    }
+
+    @Test fun `internal methods stay out of the public objects and file methods are listed`() {
+        val script = TokenGatedBridge.shimScript(token, mapOf(
+            "writeFile" to BridgeMethod(ArgType.STRING, ArgType.STRING) { true },
+            NativeStorageBridge.AWAIT_ASYNC_WRITES to BridgeMethod(ArgType.STRING, ArgType.INT) { true }
+        ), asyncChannel = "__app2Files", fileMethods = setOf("writeFile", "readFile"))
+        assertTrue(script.contains("arity={\"writeFile\":2}"))
+        assertTrue(script.contains("files={\"writeFile\":true}"))
+        assertTrue(script.contains("barrier=\"${NativeStorageBridge.AWAIT_ASYNC_WRITES}\""))
+        assertTrue(script.contains("channelName=\"__app2Files\""))
     }
 }

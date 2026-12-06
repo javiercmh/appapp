@@ -101,7 +101,9 @@ object SubappWebViews {
             return false
         }
         val token = TokenGatedBridge.newToken()
-        WebViewCompat.addDocumentStartJavaScript(web, TokenGatedBridge.shimScript(token, bridge.jsMethods), setOf(origin(subappId)))
+        val asyncChannel = com.wynh.appapp.bridge.AsyncFileChannel.install(web, origin(subappId), bridge)
+        WebViewCompat.addDocumentStartJavaScript(web, TokenGatedBridge.shimScript(token, bridge.jsMethods,
+            asyncChannel = asyncChannel, fileMethods = NativeStorageBridge.FILE_METHODS), setOf(origin(subappId)))
         web.addJavascriptInterface(TokenGatedBridge(token, bridge.jsMethods, log), TokenGatedBridge.INTERFACE_NAME)
         return true
     }

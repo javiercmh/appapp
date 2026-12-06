@@ -92,7 +92,7 @@ class WorkspaceManager(
     }
 
     private fun mutate(label: String, action: () -> Unit): Boolean {
-        val result = runCatching { WorkspaceOperations.checkWritable(workspaceDir); synchronized(WorkspaceLocks.forWorkspace(workspaceDir)) { action() } }
+        val result = runCatching { WorkspaceOperations.checkWritable(workspaceDir); synchronized(WorkspaceLocks.forWorkspace(workspaceDir)) { try { action() } finally { WorkspaceUsage.forget(workspaceDir) } } }
         log(if (result.isSuccess) "[Workspace] $label" else "[Workspace Error] $label: ${result.exceptionOrNull()?.message}")
         return result.isSuccess
     }

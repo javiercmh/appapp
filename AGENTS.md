@@ -195,7 +195,20 @@ sandboxed iframes, so no capability may be registered with it directly. Instead
   synchronous methods keep the historical names, argument counts and return values, so existing
   workspaces' `bridge.js` work unchanged;
 - fails closed: without `WebViewFeature.DOCUMENT_START_SCRIPT` the bridge is not exposed and an
-  error is logged.
+  error is logged;
+- sends calls of methods whose parameters are all strings through `callText`, which takes the
+  strings as they are and returns a tagged string instead of JSON, so large file bodies are not
+  stringified, escaped and parsed again (this halved 15 MB writes and reads). Other calls, and
+  calls with non-string arguments (which keep their coercion), use the JSON `call`;
+- carries `writeFileAsync` bodies as UTF-8 bytes in an ArrayBuffer over the origin-limited
+  `AsyncFileChannel` WebMessage listener (`__app2Files`), queued per workspace in
+  `AsyncWriteQueue`. Synchronous file calls wait for that queue, and while a document has
+  asynchronous writes in flight the shim first calls the internal `__awaitAsyncWrites`, so no later
+  call overtakes an earlier write. `jsMethods` names starting with `_` are internal to the shim.
+
+Bridge methods log routine `[Storage] …` lines and `[… Error]`/`[… Warning]` lines; the runtime
+forwards only the latter to `app.log` (`NativeStorageBridge.isProblemLine`), so refusal reasons are
+visible without a log write on every save.
 
 Same-origin frames of the app also receive the shim (accepted: they are the app's own code).
 Frames of other origins and external pages get no token, so they can neither read nor write.
@@ -241,7 +254,8 @@ default here, in the starter `PACKAGING.md` and in `PRIVACY.md`.
 ### Current bridge surface
 
 `NativeStorageBridge` exposes key-value state (`saveState` / `loadState` / `removeState` /
-`clearAllState`), file I/O (`writeFile` / `readFile` / `fileExists` / `deleteFile` / `listFiles`),
+`clearAllState`), file I/O (`writeFile` / `writeFileAsync` / `readFile` / `appendFile` / `fileExists` /
+`deleteFile` / `listFiles`),
 **binary file I/O (`writeFileBase64` / `readFileBase64`)**, telemetry (`getStorageStats`), and
 notifications (`showNotification` / `showNotificationWithId` / `cancelNotification` /
 `hasNotificationPermission` / `requestNotificationPermission` / `openNotificationSettings`), and **scheduled notifications
@@ -344,8 +358,14 @@ binary file that the current subapp's origin interceptor can then serve via `<im
      historical `_` mapping for other non-`[A-Za-z0-9._-]` characters so existing files stay
      reachable. It refuses symbolic links anywhere below the workspace root, checks
      canonical containment on an exact path boundary, and enforces the caps in `BridgeFileLimits`
-     (16 MiB text, 6 MiB binary, 512 MiB per-workspace quota for bridge writes only). Editor,
-     history, template and import writes are not subject to the quota.
+     (16 MiB text, 6 MiB binary, 64 KiB per `appendFile` call, 512 MiB per-workspace quota for
+     bridge writes only). Editor, history, template and import writes are not subject to the quota.
+     Keep the 16 MiB text cap: a larger file costs more on every synchronous save and read, and
+     subapps are told to split growing data into one file per record instead.
+   - The quota check uses `WorkspaceUsage`, a cached per-workspace total adjusted by each bridge
+     write and delete. It is recounted exactly when the workspace generation changed, after any
+     `WorkspaceOperations` lease or `WorkspaceManager` save, when older than 30 s, and whenever a
+     write would bring it within 10% of the quota, so every refusal is decided by an exact count.
 6. **Binary Files & History Snapshots**:
    - `WorkspaceHistoryManager` stores text versions as small indexes (`history/versions.json`,
      `history/initial.json`) that map paths to SHA-256 digests, and each distinct file content once
