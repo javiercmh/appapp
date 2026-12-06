@@ -65,6 +65,7 @@ class NativeStorageBridge(
             "clearAllState" to BridgeMethod { clearAllState() },
             "writeFile" to BridgeMethod(s, s) { writeFile(it[0] as String, it[1] as String) },
             AWAIT_ASYNC_WRITES to BridgeMethod(s, i) { awaitAsyncReceived(it[0] as String, it[1] as Int); true },
+            TokenGatedBridge.DOCUMENT_GENERATION to BridgeMethod { com.wynh.appapp.workspace.WorkspaceOperations.version(appWorkspaceDir).toString() },
             "readFile" to BridgeMethod(s) { readFile(it[0] as String) },
             "appendFile" to BridgeMethod(s, s, i) { appendFile(it[0] as String, it[1] as String, it[2] as Int) },
             "writeFileBase64" to BridgeMethod(s, s) { writeFileBase64(it[0] as String, it[1] as String) },
@@ -145,13 +146,16 @@ class NativeStorageBridge(
     /**
      * Queues one `writeFileAsync` body that arrived through [AsyncFileChannel]: UTF-8 bytes from
      * [offset] to the end of [frame]. [done] receives the outcome on the queue's thread. A write
-     * refused before queueing (stale page, too much text queued) reports false at once.
+     * refused before queueing (stale page, too much text queued) reports false at once. [generation]
+     * is the workspace generation the sending document started with: unlike a synchronous call, a
+     * message can outlive its page, so the bridge's current generation does not identify it.
      */
-    fun writeUtf8Async(document: String, sequence: Int, fileName: String, frame: ByteArray, offset: Int, done: (Boolean) -> Unit) {
+    fun writeUtf8Async(document: String, generation: String, sequence: Int, fileName: String, frame: ByteArray, offset: Int, done: (Boolean) -> Unit) {
         try {
-            if (workspaceUnavailable()) { done(false); return }
+            fun stale() = generation != com.wynh.appapp.workspace.WorkspaceOperations.version(appWorkspaceDir).toString()
+            if (workspaceUnavailable() || stale()) { done(false); return }
             val queued = asyncWrites.submit((frame.size - offset).toLong()) {
-                done(runCatching { writeUtf8Now(fileName, frame.copyOfRange(offset, frame.size)) }.getOrDefault(false))
+                done(runCatching { writeUtf8Now(fileName, frame.copyOfRange(offset, frame.size), ::stale) }.getOrDefault(false))
             }
             if (!queued) {
                 log("[Storage Error] Refused asynchronous write of '${com.wynh.appapp.workspace.WorkspaceFiles.printable(fileName)}': earlier asynchronous writes are still pending")
@@ -187,10 +191,10 @@ class NativeStorageBridge(
         }
     }
 
-    private fun writeUtf8Now(fileName: String, bytes: ByteArray): Boolean {
-        if (workspaceUnavailable()) return false
+    private fun writeUtf8Now(fileName: String, bytes: ByteArray, stale: () -> Boolean): Boolean {
+        if (workspaceUnavailable() || stale()) return false
         return synchronized(com.wynh.appapp.updates.WorkspaceLocks.forWorkspace(appWorkspaceDir)) {
-            if (workspaceUnavailable()) return@synchronized false
+            if (workspaceUnavailable() || stale()) return@synchronized false
             try {
                 bridgeFiles().writeUtf8(fileName, bytes)
             } catch (e: Exception) {

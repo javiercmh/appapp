@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets
  * receives the file body as UTF-8 bytes in an ArrayBuffer. Measured against a Java bridge call, the
  * page blocks only for encoding and posting, and the bytes reach native code without a Java string.
  *
- * Frame: a 4-byte big-endian header length, a UTF-8 JSON header `{id, doc, seq, path}`, then the
+ * Frame: a 4-byte big-endian header length, a UTF-8 JSON header `{id, doc, gen, seq, path}`, then the
  * body. The reply is `{"id":…,"ok":true|false}` to the frame that sent it. Writes are accepted
  * while the app is in the background (a save on `pagehide` must land); a page that a workspace
  * replacement made stale is refused by [NativeStorageBridge] as for synchronous writes.
@@ -37,7 +37,7 @@ object AsyncFileChannel {
             if (source.toString().trimEnd('/') != origin || message.type != WebMessageCompat.TYPE_ARRAY_BUFFER) return@addWebMessageListener
             val frame = message.arrayBuffer
             val header = parseHeader(frame) ?: return@addWebMessageListener
-            bridge.writeUtf8Async(header.document, header.sequence, header.path, frame, header.bodyOffset) { ok ->
+            bridge.writeUtf8Async(header.document, header.generation, header.sequence, header.path, frame, header.bodyOffset) { ok ->
                 val text = gson.toJson(mapOf("id" to header.id, "ok" to ok))
                 main.post { runCatching { reply.postMessage(text) } }
             }
@@ -45,7 +45,7 @@ object AsyncFileChannel {
         return NAME
     }
 
-    class Header(val id: String, val document: String, val sequence: Int, val path: String, val bodyOffset: Int)
+    class Header(val id: String, val document: String, val generation: String, val sequence: Int, val path: String, val bodyOffset: Int)
 
     /** Null for a frame that does not follow the format; such a frame is dropped without a reply. */
     fun parseHeader(frame: ByteArray): Header? {
@@ -56,8 +56,9 @@ object AsyncFileChannel {
         fun string(key: String) = json.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
         val id = string("id")?.takeIf { it.length in 1..100 } ?: return null
         val document = string("doc")?.takeIf { it.length in 1..100 } ?: return null
+        val generation = string("gen")?.takeIf { it.length in 1..100 } ?: return null
         val path = string("path") ?: return null
         val sequence = json.get("seq")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt?.takeIf { it > 0 } ?: return null
-        return Header(id, document, sequence, path, 4 + length)
+        return Header(id, document, generation, sequence, path, 4 + length)
     }
 }

@@ -118,6 +118,22 @@ class BridgeFilesDeviceTest {
         assertFalse(log.readText().contains("[Storage] Wrote"))
     }
 
+    @Test fun aQueuedWriteFromBeforeAReplacementCannotLandAfterTheReload() = withPage { web, workspace ->
+        val held = CountDownLatch(1)
+        com.wynh.appapp.bridge.AsyncWriteQueue.forWorkspace(workspace).submit(1) { held.await(20, TimeUnit.SECONDS) }
+        try {
+            js(web, "void AndroidStorage.writeFileAsync('data/late.json', 'old page')")
+            SystemClock.sleep(500) // the message is received and queued behind the held task
+            WorkspaceOperations.run(workspace) { File(workspace, "index.html").writeText("<!doctype html><script>window.reloaded=true</script>") }
+            instrumentation.runOnMainSync { web.reload() }
+            await("page reloaded") { js(web, "window.reloaded === true") == "true" }
+        } finally { held.countDown() }
+        assertEquals("\"\"", js(web, "AndroidStorage.readFile('data/late.json')"))
+        js(web, "window.ok = null; AndroidStorage.writeFileAsync('data/new.json', 'new page').then(v => window.ok = v); 0")
+        await("the new page can write") { js(web, "window.ok") == "true" }
+        assertFalse(File(workspace, "data/late.json").exists())
+    }
+
     private fun findWeb(view: android.view.View): android.webkit.WebView? {
         if (view is android.webkit.WebView) return view
         if (view is android.view.ViewGroup) for (i in 0 until view.childCount) findWeb(view.getChildAt(i))?.let { return it }

@@ -87,6 +87,8 @@ class TokenGatedBridge(
 
         /** Name of the raw interface; the shim deletes it from `window` before page scripts run. */
         const val INTERFACE_NAME = "__app2NativeBridge"
+        /** Internal method: the workspace generation, read once when a document starts. */
+        const val DOCUMENT_GENERATION = "__documentGeneration"
         val PUBLIC_NAMES = listOf("AndroidStorage", "AndroidMemory", "AndroidNotification")
 
         private val gson = GsonBuilder().disableHtmlEscaping().serializeNulls().create()
@@ -147,7 +149,7 @@ var raw=window.$INTERFACE_NAME,token=${gson.toJson(token)},stringify=JSON.string
 try{delete window.$INTERFACE_NAME;}catch(e){}
 if(!raw||typeof raw.call!=='function')return;
 var arity=$arity,text=$text,files=$files,barrier=$barrier,fast=typeof raw.callText==='function',api={};
-var doc=Math.random().toString(36).slice(2)+Date.now().toString(36),seq=0,pending=0,waiting={};
+var doc=Math.random().toString(36).slice(2)+Date.now().toString(36),seq=0,pending=0,waiting={},gen=null;
 Object.keys(arity).forEach(function(name){api[name]=function(){
 if(arguments.length!==arity[name])throw new Error('Method not found');
 if(pending>0&&barrier&&files[name]===true){try{raw.call(token,barrier,stringify([doc,seq]));}catch(e){}}
@@ -160,6 +162,7 @@ var r=parse(raw.call(token,name,stringify(slice.call(arguments))));
 if(!r.ok)throw new Error(r.error);
 return r.value;};});
 var channelName=${gson.toJson(asyncChannel)},channel=null,encoder=typeof TextEncoder==='function'?new TextEncoder():null;
+if(channelName){try{var g=parse(raw.call(token,'$DOCUMENT_GENERATION','[]'));if(g.ok)gen=g.value;}catch(e){}}
 function asyncChannel(){
 if(channel===null){channel=channelName&&encoder&&window[channelName]&&typeof window[channelName].postMessage==='function'?window[channelName]:false;
 if(channel)channel.addEventListener('message',function(e){var m;try{m=parse(e.data);}catch(x){return;}
@@ -168,9 +171,9 @@ return channel;}
 if(typeof api.writeFile==='function')api.writeFileAsync=function(path,content){
 if(arguments.length!==2)throw new Error('Method not found');
 var c=asyncChannel();
-if(!c||typeof path!=='string'||typeof content!=='string'||content.length>${com.wynh.appapp.workspace.BridgeFileLimits.MAX_TEXT_BYTES}){
+if(!c||gen===null||typeof path!=='string'||typeof content!=='string'||content.length>${com.wynh.appapp.workspace.BridgeFileLimits.MAX_TEXT_BYTES}){
 try{return Promise.resolve(api.writeFile(path,content));}catch(e){return Promise.reject(e);}}
-var id='a'+(seq+1),head=encoder.encode(stringify({id:id,doc:doc,seq:seq+1,path:path})),body=encoder.encode(content),frame=new Uint8Array(4+head.length+body.length);
+var id='a'+(seq+1),head=encoder.encode(stringify({id:id,doc:doc,gen:gen,seq:seq+1,path:path})),body=encoder.encode(content),frame=new Uint8Array(4+head.length+body.length);
 new DataView(frame.buffer).setUint32(0,head.length);frame.set(head,4);frame.set(body,4+head.length);
 var p=new Promise(function(resolve){waiting[id]=resolve;});
 try{c.postMessage(frame.buffer);}catch(e){delete waiting[id];return Promise.reject(e);}
