@@ -190,6 +190,35 @@ class Handler(SimpleHTTPRequestHandler):
                         raise ValueError('Workspace quota exceeded')
                     atomic_write(path, body)
                     return self.reply(True)
+            if action == 'appendFile' and post:
+                path = self.workspace_path(param('name'))
+                limit = min(max(int(param('maxBytes') or 1048576), 4096), MAX_TEXT_BYTES)
+                line = body.decode('utf-8').encode('utf-8')
+                if not line or len(line) > 64 * 1024:
+                    raise ValueError('Append content must be 1 byte to 64 KiB')
+                if not line.endswith(b'\n'):
+                    line += b'\n'
+                current = path.read_bytes() if path.is_file() else b''
+                if current and not current.endswith(b'\n'):
+                    current += b'\n'
+                if len(current) + len(line) > limit:
+                    # Keep the newest whole lines, about half the limit, like App².
+                    keep = max(0, limit // 2 - len(line))
+                    start = len(current) - keep
+                    if keep == 0:
+                        current = b''
+                    elif start > 0 and current[start - 1:start] != b'\n':
+                        newline = current.find(b'\n', start)
+                        current = current[newline + 1:] if newline >= 0 else b''
+                    else:
+                        current = current[max(start, 0):]
+                used = sum(item['size'] for item in self.files())
+                existing = path.stat().st_size if path.is_file() else 0
+                if used - existing + len(current) + len(line) > WORKSPACE_QUOTA_BYTES:
+                    raise ValueError('Workspace quota exceeded')
+                path.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write(path, current + line)
+                return self.reply(True)
             if action in {'loadState', 'saveState', 'removeState'}:
                 path = self.workspace_path('data/dev-preferences.json')
                 prefs = json.loads(path.read_text('utf-8')) if path.exists() else {}

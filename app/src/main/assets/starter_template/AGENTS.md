@@ -90,6 +90,12 @@ data with an empty collection and immediately save it. Build the next state sepa
 write succeeded, then publish it to the UI. A failed save must preserve both the previous file and
 the user's unsaved changes. See [storage](PACKAGING.md#storage-and-persistence).
 
+Plan the file layout for growth. Each save rewrites a whole file, and a text file is capped at
+16 MiB, so data that keeps growing must not live in one file: use one file per record (for example
+`data/stories/<id>.json` plus a small index) and `appendFile` with a `.jsonl` file for event data
+such as reading time or usage. Save when data changes (debounced, and on `pagehide`), not on a
+timer, and keep the wrapper's compact JSON. See [storage limits](PACKAGING.md#storage-limits).
+
 For common file actions:
 
 | User intent | Use |
@@ -97,7 +103,7 @@ For common file actions:
 | Open/import a file from the phone | Standard `<input type="file">`, then `file.text()` or `file.arrayBuffer()` |
 | Save an export to a phone folder | `save.text(...)` or `save.file(...)` |
 | Send text or a text file to another app | `share.text(...)` or `share.file(...)` |
-| Save app records internally | `writeFile('data/…', ...)` |
+| Save app records internally | `writeFile('data/…', ...)`; `writeFileAsync` for large files; `appendFile` for event logs |
 | Install an entire subapp | App² library import; this is separate from a subapp importing its own records |
 
 No incoming-share receiver or manifest opt-in is needed for a file input. Read the corresponding
@@ -118,7 +124,8 @@ runtime section before implementing a capability and feature-detect APIs on olde
    an empty listing can also be an unavailable workspace. See the storage recovery guidance in
    `PACKAGING.md`; never erase known data because of one empty read.
 4. **Storage and notification bridge calls are synchronous and block the JS thread.** AI, speech,
-   translation, sharing, saving exports and update wrappers are asynchronous. Keep payloads small.
+   translation, sharing, saving exports and update wrappers are asynchronous, and so is
+   `writeFileAsync`, which blocks only while it hands the text over. Keep payloads small.
    Downscale large photos through a `<canvas>` before saving. Text file I/O is capped at 16 MiB
    UTF-8; binary file I/O at 6 MiB decoded bytes. Other APIs have their own limits in `PACKAGING.md`.
 5. **`writeFile` is text only.** Images and other binaries must go through `writeFileBase64`, or the

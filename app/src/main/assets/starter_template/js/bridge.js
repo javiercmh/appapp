@@ -247,12 +247,40 @@ export function readFile(name) {
   return localStorage.getItem(`file:${name}`) || '';
 }
 
+// Objects are saved as compact JSON: pretty-printing makes files and saved versions much larger.
+// Pass a string to control the exact text.
 export function writeFile(name, content) {
-  const text = typeof content === 'string' ? content : JSON.stringify(content, null, 2);
+  const text = typeof content === 'string' ? content : JSON.stringify(content);
   if (N) return N.writeFile(name, text);
   if (DEV) return devWrite('writeFile', { name }, text);
   localStorage.setItem(`file:${name}`, text);
   return true;
+}
+
+// Same as writeFile, but resolves to true/false later, so a large save blocks the page less.
+// Writes keep their order, also relative to later synchronous file calls.
+export function writeFileAsync(name, content) {
+  const text = typeof content === 'string' ? content : JSON.stringify(content);
+  if (N && typeof N.writeFileAsync === 'function') return N.writeFileAsync(name, text);
+  try { return Promise.resolve(writeFile(name, text)); } catch (error) { return Promise.reject(error); }
+}
+
+// Appends one line (objects become one compact JSON line) to a bounded log such as
+// `data/events.jsonl`. Past maxBytes the oldest whole lines are dropped.
+export function appendFile(name, line, maxBytes = 1048576) {
+  const text = typeof line === 'string' ? line : JSON.stringify(line);
+  if (N && typeof N.appendFile === 'function') return N.appendFile(name, text, maxBytes);
+  if (DEV) return devWrite('appendFile', { name, maxBytes }, text);
+  // Hosts without appendFile, and plain browser previews: rewrite the file.
+  let current = '';
+  try { current = readFile(name) || ''; } catch { return false; }
+  if (current && !current.endsWith('\n')) current += '\n';
+  const next = text.endsWith('\n') ? text : `${text}\n`;
+  if (current.length + next.length > maxBytes) {
+    const keep = current.slice(current.length - Math.max(0, Math.floor(maxBytes / 2) - next.length));
+    current = keep.slice(keep.indexOf('\n') + 1);
+  }
+  return writeFile(name, current + next);
 }
 
 // Binary write. Accepts a bare base64 payload or a full `data:...;base64,...` URL.

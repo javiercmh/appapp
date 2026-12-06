@@ -44,6 +44,20 @@ class ServerTest(unittest.TestCase):
         status, body = self.call('__bridge/ai', json.dumps(dict(action=action, **extra)))
         return status, json.loads(body)
 
+    def test_append_file_keeps_whole_lines_within_the_limit(self):
+        self.assertEqual(self.call('__bridge/appendFile?name=data/events.jsonl&maxBytes=4096', '{"t":1}'), (200, 'true'))
+        self.assertEqual(self.call('__bridge/appendFile?name=data/events.jsonl&maxBytes=4096', '{"t":2}\n'), (200, 'true'))
+        self.assertEqual((self.root / 'data/events.jsonl').read_text(), '{"t":1}\n{"t":2}\n')
+        for i in range(300):
+            self.call('__bridge/appendFile?name=data/events.jsonl&maxBytes=4096', json.dumps({'i': i, 'pad': 'y' * 30}))
+        text = (self.root / 'data/events.jsonl').read_text()
+        self.assertLessEqual(len(text.encode()), 4096)
+        lines = text.splitlines()
+        self.assertEqual(json.loads(lines[-1])['i'], 299)
+        for line in lines:
+            json.loads(line)
+        self.assertEqual(self.call('__bridge/appendFile?name=data/events.jsonl', '')[0], 400)
+
     def test_files_and_preferences(self):
         self.assertEqual(self.call('__bridge/readFile?name=data/missing.json'), (200, ''))
         self.assertEqual(self.call('__bridge/writeFile?name=data/entries.json', '["é"]'), (200, 'true'))

@@ -8,8 +8,9 @@ Only top-level documents and same-origin frames of `https://<subapp-id>.app.loca
 objects. They are installed before page scripts run and call one token-protected native interface;
 iframes of other origins (including opaque `sandbox` and `srcdoc` frames without
 `allow-same-origin`) and external web pages have no storage bridge, and raw calls from them are
-rejected. Methods stay synchronous with the same names, argument counts and return types; a call
-with the wrong argument count or type (for example `null` where a string is expected) throws.
+rejected. Methods stay synchronous with the same names, argument counts and return types (the one
+exception is `writeFileAsync`, which returns a Promise); a call with the wrong argument count or
+type (for example `null` where a string is expected) throws.
 Main-frame navigation cannot leave the app origin: a tapped `http(s)`, `mailto:` or `tel:` link
 opens in another Android app, and other navigations are blocked. `file://` and `content://` URLs
 are not loadable.
@@ -31,7 +32,7 @@ can describe unreleased features; its presence does not prove the installed host
 
 | Need | Interface / section |
 | --- | --- |
-| Store records and settings in the app | [Storage and persistence](#storage-and-persistence) |
+| Store records and settings in the app | [Storage and persistence](#storage-and-persistence); limits and file layout in [Storage limits](#storage-limits) |
 | Open a phone file for the subapp to read | HTML file input; [choosing a file](#choosing-a-file-from-the-phone) |
 | Export to a user-chosen phone folder | `save.text/file`; [Save as](#save-as) |
 | Send text or a text file to another app | `share.text/file`; [sharing](#sharing) |
@@ -94,12 +95,14 @@ inspectable, exportable and eligible for supported text snapshots. `localStorage
 native key-value preferences exist but are not substitutes for portable workspace files.
 The starter still contains legacy preference examples; new features should use JSON files.
 
-The following named exports already exist in `js/bridge.js` and are synchronous:
+The following named exports exist in `js/bridge.js`; all but `writeFileAsync` are synchronous:
 
 | Helper | Result / use |
 | --- | --- |
 | `readFile(path)` | UTF-8 text; `""` means missing, empty or native read failure |
-| `writeFile(path, textOrObject)` | Boolean; objects are JSON-serialized by the wrapper |
+| `writeFile(path, textOrObject)` | Boolean; objects are saved as compact JSON by the wrapper |
+| `writeFileAsync(path, textOrObject)` | Promise of a Boolean; same result and limits as `writeFile`, but the page blocks far less for large files. See [writing large files](#writing-large-files) |
+| `appendFile(path, lineOrObject, maxBytes = 1048576)` | Boolean; appends one line to a bounded log (`data/events.jsonl`). See [event logs](#event-logs) |
 | `writeFileBase64(path, base64OrDataUrl)` | Boolean; writes decoded binary bytes |
 | `deleteFile(path)` | Boolean |
 | `listFiles()` | Array of `{name, size, lastModified}`; names include relative nested paths |
@@ -109,15 +112,16 @@ The following named exports already exist in `js/bridge.js` and are synchronous:
 
 The native storage aliases additionally expose `fileExists(path)`, `readFileBase64(path)`,
 `saveState(key,value)`, `loadState(key,defaultValue)`, `removeState(key)`, `clearAllState()`,
-`getStorageStats()`, `showNotificationWithId(id,title,message)`, `cancelNotification(id)` and
+`getStorageStats()`, `appendFile(path,text,maxBytes)` (all three arguments required),
+`writeFileAsync(path,text)`, `showNotificationWithId(id,title,message)`, `cancelNotification(id)` and
 `openNotificationSettings()`. These are **not all named wrapper exports**. When needed, add a
 small feature-detected helper inside your app's `bridge.js`; keep raw native access out of UI and
 storage-model modules. Always pass both arguments to native `loadState`.
 
-Text file I/O is capped at **16 MiB of UTF-8**, binary I/O at **6 MiB decoded**, and bridge writes
-at **512 MiB total workspace bytes**. Other APIs have separate caps. Validate size before loading
-large imports; downscale images before converting them to base64. Native calls block the JS
-thread. Binary data must not go through `writeFile` or it will be UTF-8 encoded as text.
+Every file call has a size cap; see [Storage limits](#storage-limits) before choosing a file layout.
+Validate size before loading large imports; downscale images before converting them to base64.
+Native calls block the JS thread (`writeFileAsync` only while it hands the text over). Binary data
+must not go through `writeFile` or it will be UTF-8 encoded as text.
 
 Use paths made of `A-Z a-z 0-9 . _ -` segments joined by `/`; other ordinary characters map to `_`
 for compatibility. Empty paths, `..`, backslashes, control characters and symbolic links are
@@ -139,6 +143,78 @@ fallback into production persistence without adding recovery and blocking destru
 
 Atomic replacement protects a single file, not a multi-file transaction. Use app-level recovery
 or a single JSON document when several records must change together.
+
+### Storage limits
+
+| What | Limit | When exceeded |
+| --- | --- | --- |
+| One text file (`readFile`, `writeFile`, `writeFileAsync`) | **16 MiB of UTF-8** | write returns `false` / read returns `""`; the reason is in `app.log` |
+| One binary file (`readFileBase64`, `writeFileBase64`) | **6 MiB decoded** | same |
+| One `appendFile` call | 64 KiB; the file is kept under `maxBytes` (4 KiB to 16 MiB, default 1 MiB) | call returns `false`; oldest lines are dropped as the file fills |
+| All files of the workspace (bridge writes) | **512 MiB** | write returns `false` |
+
+The 16 MiB cap is per file and is not a target. Every save rewrites the whole file, so the cost of
+a save grows with the file, not with what changed: on a mid-range emulator a 15 MB file takes about
+0.4 s to write synchronously and 0.5 s to read, freezing the page each time. A design that keeps
+everything in one growing file (all stories in `data/stories.json`, every session in
+`data/usage.json`) gets slower with every record and eventually has its writes refused.
+
+**Split growing data into one file per record.** For example `data/stories/<id>.json` for each
+story, plus a small `data/stories/index.json` listing `{id, title, updatedAt}` for the library
+screen. Load the index at startup, load a record when it is opened, and save only the record that
+changed. Aim to keep individual files well under 1 MiB. Hundreds or thousands of files are fine.
+Keep records that must change together in one file (see atomic replacement above).
+
+**Write when data changes, not on a timer.** Debounce saves (for example 2 to 5 seconds after the
+last change) and flush on `visibilitychange` to `hidden` or `pagehide`. Skip the write when nothing
+changed. Rewriting an unchanged file every 30 seconds costs a full write each time.
+
+**Write compact JSON.** The wrapper's `writeFile(path, object)` writes compact JSON; pretty-printing
+(`JSON.stringify(value, null, 2)`) made real data 60 to 85% larger, which every write, read and
+saved version pays for. Pass a string if you need exact formatting.
+
+#### Event logs
+
+Data that only grows, such as reading time every 30 seconds, usage sessions or a lookup history,
+belongs in an append-only log rather than a JSON document that is rewritten each time:
+
+```js
+import { appendFile, readFile } from './bridge.js';
+appendFile('data/reading.jsonl', { story: id, at: Date.now(), ms: 30000 });   // one JSON line
+const entries = readFile('data/reading.jsonl').split('\n').filter(Boolean)
+  .flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } });
+```
+
+Each call appends one line (a newline is added when missing) and costs the same however large the
+file is. When the file would pass `maxBytes`, the oldest whole lines are dropped until about half
+remains, so size the limit for the history you need and summarize older data into a small JSON
+file if you must keep it. An append interrupted by a crash can leave an incomplete last line; the
+next append starts on a new line, and readers should skip lines that do not parse, as above. Use
+the `.jsonl` extension: logs are not part of text version history (see below), but they are
+included in ZIP export and full-library backup.
+
+#### Writing large files
+
+`writeFileAsync(path, content)` takes the same arguments and limits as `writeFile` and resolves to
+the same Boolean. The page blocks only while the text is encoded and handed over; the disk write
+happens in the background. Measured on an emulator, a 15 MB save blocked the page for about 0.16 s
+instead of 0.4 s, and a 1 MB save for about 15 ms instead of 80 ms. Writes from one page are applied
+in call order, and synchronous file calls made afterwards (`readFile`, `writeFile`, ...) wait for
+them, so reading back right after a `writeFileAsync` returns the new content. Check the resolved
+value as you would `writeFile`'s; a write is refused (`false`) when earlier asynchronous writes
+still hold more than about 20 MiB. A write that was handed over completes even if the page reloads,
+but the reloaded page no longer receives its result. On hosts without native support the wrapper
+falls back to a synchronous write and returns a resolved Promise.
+
+#### Version history and backups
+
+App² saves a text version of the workspace when the user saves a version, before and after an
+update, before a restore, on import and on app-settings changes; file writes from the app never
+trigger one. Each version stores each distinct file content once, so data files that did not change
+between versions add nothing. Version history covers known text formats (`.json`, `.txt`, `.csv`,
+`.md` and similar), so restoring a version also restores `data/*.json` files unless the user
+restores app files only. `.jsonl` and `.log` files are not versioned and keep their current content
+on restore.
 
 Ordinary static browser previews use the wrapper's localStorage fallback, which is not real
 filesystem persistence and does not faithfully represent binary files or Android capabilities.
