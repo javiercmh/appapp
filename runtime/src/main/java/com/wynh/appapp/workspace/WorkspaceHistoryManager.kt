@@ -260,11 +260,13 @@ class WorkspaceHistoryManager(
 
     /** Deletes blobs that neither the version list nor the initial version references. */
     private fun collectGarbage() {
-        // A damaged index that was set aside may still name blobs; keep them all rather than guess.
-        if (historyDirectory.list()?.any { it.contains(".damaged-") } == true) return
         val referenced = HashSet<String>()
         loadUserSnapshots().forEach { referenced += it.digests.values }
-        readInitial()?.let { referenced += it.digests.values }
+        val initial = readInitial()
+        if (initial == null && initialFile.isFile) return // unreadable for now, so its blobs are unknown
+        initial?.let { referenced += it.digests.values }
+        // A damaged index that was set aside (perhaps just now) may still name blobs; keep them all rather than guess.
+        if (historyDirectory.list()?.any { it.contains(".damaged-") } == true) return
         blobDirectory.listFiles()?.forEach { blob ->
             if (blob.name !in referenced) blob.delete()
         }
@@ -283,6 +285,9 @@ class WorkspaceHistoryManager(
         if (!initialFile.isFile) return null
         return try {
             parseEntry(JSONObject(initialFile.readText(StandardCharsets.UTF_8)))
+        } catch (e: org.json.JSONException) {
+            setAside(initialFile, e)
+            null
         } catch (e: Exception) {
             log("[History Error] Failed to read initial version: ${e.message}")
             null
@@ -321,13 +326,17 @@ class WorkspaceHistoryManager(
             val entries = try { readLegacy(legacyHistoryFile, list = true) } catch (e: Exception) { if (isCorruption(e)) null else throw e }
             if (entries == null) setAside(legacyHistoryFile, IllegalStateException("unparseable"))
             else {
-                val merged = entries.sortedByDescending { it.optLong("timestamp", 0L) }
-                val array = JSONArray()
-                // Versions already in the new format (a partial earlier migration) come first.
-                if (versionsFile.isFile) runCatching { JSONArray(versionsFile.readText(StandardCharsets.UTF_8)) }.getOrNull()?.let { current ->
-                    for (i in 0 until current.length()) array.put(current.getJSONObject(i))
+                // An interrupted earlier conversion may have left its versions in the new index already.
+                val current = if (!versionsFile.isFile) emptyList() else try {
+                    JSONArray(versionsFile.readText(StandardCharsets.UTF_8)).let { list -> (0 until list.length()).map(list::getJSONObject) }
+                } catch (e: org.json.JSONException) {
+                    setAside(versionsFile, e)
+                    emptyList()
                 }
-                merged.forEach { array.put(it) }
+                val known = current.map { it.optString("id") }.toSet()
+                val merged = entries.filter { it.getString("id") !in known }.sortedByDescending { it.optLong("timestamp", 0L) }
+                val array = JSONArray()
+                (current + merged).forEach { array.put(it) }
                 writeAtomically(versionsFile, array.toString())
                 check(legacyHistoryFile.delete()) { "Could not remove converted version history" }
                 log("[History] Converted ${merged.size} stored versions to the blob store")

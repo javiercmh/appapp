@@ -119,4 +119,40 @@ class WorkspaceHistoryDeviceTest {
         assertTrue(File(directory, "history").list()!!.any { it.startsWith("versions.damaged-") })
         assertTrue("blobs named only by the damaged index are kept", File(directory, "history/blobs/${first.digests.getValue("index.html")}").isFile)
     }
+
+    @Test fun anInterruptedConversionDoesNotDuplicateVersions() = withApp { directory, _ ->
+        val legacy = org.json.JSONArray().put(org.json.JSONObject().put("id", "snap_a").put("timestamp", 1000L).put("formattedTime", "a").put("label", "A")
+            .put("files", org.json.JSONObject().put("index.html", "<h1>a</h1>"))).toString()
+        File(directory, "workspace_history.json").writeText(legacy)
+        assertEquals(1, WorkspaceHistoryManager(context, appDirectory = directory).loadUserSnapshots().size)
+        // The process died after the new index was written and before the former file was removed.
+        File(directory, "workspace_history.json").writeText(legacy)
+        val history = WorkspaceHistoryManager(context, appDirectory = directory)
+        assertEquals(listOf("snap_a"), history.loadUserSnapshots().map { it.id })
+        assertFalse(File(directory, "workspace_history.json").exists())
+    }
+
+    @Test fun conversionKeepsADamagedNewIndexAside() = withApp { directory, _ ->
+        val damaged = "[{\"id\":"
+        File(directory, "history").mkdirs()
+        File(directory, "history/versions.json").writeText(damaged)
+        File(directory, "workspace_history.json").writeText("[]")
+        assertTrue(WorkspaceHistoryManager(context, appDirectory = directory).loadUserSnapshots().isEmpty())
+        assertEquals(damaged, File(directory, "history").listFiles()!!.single { it.name.startsWith("versions.damaged-") }.readText())
+    }
+
+    @Test fun aDamagedInitialVersionIsKeptAsideWithItsBlobs() = withApp { directory, workspace ->
+        val manager = WorkspaceManager(context, workspaceDir = workspace)
+        val history = WorkspaceHistoryManager(context, appDirectory = directory)
+        assertTrue(history.captureInitialVersion(manager, "first"))
+        val blob = File(directory, "history/blobs").listFiles()!!.single()
+        File(directory, "history/initial.json").writeText("{\"id\":")
+        File(workspace, "index.html").writeText("<h1>v2</h1>")
+        assertNotNull(history.saveSnapshot(manager, "after damage"))
+        assertTrue("content named only by the damaged initial version is kept", blob.isFile)
+        assertTrue(File(directory, "history").list()!!.any { it.startsWith("initial.damaged-") })
+        history.ensureInitialVersion(manager)
+        assertTrue(history.getSnapshots().any { it.id == WorkspaceHistoryManager.INITIAL_SNAPSHOT_ID })
+        assertTrue(blob.isFile)
+    }
 }
