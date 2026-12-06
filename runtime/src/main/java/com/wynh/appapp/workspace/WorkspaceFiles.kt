@@ -66,6 +66,27 @@ class WorkspaceFiles(val root: File) {
         fun decodeUtf8(bytes: ByteArray): String? =
             try { strictUtf8().decode(ByteBuffer.wrap(bytes)).toString() } catch (_: CharacterCodingException) { null }
 
+        /** Validates in fixed-size chunks, so a large body is not decoded into one string. */
+        fun isValidUtf8(bytes: ByteArray): Boolean {
+            val decoder = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            val input = java.nio.ByteBuffer.wrap(bytes)
+            val output = java.nio.CharBuffer.allocate(16 * 1024)
+            while (true) {
+                val result = decoder.decode(input, output, true)
+                if (result.isError) return false
+                output.clear()
+                if (result.isUnderflow) break
+            }
+            while (true) {
+                val result = decoder.flush(output)
+                if (result.isError) return false
+                output.clear()
+                if (result.isUnderflow) return true
+            }
+        }
+
         /** Keeps the last [keep] bytes of a log. Decoding is lenient so a stray byte cannot stop logging for good. */
         fun truncatedLog(bytes: ByteArray, keep: Int): ByteArray {
             val tail = String(bytes, maxOf(0, bytes.size - keep), minOf(keep, bytes.size), StandardCharsets.UTF_8)

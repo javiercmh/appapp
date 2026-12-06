@@ -347,9 +347,12 @@ binary file that the current subapp's origin interceptor can then serve via `<im
      (16 MiB text, 6 MiB binary, 512 MiB per-workspace quota for bridge writes only). Editor,
      history, template and import writes are not subject to the quota.
 6. **Binary Files & History Snapshots**:
-   - `WorkspaceHistoryManager` stores file contents as JSON strings, so binary assets would be
-     destroyed by a UTF-8 round-trip. Only known UTF-8 text extensions are captured and restored; unknown and binary files stay untouched, and so does a text-extension file that is not valid UTF-8 (for example a Windows-1252 CSV): capture skips it and restore neither deletes nor overwrites it. Consequence: **images are not version-controlled**,
-     but a code rollback no longer corrupts `icon.png` or the user's photos. An unparseable `workspace_history.json` is renamed to `workspace_history.damaged-<time>.json` and a new list starts; never delete it.
+   - `WorkspaceHistoryManager` stores text versions as small indexes (`history/versions.json`,
+     `history/initial.json`) that map paths to SHA-256 digests, and each distinct file content once
+     as `history/blobs/<digest>`. Never load every version's contents to list or save versions
+     (the former single-file format ran out of memory with a 15 MB data file). History restores
+     text, so binary assets would be destroyed by a UTF-8 round-trip. Only known UTF-8 text extensions are captured and restored; unknown and binary files stay untouched, and so does a text-extension file that is not valid UTF-8 (for example a Windows-1252 CSV): capture skips it and restore neither deletes nor overwrites it. Consequence: **images are not version-controlled**,
+     but a code rollback no longer corrupts `icon.png` or the user's photos. The former `workspace_history.json` and `workspace_initial_snapshot.json` are converted on first use. An unparseable index is renamed to `<name>.damaged-<time>.json` and a new list starts; never delete it, and blob cleanup pauses while one exists.
    - Destructive actions (delete, overwrite, restore, update, reset) still require their pre-action snapshot. Operations that replace code or data wholesale (restore, update, reset, delete) pass `replacement = true` to `WorkspaceOperations.reserve`/`WorkspaceActionController.execute`, which fences and reloads running pages; single-file saves, run snapshots, settings saves and backups do not.
 7. **Starter Template Assets Are Read As Text**:
    - `DefaultWebApp.getStarterFile()` decodes assets as UTF-8, so **never** place a binary file in

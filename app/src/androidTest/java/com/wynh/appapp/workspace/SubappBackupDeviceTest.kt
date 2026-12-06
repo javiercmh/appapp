@@ -46,7 +46,7 @@ class SubappBackupDeviceTest {
         assertEquals(before[first.id], hashes(restored[1].workspaceDir))
         before.forEach { (id, files) -> assertEquals(files, hashes(repository.resolve(id)!!.workspaceDir)) }
         restored.forEach { app ->
-            assertTrue(File(app.directory, "workspace_initial_snapshot.json").isFile)
+            assertTrue(WorkspaceHistoryManager(context, appDirectory = app.directory).getSnapshots().any { it.id == WorkspaceHistoryManager.INITIAL_SNAPSHOT_ID })
             assertFalse(File(app.directory, "update-state.json").exists())
         }
     }

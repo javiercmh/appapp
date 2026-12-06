@@ -46,4 +46,77 @@ class WorkspaceHistoryDeviceTest {
         assertEquals("the damaged bytes are retained", damaged, aside.readText())
         assertEquals(1, history.loadUserSnapshots().size)
     }
+
+    @Test fun legacySingleFileHistoryIsConvertedAndStaysRestorable() = withApp { directory, workspace ->
+        val legacy = org.json.JSONArray().apply {
+            put(org.json.JSONObject().put("id", "snap_new").put("timestamp", 2000L).put("formattedTime", "new").put("label", "Newer")
+                .put("files", org.json.JSONObject().put("index.html", "<h1>new</h1>").put("data/s.json", "[1]")))
+            put(org.json.JSONObject().put("id", "snap_old").put("timestamp", 1000L).put("formattedTime", "old").put("label", "Older")
+                .put("files", org.json.JSONObject().put("index.html", "<h1>old é</h1>").put("data/s.json", "[1]")))
+        }
+        File(directory, "workspace_history.json").writeText(legacy.toString())
+        File(directory, "workspace_initial_snapshot.json").writeText(org.json.JSONObject().put("id", WorkspaceHistoryManager.INITIAL_SNAPSHOT_ID)
+            .put("timestamp", 0L).put("formattedTime", "Initial Version").put("label", "Starter Template")
+            .put("files", org.json.JSONObject().put("index.html", "<h1>first</h1>")).toString())
+        val manager = WorkspaceManager(context, workspaceDir = workspace)
+        val history = WorkspaceHistoryManager(context, appDirectory = directory)
+
+        val snapshots = history.getSnapshots()
+        assertEquals(listOf("snap_new", "snap_old", WorkspaceHistoryManager.INITIAL_SNAPSHOT_ID), snapshots.map { it.id })
+        assertEquals(listOf("Newer", "Older", "Starter Template"), snapshots.map { it.label })
+        assertEquals("<h1>old é</h1>", snapshots[1].files["index.html"])
+        assertFalse(File(directory, "workspace_history.json").exists())
+        assertFalse(File(directory, "workspace_initial_snapshot.json").exists())
+        // The unchanged data file is stored once.
+        assertEquals(snapshots[0].digests["data/s.json"], snapshots[1].digests["data/s.json"])
+        assertEquals(4, File(directory, "history/blobs").list()!!.size)
+
+        assertTrue(history.restoreSnapshot("snap_old", manager))
+        assertEquals("<h1>old é</h1>", File(workspace, "index.html").readText())
+        assertTrue(history.restoreSnapshot(WorkspaceHistoryManager.INITIAL_SNAPSHOT_ID, manager))
+        assertEquals("<h1>first</h1>", File(workspace, "index.html").readText())
+    }
+
+    @Test fun unchangedLargeFilesAreStoredOnceAndPrunedBlobsAreRemoved() = withApp { directory, workspace ->
+        val manager = WorkspaceManager(context, workspaceDir = workspace)
+        val history = WorkspaceHistoryManager(context, appDirectory = directory)
+        File(workspace, "data").mkdirs()
+        File(workspace, "data/stories.json").writeText("[" + (0 until 20_000).joinToString(",") { "\"story $it\"" } + "]")
+        val size = File(workspace, "data/stories.json").length()
+        for (i in 1..4) {
+            File(workspace, "index.html").writeText("<h1>v$i</h1>")
+            assertNotNull(history.saveSnapshot(manager, "v$i"))
+        }
+        val blobs = File(directory, "history/blobs")
+        val stored = blobs.listFiles()!!.sumOf { it.length() }
+        assertTrue("the data file is stored once, not per version", stored < size * 2)
+        assertTrue(File(directory, "history/versions.json").length() < 10_000)
+
+        history.pruneToMax(1)
+        assertEquals(1, history.loadUserSnapshots().size)
+        val referenced = history.loadUserSnapshots().flatMap { it.digests.values }.toSet()
+        assertEquals(referenced, blobs.list()!!.toSet())
+    }
+
+    @Test fun aMissingBlobFailsRestoreWithoutChangingTheWorkspace() = withApp { directory, workspace ->
+        val manager = WorkspaceManager(context, workspaceDir = workspace)
+        val history = WorkspaceHistoryManager(context, appDirectory = directory)
+        val first = history.saveSnapshot(manager, "first")!!
+        File(workspace, "index.html").writeText("<h1>v2</h1>")
+        File(directory, "history/blobs/${first.digests.getValue("index.html")}").delete()
+        assertFalse(history.restoreSnapshot(first.id, manager))
+        assertEquals("<h1>v2</h1>", File(workspace, "index.html").readText())
+    }
+
+    @Test fun aDamagedIndexIsKeptAsideWithItsBlobs() = withApp { directory, workspace ->
+        val manager = WorkspaceManager(context, workspaceDir = workspace)
+        val history = WorkspaceHistoryManager(context, appDirectory = directory)
+        val first = history.saveSnapshot(manager, "first")!!
+        File(directory, "history/versions.json").writeText("[{\"id\":")
+        File(workspace, "index.html").writeText("<h1>v2</h1>")
+        assertNotNull(history.saveSnapshot(manager, "after damage"))
+        assertEquals(1, history.loadUserSnapshots().size)
+        assertTrue(File(directory, "history").list()!!.any { it.startsWith("versions.damaged-") })
+        assertTrue("blobs named only by the damaged index are kept", File(directory, "history/blobs/${first.digests.getValue("index.html")}").isFile)
+    }
 }
