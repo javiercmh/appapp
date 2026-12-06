@@ -24,9 +24,9 @@ class VersionUpdateChecker(private val connect: (URL) -> HttpURLConnection = { i
         data class Available(val version: PublishedVersion) : SubappCheckResult()
     }
 
-    private fun get(url: String, limit: Long = 256 * 1024): String =
+    private fun get(url: String, limit: Long = 256 * 1024, accept: String = "application/vnd.github+json"): String =
         GitHubClient(connect, "AppApp-VersionCheck", limit, timeoutMillis = 30_000)
-            .get(url, limit, "application/vnd.github+json").toString(Charsets.UTF_8)
+            .get(url, limit, accept).toString(Charsets.UTF_8)
 
     fun hostRelease(dev: Boolean): Release? {
         val base = "https://api.github.com/repos/javiercmh/appapp/releases"
@@ -50,8 +50,8 @@ class VersionUpdateChecker(private val connect: (URL) -> HttpURLConnection = { i
 
     fun subappPackage(source: GitHubSource): PublishedPackage {
         val branch = URLEncoder.encode(source.branch, "UTF-8").replace("+", "%20")
-        val commit = JsonParser.parseString(get("https://api.github.com/repos/${source.owner}/${source.repository}/commits/$branch"))
-            .asJsonObject.get("sha").asString
+        // Ask for the commit ID alone: the JSON form carries the commit's patches and can exceed any limit.
+        val commit = get("https://api.github.com/repos/${source.owner}/${source.repository}/commits/$branch", 4096, "application/vnd.github.sha").trim()
         require(commit.matches(Regex("[a-f0-9]{40}"))) { "GitHub returned an invalid commit" }
         val manifest = get("https://raw.githubusercontent.com/${source.owner}/${source.repository}/$commit/manifest.json")
         val version = manifestVersion(manifest)

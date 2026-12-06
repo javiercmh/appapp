@@ -53,7 +53,7 @@ class VersionUpdateCheckerTest {
         val urls = mutableListOf<URL>()
         val checker = VersionUpdateChecker { url ->
             urls.add(url)
-            Response(url, if (url.host == "api.github.com") """{"sha":"$commit"}""" else """{"version":"2.1"}""")
+            Response(url, if (url.host == "api.github.com") commit else """{"version":"2.1"}""")
         }
         val result = checker.subapp(source)
         assertEquals("2.1", result.version)
@@ -61,6 +61,25 @@ class VersionUpdateCheckerTest {
         assertEquals(2, urls.size)
         assertTrue(urls.first().toString().endsWith("/commits/feature%2Ftest"))
         assertEquals("https://raw.githubusercontent.com/owner/app/$commit/manifest.json", urls.last().toString())
+    }
+    @Test fun aLargeNewestCommitDoesNotFailTheCheck() {
+        val checker = VersionUpdateChecker { url ->
+            var accept: String? = null
+            // Like GitHub: the commit's JSON includes its patches; only the sha media type is always small.
+            object : HttpURLConnection(url) {
+                override fun connect() {}
+                override fun disconnect() {}
+                override fun usingProxy() = false
+                override fun getResponseCode() = 200
+                override fun setRequestProperty(key: String, value: String) { if (key == "Accept") accept = value }
+                override fun getInputStream() = when {
+                    url.host != "api.github.com" -> """{"version":"2.1"}"""
+                    accept == "application/vnd.github.sha" -> commit
+                    else -> """{"sha":"$commit","files":[{"patch":"${"x".repeat(9 * 1024 * 1024)}"}]}"""
+                }.byteInputStream()
+            }
+        }
+        assertEquals(commit, checker.subapp(source).commit)
     }
     @Test fun malformedVersionsAndResponsesAreFailuresNotNoUpdates() {
         for (manifest in listOf("{}", """{"version":2}""", """{"version":"latest"}""", "not json")) {
@@ -89,7 +108,7 @@ class VersionUpdateCheckerTest {
             val checkerWithChanges = VersionUpdateChecker { url ->
                 Response(url, when {
                     "/compare/" in url.path -> managedCompare
-                    url.host == "api.github.com" -> """{"sha":"$newCommit"}"""
+                    url.host == "api.github.com" -> newCommit
                     else -> manifest
                 })
             }
@@ -103,7 +122,7 @@ class VersionUpdateCheckerTest {
                 if ("/compare/" in url.path) compareCalls.add(url.path)
                 Response(url, when {
                     "/compare/" in url.path -> unmanagedCompare
-                    url.host == "api.github.com" -> """{"sha":"$newCommit"}"""
+                    url.host == "api.github.com" -> newCommit
                     else -> manifest
                 })
             }
@@ -120,7 +139,7 @@ class VersionUpdateCheckerTest {
             val checkerBehind = VersionUpdateChecker { url ->
                 Response(url, when {
                     "/compare/" in url.path -> behindCompare
-                    url.host == "api.github.com" -> """{"sha":"$newCommit"}"""
+                    url.host == "api.github.com" -> newCommit
                     else -> manifest
                 })
             }
@@ -133,7 +152,7 @@ class VersionUpdateCheckerTest {
             val checkerFailedCompare = VersionUpdateChecker { url ->
                 when {
                     "/compare/" in url.path -> Response(url, "{}", 404)
-                    url.host == "api.github.com" -> Response(url, """{"sha":"$newCommit"}""")
+                    url.host == "api.github.com" -> Response(url, newCommit)
                     else -> Response(url, manifest)
                 }
             }
@@ -144,7 +163,7 @@ class VersionUpdateCheckerTest {
             val checkerDiverged = VersionUpdateChecker { url ->
                 Response(url, when {
                     "/compare/" in url.path -> divergedCompare
-                    url.host == "api.github.com" -> """{"sha":"$newCommit"}"""
+                    url.host == "api.github.com" -> newCommit
                     else -> manifest
                 })
             }
@@ -158,7 +177,7 @@ class VersionUpdateCheckerTest {
             val checkerTruncated = VersionUpdateChecker { url ->
                 Response(url, when {
                     "/compare/" in url.path -> truncatedCompare
-                    url.host == "api.github.com" -> """{"sha":"$newCommit"}"""
+                    url.host == "api.github.com" -> newCommit
                     else -> manifest
                 })
             }

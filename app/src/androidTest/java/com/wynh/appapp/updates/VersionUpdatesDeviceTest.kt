@@ -79,7 +79,7 @@ class VersionUpdatesDeviceTest {
             if (fail.get()) throw java.net.UnknownHostException("fixture offline")
             Response(url, when {
                 url.path.endsWith("/releases/latest") -> """{"draft":false,"prerelease":false,"tag_name":"v999.0"}"""
-                url.host == "api.github.com" -> """{"sha":"$commit"}"""
+                url.host == "api.github.com" -> commit
                 else -> """{"version":"2.0"}"""
             })
         }
