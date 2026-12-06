@@ -168,7 +168,8 @@ class AiSessionBridgeDeviceTest : AiDeviceFixture() {
     }
 
     @Test fun theSessionCapStillEndsAStoppedSession() {
-        manager.timings = AppAiManager.Timings(idleMs = 1_000, maxMs = 3_000)
+        // Idle is longer than the cap, so a slow move off screen cannot end the session as idle first.
+        manager.timings = AppAiManager.Timings(idleMs = 30_000, maxMs = 3_000)
         val app = newApp("Bridge Cap")
         page(app, "import {ai} from './js/bridge.js'; window.ai = ai; window.out = {};")
         withPage(app) { scenario, web, task ->
