@@ -53,6 +53,20 @@ class VersionUpdatesDeviceTest {
         instrumentation.waitForIdleSync()
     }
 
+    /**
+     * Whether a review dialog has focus. Not an Espresso lookup: Espresso can pick the short-lived
+     * progress dialog before the review and then waits 10 seconds for that closed window.
+     */
+    private fun reviewShown(): Boolean {
+        var shown = false
+        instrumentation.runOnMainSync {
+            shown = android.view.inspector.WindowInspector.getGlobalWindowViews().any {
+                it.hasWindowFocus() && it.findViewById<View>(R.id.update_review_confirm)?.isShown == true
+            }
+        }
+        return shown
+    }
+
     @Test fun compactSummarySharesRequestsAndKeepsIndicatorsOnFailure() {
         val root = File(context.cacheDir, "version-check-device-test").apply { deleteRecursively(); mkdirs() }
         val records = (1..2).map { index -> SubappRecord("version-fixture-$index", File(root, "$index")).also {
@@ -170,18 +184,18 @@ class VersionUpdatesDeviceTest {
         val scenario = ActivityScenario.launch<SubappLibraryActivity>(Intent(context, SubappLibraryActivity::class.java))
         try {
             scenario.onActivity { it.reviewUpdates(records, downloader) }
-            waitUntil { runCatching { onView(withId(R.id.update_review_confirm)).inRoot(isDialog()).check(matches(isDisplayed())) }.isSuccess }
+            waitUntil(::reviewShown)
             onView(withId(R.id.update_review_message)).inRoot(isDialog()).check(matches(withText(org.hamcrest.Matchers.containsString(subject))))
             assertFalse("the review must show before any package file downloads", requests.any { it.endsWith("/index.html") })
             onView(withId(R.id.update_review_secondary)).inRoot(isDialog()).perform(click())
             instrumentation.waitForIdleSync()
-            waitUntil { runCatching { onView(withId(R.id.update_review_confirm)).inRoot(isDialog()).check(matches(isDisplayed())) }.isSuccess }
+            waitUntil(::reviewShown)
             assertEquals("1.0", WorkspaceUpdater(records[0].directory).currentVersion())
             onView(withId(R.id.update_review_confirm)).inRoot(isDialog()).perform(click())
             waitUntil { WorkspaceUpdater(records[1].directory).currentVersion() == "2.0" }
             assertTrue("the accepted update downloads the changed file", requests.any { it.endsWith("/index.html") })
             instrumentation.waitForIdleSync()
-            waitUntil { runCatching { onView(withId(R.id.update_review_confirm)).inRoot(isDialog()).check(matches(isDisplayed())) }.isSuccess }
+            waitUntil(::reviewShown)
             onView(withId(R.id.update_review_cancel)).inRoot(isDialog()).perform(click())
             assertNotNull(indicators.available(records[0]))
             assertNull(indicators.available(records[1]))
