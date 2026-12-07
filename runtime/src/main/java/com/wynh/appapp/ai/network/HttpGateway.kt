@@ -101,7 +101,14 @@ class HttpGateway(
                     response.use {
                         try {
                             if (!it.isSuccessful) {
-                                val error = runCatching { JsonParser.parseString(boundedBody(it)).asJsonObject.get("error") }.getOrNull()
+                                val parsed = runCatching { JsonParser.parseString(boundedBody(it)) }.getOrNull()
+                                val errorRoot = when {
+                                    parsed?.isJsonObject == true -> parsed.asJsonObject
+                                    parsed?.isJsonArray == true && parsed.asJsonArray.size() > 0 && parsed.asJsonArray[0].isJsonObject ->
+                                        parsed.asJsonArray[0].asJsonObject
+                                    else -> null
+                                }
+                                val error = errorRoot?.get("error")
                                 val code = runCatching {
                                     if (error?.isJsonPrimitive == true) error.asString else error?.asJsonObject?.get("code")?.asString
                                 }.getOrNull()
@@ -217,7 +224,7 @@ class ProviderDetail(private val source: String, secrets: List<String> = emptyLi
         private val CONTROL = Regex("[\\p{Cc}\\p{Cf}]")
         private val URL = Regex("(?i)\\b(?:https?|wss?)://\\S+")
         private val BEARER = Regex("(?i)\\bbearer\\s+\\S+")
-        private val KEY_PREFIX = Regex("\\b(?:sk|pk|rk|or|key)-[A-Za-z0-9_-]{8,}")
+        private val KEY_PREFIX = Regex("\\b(?:(?:sk|pk|rk|or|key)-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{16,})")
         private val LONG_RUN = Regex("[A-Za-z0-9_+/=-]{32,}")
         private val SPACES = Regex("\\s+")
     }

@@ -54,5 +54,31 @@ class CustomEndpointInferenceTest {
         // Saves from before aliases existed have no alias field.
         val old = com.google.gson.Gson().fromJson("""{"baseUrl":"https://a.example/v1","apiKey":"k"}""", CustomEndpoint::class.java)
         assertEquals("Custom endpoint", old.displayName)
+        assertEquals(CustomEndpoint.LEGACY_ID, old.providerId)
+    }
+
+    @Test fun `stored list parses legacy single object and multiple endpoints`() {
+        val legacy = CustomEndpoint.parseStoredList("""{"baseUrl":"https://a.example/v1/","apiKey":"key1","alias":"Lab"}""")
+        assertEquals(1, legacy.size)
+        assertEquals(CustomEndpoint.LEGACY_ID, legacy[0].providerId)
+        assertEquals("https://a.example/v1", legacy[0].baseUrl)
+        assertEquals("Lab", legacy[0].displayName)
+
+        val id1 = CustomEndpoint.newId(emptySet())
+        val id2 = CustomEndpoint.newId(setOf(id1))
+        assertTrue(CustomEndpoint.isCustomProviderId(id1))
+        assertTrue(CustomEndpoint.isCustomProviderId(id2))
+        assertNotEquals(id1, id2)
+        assertFalse(CustomEndpoint.isCustomProviderId("custom:bad"))
+        assertFalse(CustomEndpoint.isCustomProviderId("openai"))
+
+        val serialized = CustomEndpoint.serializeList(listOf(
+            CustomEndpoint("https://a.example/v1", "k1", "Server A", id1),
+            CustomEndpoint("https://b.example/v1", "k2", "Server B", id2)
+        ))
+        val restored = CustomEndpoint.parseStoredList(serialized)
+        assertEquals(2, restored.size)
+        assertEquals(listOf(id1, id2), restored.map { it.providerId })
+        assertEquals(listOf("Server A", "Server B"), restored.map { it.displayName })
     }
 }

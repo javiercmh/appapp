@@ -49,7 +49,7 @@ class AiProviderRegistryTest {
         r.setExposure("combined")
         assertThrows(ApiFailure::class.java) { r.route("combined", "bad") }
         assertThrows(ApiFailure::class.java) { r.route("combined", "v1:chatgpt:%%%") }
-        assertThrows(IllegalArgumentException::class.java) { r.setExposure("gemini") }
+        assertThrows(IllegalArgumentException::class.java) { r.setExposure("unknown") }
         Unit
     }
     @Test fun `exposure changes reject stale catalogs but do not mutate already resolved routes`() = runBlocking {
@@ -96,5 +96,29 @@ class AiProviderRegistryTest {
         assertEquals("custom", r.route("custom", "same/id:é").provider.id)
         r.setExposure("combined")
         assertEquals(listOf("ChatGPT · Model", "Custom endpoint · Model"), r.models("combined").map { it.displayName })
+    }
+
+    @Test fun `gemini and multiple dynamic custom endpoints can be exposed alone or combined`() = runBlocking {
+        val g = Fake(); val c1 = Fake(); val c2 = Fake()
+        var dynamic = listOf(
+            AiProvider("gemini", "Gemini", g) { g.connected },
+            AiProvider("custom-11111111", "Server A", c1) { c1.connected },
+            AiProvider("custom-22222222", "Server B", c2) { c2.connected }
+        )
+        val r = AiProviderRegistry({ dynamic }, "gemini")
+        assertEquals("gemini", r.exposed().id)
+        assertEquals("gemini", r.route("gemini", "same/id:é").provider.id)
+        r.setExposure("custom-22222222")
+        assertEquals("Server B", r.exposed().name)
+        assertEquals("custom-22222222", r.route("custom-22222222", "same/id:é").provider.id)
+        r.setExposure("combined")
+        val combined = r.models("combined")
+        assertEquals(listOf("Gemini · Model", "Server A · Model", "Server B · Model"), combined.map { it.displayName })
+        assertEquals("custom-22222222", r.route("combined", combined[2].slug).provider.id)
+        // Removing a custom endpoint leaves a saved exposure disconnected rather than crashing.
+        r.setExposure("custom-22222222")
+        dynamic = dynamic.filterNot { it.id == "custom-22222222" }
+        assertFalse(r.exposed().connected)
+        assertEquals("custom-22222222", r.exposed().id)
     }
 }

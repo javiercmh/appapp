@@ -58,6 +58,20 @@ class ProviderDetailTest {
         assertEquals(ApiFailure.Kind.USAGE_LIMIT, detailed.kind); assertTrue(detailed.userMessage.contains("weekly usage limit reached"))
     }
 
+    @Test fun `array-wrapped provider errors and Gemini key prefixes are handled safely`() {
+        val body = """[{"error":{"code":400,"message":"API key AIzaSyAbCdEfGhIjKlMnOpQr not valid"}}]"""
+        val detailed = failure {
+            gateway(400, body).json(
+                Request.Builder().url("http://127.0.0.1/x").build(),
+                errors = GeminiInferenceRepository::verifyErrorFor,
+                detail = ProviderDetail("Gemini")
+            )
+        }
+        assertEquals(ApiFailure.Kind.AUTHENTICATION, detailed.kind)
+        assertTrue(detailed.userMessage.contains("API key"))
+        assertFalse(detailed.userMessage.contains("AIzaSy"))
+    }
+
     @Test fun `custom endpoint generation errors include the endpoint's reason without its key`() {
         val key = "ollama-cloud-key-0123456789"
         listOf(404 to ApiFailure.Kind.INVALID_REQUEST, 429 to ApiFailure.Kind.USAGE_LIMIT, 500 to ApiFailure.Kind.SERVICE).forEach { (status, kind) ->

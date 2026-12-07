@@ -14,18 +14,24 @@ data class ExposedProvider(val id: String, val name: String, val connected: Bool
 data class ModelRoute(val provider: AiProvider, val model: String)
 
 /** Resolves the host's single exposed provider without changing underlying connections. */
-class AiProviderRegistry(val providers: List<AiProvider>, initialExposure: String = "chatgpt") {
+class AiProviderRegistry(private val providerList: () -> List<AiProvider>, initialExposure: String = "chatgpt") {
+    constructor(providers: List<AiProvider>, initialExposure: String = "chatgpt") : this({ providers }, initialExposure)
+
+    val providers: List<AiProvider> get() = providerList()
+
     @Volatile var exposure: String = initialExposure
         private set
-    init { require(initialExposure in modes) }
-    fun setExposure(value: String) { require(value in modes); exposure = value }
+    init { require(isValidExposure(initialExposure)) }
+    fun setExposure(value: String) { require(isValidExposure(value)); exposure = value }
     fun selectableExposures(): List<ExposedProvider> {
         val ready = providers.filter { it.connected() }.map { ExposedProvider(it.id, it.name, true) }
         return if (ready.size >= 2) ready + ExposedProvider("combined", "Combined", true) else ready
     }
     fun exposed(): ExposedProvider = if (exposure == "combined")
         ExposedProvider("combined", "App² AI", providers.any { it.connected() })
-    else provider(exposure).let { ExposedProvider(it.id, it.name, it.connected()) }
+    else providers.firstOrNull { it.id == exposure }?.let { ExposedProvider(it.id, it.name, it.connected()) }
+        ?: ExposedProvider(exposure, if (com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(exposure))
+            com.wynh.appapp.ai.network.CustomEndpoint.DEFAULT_NAME else exposure, false)
 
     fun provider(id: String): AiProvider = providers.firstOrNull { it.id == id }
         ?: throw ApiFailure(ApiFailure.Kind.PROVIDER, "Unsupported provider.")
@@ -64,7 +70,8 @@ class AiProviderRegistry(val providers: List<AiProvider>, initialExposure: Strin
         if (!p.connected()) throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Connect ${p.name} in App² Settings → AI.")
     }
     companion object {
-        val modes = listOf("chatgpt", "openrouter", "custom", "combined")
+        val modes = listOf("chatgpt", "openrouter", "gemini", "custom", "combined")
+        fun isValidExposure(value: String): Boolean = value in modes || com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(value)
         fun combinedId(provider: String, model: String): String = "v1:$provider:" +
             Base64.getUrlEncoder().withoutPadding().encodeToString(model.toByteArray(Charsets.UTF_8))
         private fun invalidModel(): Nothing = throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Choose a model from the current model list.")

@@ -327,6 +327,7 @@
     <string name="ai_choose_service">Add AI service</string>
     <string name="ai_chatgpt_summary">Sign in with your ChatGPT account</string>
     <string name="ai_openrouter_summary">Connect with an OpenRouter API key</string>
+    <string name="ai_gemini_summary">Connect with a Google AI Studio API key</string>
     <string name="ai_custom_summary">Use your own compatible server</string>
     <string name="package_no_user_files">This app has no user files to share yet.</string>
     <string name="library_back_to_import">Back to import options</string>

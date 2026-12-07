@@ -326,7 +326,7 @@
                         </LinearLayout>
 
                         <LinearLayout
-                            android:id="@+id/settings_group_custom"
+                            android:id="@+id/settings_group_gemini"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="vertical"
@@ -341,30 +341,29 @@
                                 <ImageView
                                     android:layout_width="44dp"
                                     android:layout_height="44dp"
-                                    android:layout_marginEnd="12dp"
                                     android:background="@drawable/bg_ai_provider_icon"
-                                    android:contentDescription="@null"
-                                    android:padding="10dp"
-                                    android:src="@drawable/ic_terminal"
+                                    android:importantForAccessibility="no"
+                                    android:padding="9dp"
+                                    android:src="@drawable/ic_gemini"
                                     app:tint="@color/accent_blue" />
 
                                 <LinearLayout
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
+                                    android:layout_marginStart="12dp"
                                     android:layout_weight="1"
                                     android:orientation="vertical">
 
                                     <TextView
-                                        android:id="@+id/settings_tv_custom_title"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Custom endpoint"
+                                        android:text="Gemini"
                                         android:textColor="@color/on_surface"
                                         android:textSize="17sp"
                                         android:textStyle="bold" />
 
                                     <TextView
-                                        android:id="@+id/settings_tv_custom_connection"
+                                        android:id="@+id/settings_tv_gemini_connection"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
                                         android:layout_marginTop="2dp"
@@ -375,33 +374,33 @@
                                 </LinearLayout>
 
                                 <ImageButton
-                                    android:id="@+id/settings_btn_custom_more"
+                                    android:id="@+id/settings_btn_gemini_more"
                                     android:layout_width="48dp"
                                     android:layout_height="48dp"
                                     android:background="?attr/selectableItemBackgroundBorderless"
-                                    android:contentDescription="Custom endpoint options"
+                                    android:contentDescription="Gemini connection options"
                                     android:src="@drawable/ic_more_vertical"
                                     app:tint="@color/on_surface_muted" />
                             </LinearLayout>
 
                             <TextView
-                                android:id="@+id/settings_tv_custom_status"
+                                android:id="@+id/settings_tv_gemini_status"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="8dp"
                                 android:accessibilityLiveRegion="polite"
-                                android:text="Add any OpenAI-compatible service by its HTTPS URL and API key."
+                                android:text="Not connected"
                                 android:textColor="@color/on_surface_muted"
                                 android:textSize="13sp" />
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/settings_btn_custom_set"
+                                android:id="@+id/settings_btn_gemini_key"
                                 style="@style/Widget.Material3.Button.TonalButton"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="12dp"
                                 android:minHeight="48dp"
-                                android:text="Add custom endpoint"
+                                android:text="Check connection"
                                 android:textAllCaps="false"
                                 android:textColor="@color/on_surface"
                                 app:backgroundTint="@color/surface_variant"
@@ -410,7 +409,7 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Uses the /models and /chat/completions routes. Prompts from your apps are sent to this service, which applies its own billing and privacy terms."
+                                android:text="Uses Google AI Studio's OpenAI-compatible API. Prompts from your apps are sent to Google, which applies its own quota, billing and privacy terms."
                                 android:textColor="@color/on_surface_muted"
                                 android:textSize="12sp" />
 
@@ -420,6 +419,13 @@
                                 android:layout_marginVertical="16dp"
                                 android:background="@color/border_color" />
                         </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/settings_group_custom"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/settings_btn_ai_add"

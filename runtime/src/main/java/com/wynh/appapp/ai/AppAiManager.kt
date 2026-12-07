@@ -13,6 +13,7 @@ import com.wynh.appapp.ai.auth.AuthRepository
 import com.wynh.appapp.ai.auth.EncryptedApiKeyStore
 import com.wynh.appapp.ai.network.CustomEndpoint
 import com.wynh.appapp.ai.network.CustomEndpointInferenceRepository
+import com.wynh.appapp.ai.network.GeminiInferenceRepository
 import com.wynh.appapp.ai.network.OpenRouterInferenceRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
@@ -57,24 +58,46 @@ class AppAiManager(context: Context) {
     val openRouterConnected: Boolean get() = openRouterKey != null
     val allowPaidModels: Boolean get() = preferences.getBoolean("openrouter_allow_paid", false)
     val openRouter = OpenRouterInferenceRepository(http, { openRouterKey }, { allowPaidModels })
+    private val geminiStore = EncryptedApiKeyStore(app, EncryptedApiKeyStore.GEMINI_ALIAS, "appapp-gemini-key.enc",
+        "Gemini key", EncryptedApiKeyStore.GEMINI_AAD)
+    @Volatile private var geminiKey: String? = null
+    var geminiMessage: String? = null
+        private set
+    var geminiRestoring = true
+        private set
+    val geminiConnected: Boolean get() = geminiKey != null
+    val gemini = GeminiInferenceRepository(http) { geminiKey }
     private val customStore = EncryptedApiKeyStore(app, EncryptedApiKeyStore.CUSTOM_ALIAS, "appapp-custom-endpoint.enc",
-        "custom endpoint", EncryptedApiKeyStore.CUSTOM_AAD)
-    @Volatile private var customEndpoint: CustomEndpoint? = null
+        "custom endpoints", EncryptedApiKeyStore.CUSTOM_AAD)
+    @Volatile private var customEndpointsList: List<CustomEndpoint> = emptyList()
     var customMessage: String? = null
         private set
     var customRestoring = true
         private set
-    val customConnected: Boolean get() = customEndpoint != null
-    val customUrl: String? get() = customEndpoint?.baseUrl
-    val customAlias: String? get() = customEndpoint?.alias
-    /** The alias when set, otherwise "Custom endpoint". */
-    val customName: String get() = customEndpoint?.displayName ?: CustomEndpoint.DEFAULT_NAME
-    val custom = CustomEndpointInferenceRepository(http) { customEndpoint }
-    val registry = AiProviderRegistry(listOf(
+    val customEndpoints: List<CustomEndpoint> get() = customEndpointsList
+    fun customEndpoint(id: String): CustomEndpoint? = customEndpointsList.firstOrNull { it.providerId == id }
+    val customConnected: Boolean get() = customEndpointsList.isNotEmpty()
+    private val customRepos = ConcurrentHashMap<String, CustomEndpointInferenceRepository>()
+    private fun customRepo(id: String) = customRepos.getOrPut(id) { CustomEndpointInferenceRepository(http) { customEndpoint(id) } }
+    /** Display label for a custom endpoint; appends the host when two saved endpoints share a name. */
+    fun customDisplayName(endpoint: CustomEndpoint): String {
+        val base = endpoint.displayName
+        val duplicate = customEndpointsList.count { it.displayName == base } > 1
+        return if (duplicate) "$base (${CustomEndpoint.hostOf(endpoint.baseUrl) ?: endpoint.providerId})" else base
+    }
+    private val builtInProviders = listOf(
         AiProvider("chatgpt", "ChatGPT", inference) { auth.state.value.let { state -> state.accounts.firstOrNull { it.clientId == state.activeClientId }?.canInfer == true } },
         AiProvider("openrouter", "OpenRouter", openRouter) { openRouterConnected },
-        AiProvider("custom", { customName }, custom) { customConnected }
-    ), preferences.getString("exposure", "chatgpt")?.takeIf { it in AiProviderRegistry.modes } ?: "chatgpt")
+        AiProvider("gemini", "Gemini", gemini) { geminiConnected }
+    )
+    private val disconnectedCustomPlaceholder = AiProvider(CustomEndpoint.LEGACY_ID, CustomEndpoint.DEFAULT_NAME, customRepo(CustomEndpoint.LEGACY_ID)) { false }
+    val registry = AiProviderRegistry({
+        val customs = customEndpointsList.map { ep ->
+            AiProvider(ep.providerId, { customEndpoint(ep.providerId)?.let(::customDisplayName) ?: ep.displayName },
+                customRepo(ep.providerId)) { customEndpoint(ep.providerId) != null }
+        }.ifEmpty { listOf(disconnectedCustomPlaceholder) }
+        builtInProviders + customs
+    }, preferences.getString("exposure", "chatgpt")?.takeIf(AiProviderRegistry::isValidExposure) ?: "chatgpt")
     val exposure: String get() = registry.exposure
     /** Serializes only the Settings model check; generation requests from different subapps run concurrently. */
     private val checkLock = Mutex()
@@ -97,11 +120,16 @@ class AppAiManager(context: Context) {
             finally { openRouterRestoring = false; broadcastConnection() }
         }
         scope.launch {
+            try { geminiKey = withContext(Dispatchers.IO) { geminiStore.read() } }
+            catch (e: Exception) { geminiMessage = e.message }
+            finally { geminiRestoring = false; broadcastConnection() }
+        }
+        scope.launch {
             try {
-                customEndpoint = withContext(Dispatchers.IO) { customStore.read() }?.let {
-                    com.google.gson.Gson().fromJson(it, CustomEndpoint::class.java)
-                }?.takeIf { CustomEndpoint.normalizeUrl(it.baseUrl) != null && CustomEndpoint.validKey(it.apiKey) }
-            } catch (e: Exception) { customMessage = (e as? com.wynh.appapp.ai.auth.AuthFailure)?.userMessage ?: "Saved custom endpoint could not be read." }
+                customEndpointsList = withContext(Dispatchers.IO) { customStore.read() }?.let {
+                    CustomEndpoint.parseStoredList(it)
+                }.orEmpty()
+            } catch (e: Exception) { customMessage = (e as? com.wynh.appapp.ai.auth.AuthFailure)?.userMessage ?: "Saved custom endpoints could not be read." }
             finally { customRestoring = false; broadcastConnection() }
         }
     }
@@ -161,33 +189,66 @@ class AppAiManager(context: Context) {
         broadcastConnection()
     }
 
-    suspend fun saveCustomEndpoint(url: String, key: String, alias: String? = null): Int {
-        val name = CustomEndpoint.normalizeAlias(alias)
-        val base = CustomEndpoint.normalizeUrl(url) ?: throw CustomEndpoint.invalidUrl()
-        withContext(Dispatchers.IO) { CustomEndpoint.requirePrivateIfPlain(base) }
-        // Editing a saved endpoint may leave the key empty to keep the current one.
-        val apiKey = key.trim().ifEmpty { customEndpoint?.apiKey.orEmpty() }
-        if (!CustomEndpoint.validKey(apiKey)) throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Enter a valid API key.")
-        val candidate = CustomEndpoint(base, apiKey, name)
-        val count = verifyCustom(candidate)
-        withContext(Dispatchers.IO) { customStore.write(com.google.gson.Gson().toJson(candidate)) }
-        cancelProvider("custom")
-        customEndpoint = candidate
-        customMessage = null
+    suspend fun saveGeminiKey(value: String): Int {
+        val candidate = value.trim()
+        if (!GeminiInferenceRepository.validKey(candidate))
+            throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Enter a valid Gemini API key.")
+        val count = gemini.verifyKey(candidate)
+        withContext(Dispatchers.IO) { geminiStore.write(candidate) }
+        cancelProvider("gemini")
+        geminiKey = candidate
+        geminiMessage = "Key verified. Available to subapps according to your exposure setting."
         broadcastConnection()
         return count
     }
 
-    /** Re-verifies the saved custom endpoint by listing its models. */
-    suspend fun checkCustomEndpoint(): Int {
-        val saved = customEndpoint ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a custom endpoint first.")
+    /** Re-verifies the saved Gemini key by listing models without generating text. */
+    suspend fun checkGemini(): Int {
+        val key = geminiKey ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a Gemini API key first.")
+        return gemini.verifyKey(key)
+    }
+
+    suspend fun removeGeminiKey() {
+        withContext(Dispatchers.IO) { geminiStore.reset() }
+        cancelProvider("gemini")
+        geminiKey = null
+        geminiMessage = "Saved key removed. It has not been revoked in Google AI Studio."
+        broadcastConnection()
+    }
+
+    suspend fun saveCustomEndpoint(url: String, key: String, alias: String? = null, endpointId: String? = null): Pair<String, Int> {
+        val name = CustomEndpoint.normalizeAlias(alias)
+        val base = CustomEndpoint.normalizeUrl(url) ?: throw CustomEndpoint.invalidUrl()
+        withContext(Dispatchers.IO) { CustomEndpoint.requirePrivateIfPlain(base) }
+        val existing = endpointId?.let(::customEndpoint)
+        if (endpointId == null && customEndpointsList.size >= CustomEndpoint.MAX_ENDPOINTS)
+            throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "You can save up to ${CustomEndpoint.MAX_ENDPOINTS} custom endpoints.")
+        // Editing a saved endpoint may leave the key empty to keep the current one.
+        val apiKey = key.trim().ifEmpty { existing?.apiKey.orEmpty() }
+        if (!CustomEndpoint.validKey(apiKey)) throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Enter a valid API key.")
+        val id = existing?.providerId ?: CustomEndpoint.newId(customEndpointsList.map { it.providerId }.toSet())
+        val candidate = CustomEndpoint(base, apiKey, name, id)
+        val count = verifyCustom(candidate)
+        val updated = if (existing != null) customEndpointsList.map { if (it.providerId == id) candidate else it }
+            else customEndpointsList + candidate
+        withContext(Dispatchers.IO) { customStore.write(CustomEndpoint.serializeList(updated)) }
+        cancelProvider(id)
+        customEndpointsList = updated
+        customMessage = null
+        broadcastConnection()
+        return id to count
+    }
+
+    /** Re-verifies a saved custom endpoint by listing its models. */
+    suspend fun checkCustomEndpoint(endpointId: String): Int {
+        val saved = customEndpoint(endpointId) ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a custom endpoint first.")
         withContext(Dispatchers.IO) { CustomEndpoint.requirePrivateIfPlain(saved.baseUrl) }
         return verifyCustom(saved)
     }
 
     /** Setup-time wording: the generic request errors talk about models, but here the URL or key is what is wrong. */
     private suspend fun verifyCustom(candidate: CustomEndpoint): Int = try {
-        custom.verify(candidate)
+        CustomEndpointInferenceRepository(http) { candidate }.verify(candidate)
     } catch (e: ApiFailure) {
         throw when (e.kind) {
             ApiFailure.Kind.AUTHENTICATION -> ApiFailure(e.kind, "The service rejected this API key.")
@@ -197,11 +258,16 @@ class AppAiManager(context: Context) {
         }
     }
 
-    suspend fun removeCustomEndpoint() {
-        withContext(Dispatchers.IO) { customStore.reset() }
-        cancelProvider("custom")
-        customEndpoint = null
-        customMessage = "Custom endpoint removed. The key has not been revoked at the service."
+    suspend fun removeCustomEndpoint(endpointId: String) {
+        val updated = customEndpointsList.filterNot { it.providerId == endpointId }
+        withContext(Dispatchers.IO) {
+            if (updated.isEmpty()) customStore.reset()
+            else customStore.write(CustomEndpoint.serializeList(updated))
+        }
+        cancelProvider(endpointId)
+        customRepos.remove(endpointId)
+        customEndpointsList = updated
+        customMessage = if (updated.isEmpty()) "Custom endpoint removed. The key has not been revoked at the service." else null
         broadcastConnection()
     }
 

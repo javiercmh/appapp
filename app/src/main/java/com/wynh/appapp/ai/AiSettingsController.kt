@@ -33,6 +33,7 @@ object AiSettingsController {
         val group: View,
         val added: () -> Boolean,
         val render: () -> Unit,
+        val canAddMore: () -> Boolean = { !added() },
         val start: () -> Unit
     )
 
@@ -168,7 +169,8 @@ object AiSettingsController {
                 state.accounts.isNotEmpty() || state.phase != AuthPhase.IDLE || "chatgpt" in pending
             }, ::render) { signIn() },
             bindOpenRouter(activity, dialog),
-            bindCustomEndpoint(activity, dialog)
+            bindGemini(activity, dialog),
+            bindCustomEndpoints(activity, dialog)
         )
         val renderShell = bindShell(activity, dialog, services, pending)
         return activity.lifecycleScope.launch {
@@ -179,57 +181,104 @@ object AiSettingsController {
         }
     }
 
-    private fun bindCustomEndpoint(activity: ComponentActivity, dialog: Dialog): Service {
+    private fun bindGemini(activity: ComponentActivity, dialog: Dialog): Service {
         val ai = (activity.application as AppAiApplication).ai
-        val status = dialog.findViewById<TextView>(R.id.settings_tv_custom_status)
-        val title = dialog.findViewById<TextView>(R.id.settings_tv_custom_title)
-        val connection = dialog.findViewById<TextView>(R.id.settings_tv_custom_connection)
-        val checkButton = dialog.findViewById<MaterialButton>(R.id.settings_btn_custom_set)
-        val more = dialog.findViewById<ImageButton>(R.id.settings_btn_custom_more)
+        val status = dialog.findViewById<TextView>(R.id.settings_tv_gemini_status)
+        val keyButton = dialog.findViewById<MaterialButton>(R.id.settings_btn_gemini_key)
+        val connection = dialog.findViewById<TextView>(R.id.settings_tv_gemini_connection)
+        val more = dialog.findViewById<ImageButton>(R.id.settings_btn_gemini_more)
         var busy = false
         var feedback: String? = null
         fun render() {
-            checkButton.text = if (busy) "Checking…" else "Check connection"
-            title.text = ai.customName
-            checkButton.isEnabled = !busy && ai.customConnected
-            more.isEnabled = !busy && !ai.customRestoring
+            keyButton.text = if (busy) "Checking…" else "Check connection"
+            keyButton.isEnabled = !busy && ai.geminiConnected
+            more.isEnabled = !busy && !ai.geminiRestoring
             connection.text = when {
-                ai.customRestoring -> "Connecting…"
-                ai.customConnected -> "Connected"
+                ai.geminiRestoring -> "Connecting…"
+                ai.geminiConnected -> "Connected"
                 else -> "Not connected"
             }
             connection.setTextColor(ContextCompat.getColor(activity,
-                if (ai.customConnected) R.color.accent_green else R.color.on_surface_muted))
-            status.text = when {
-                ai.customRestoring -> "Restoring connection…"
-                ai.customConnected -> listOfNotNull(ai.customUrl, feedback).joinToString("\n")
-                else -> feedback ?: ai.customMessage ?: ""
+                if (ai.geminiConnected) R.color.accent_green else R.color.on_surface_muted))
+            status.text = feedback ?: when {
+                ai.geminiRestoring -> "Restoring connection…"
+                ai.geminiConnected -> "Key saved. Available to your apps."
+                else -> ai.geminiMessage.orEmpty()
             }
         }
         fun runOperation(message: String, operation: suspend () -> String?) {
             busy = true; feedback = message; render()
             activity.lifecycleScope.launch {
                 try { feedback = operation() }
-                catch (e: Exception) { feedback = e.message ?: "Custom endpoint operation failed." }
+                catch (e: Exception) { feedback = e.message ?: "Gemini operation failed." }
                 finally { busy = false; render() }
             }
         }
         fun openEntry() {
-            val editing = ai.customConnected
-            val nameField = textField(activity, password = false).apply {
+            val editing = ai.geminiConnected
+            val (input, field) = fieldLayout(activity, "Gemini API key", password = true)
+            val form = keyEntryForm(activity, input, "AI Studio", "https://aistudio.google.com/apikey", "Install a browser to open Google AI Studio.")
+            showVerifyDialog(activity,
+                title = if (editing) "Replace Gemini key" else "Add Gemini",
+                message = "Paste a key from Google AI Studio. It is verified by listing models, without generating text, and stored encrypted on this device.",
+                form = form,
+                errorField = { input },
+                verify = {
+                    val count = ai.saveGeminiKey(field.text?.toString().orEmpty())
+                    preferNewlyAdded(ai, "gemini")
+                    "Verified · $count models available."
+                },
+                onSaved = { feedback = it; render() },
+                onClosed = { field.text?.clear() })
+        }
+        keyButton.setOnClickListener {
+            runOperation("Checking connection…") { "Verified · ${ai.checkGemini()} models available." }
+        }
+        more.setOnClickListener {
+            PopupMenu(activity, more).apply {
+                menu.add(0, 1, 0, "Replace key")
+                menu.add(0, 2, 1, "Remove saved key")
+                setOnMenuItemClickListener { item ->
+                    if (item.itemId == 1) openEntry()
+                    else MaterialAlertDialogBuilder(activity).setTitle("Remove saved Gemini key?")
+                        .setMessage("Cancels unfinished Gemini requests. Completed results remain available for saving. The key is not revoked in Google AI Studio.")
+                        .setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ ->
+                            runOperation("Removing key…") { ai.removeGeminiKey(); null }
+                        }.show()
+                    true
+                }
+                show()
+            }
+        }
+        render()
+        return Service("gemini", "Gemini", dialog.findViewById(R.id.settings_group_gemini),
+            { ai.geminiConnected || ai.geminiRestoring || busy }, ::render) { openEntry() }
+    }
+
+    private fun bindCustomEndpoints(activity: ComponentActivity, dialog: Dialog): Service {
+        val ai = (activity.application as AppAiApplication).ai
+        val container = dialog.findViewById<android.widget.LinearLayout>(R.id.settings_group_custom)
+        val busyIds = mutableSetOf<String>()
+        val feedbackById = mutableMapOf<String, String>()
+
+        lateinit var render: () -> Unit
+
+        fun openEntry(existing: com.wynh.appapp.ai.network.CustomEndpoint? = null) {
+            val editing = existing != null
+            val (nameLayout, nameField) = fieldLayout(activity, "Name (optional), such as DFKI server", password = false)
+            nameField.apply {
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS
-                setText(ai.customAlias.orEmpty())
+                setText(existing?.alias.orEmpty())
                 filters = arrayOf(android.text.InputFilter.LengthFilter(com.wynh.appapp.ai.network.CustomEndpoint.MAX_ALIAS))
             }
-            val urlField = textField(activity, password = false).apply { setText(ai.customUrl.orEmpty()) }
-            val keyField = textField(activity, password = true)
-            val nameLayout = fieldLayout(activity, "Name (optional), such as DFKI server", nameField)
-            val urlLayout = fieldLayout(activity, "Base URL (https://…/v1, or http:// on a private network)", urlField)
-            val keyLayout = fieldLayout(activity, if (editing) "API key (leave empty to keep the current key)" else "API key", keyField, password = true)
+            val (urlLayout, urlField) = fieldLayout(activity, "Base URL (https://…/v1, or http:// on a private network)", password = false)
+            urlField.setText(existing?.baseUrl.orEmpty())
+            val (keyLayout, keyField) = fieldLayout(activity, if (editing) "API key (leave empty to keep the current key)" else "API key", password = true)
             val form = android.widget.LinearLayout(activity).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
-                val pad = (20 * activity.resources.displayMetrics.density).toInt()
-                setPadding(pad, 0, pad, 0)
+                val density = activity.resources.displayMetrics.density
+                val pad = (20 * density).toInt()
+                setPadding(pad, (8 * density).toInt(), pad, 0)
                 addView(nameLayout)
                 addView(urlLayout, android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
@@ -238,6 +287,7 @@ object AiSettingsController {
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = (8 * activity.resources.displayMetrics.density).toInt() })
             }
+            var savedId: String? = existing?.providerId
             showVerifyDialog(activity,
                 title = if (editing) "Edit custom endpoint" else "Add custom endpoint",
                 message = "Works with any OpenAI-compatible service. The URL and key are verified by listing the service's models, then stored encrypted on this device.",
@@ -248,36 +298,105 @@ object AiSettingsController {
                     else -> urlLayout
                 } },
                 verify = {
-                    val count = ai.saveCustomEndpoint(urlField.text?.toString().orEmpty(), keyField.text?.toString().orEmpty(), nameField.text?.toString())
-                    preferNewlyAdded(ai, "custom")
+                    val (id, count) = ai.saveCustomEndpoint(
+                        urlField.text?.toString().orEmpty(),
+                        keyField.text?.toString().orEmpty(),
+                        nameField.text?.toString(),
+                        existing?.providerId
+                    )
+                    savedId = id
+                    preferNewlyAdded(ai, id)
                     "Verified · $count models available."
                 },
-                onSaved = { feedback = it; render() },
+                onSaved = { msg -> savedId?.let { feedbackById[it] = msg }; render() },
                 onClosed = { keyField.text?.clear() })
         }
-        checkButton.setOnClickListener {
-            runOperation("Checking connection…") { "Verified · ${ai.checkCustomEndpoint()} models available." }
-        }
-        more.setOnClickListener {
-            PopupMenu(activity, more).apply {
-                menu.add(0, 1, 0, "Edit endpoint")
-                menu.add(0, 2, 1, "Remove custom endpoint")
-                setOnMenuItemClickListener { item ->
-                    if (item.itemId == 1) openEntry()
-                    else MaterialAlertDialogBuilder(activity).setTitle("Remove custom endpoint?")
-                        .setMessage("Cancels unfinished requests to it. Completed results remain available for saving. The key is not revoked at the service.")
-                        .setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ ->
-                            runOperation("Removing…") { ai.removeCustomEndpoint(); null }
-                        }.show()
-                    true
+
+        fun runOperation(endpointId: String, message: String, operation: suspend () -> String?) {
+            busyIds += endpointId
+            feedbackById[endpointId] = message
+            render()
+            activity.lifecycleScope.launch {
+                try {
+                    val result = operation()
+                    if (result != null) feedbackById[endpointId] = result else feedbackById.remove(endpointId)
+                } catch (e: Exception) {
+                    feedbackById[endpointId] = e.message ?: "Custom endpoint operation failed."
+                } finally {
+                    busyIds -= endpointId
+                    render()
                 }
-                show()
             }
         }
+
+        render = {
+            container.removeAllViews()
+            val endpoints = ai.customEndpoints
+            if (ai.customRestoring && endpoints.isEmpty()) {
+                val row = activity.layoutInflater.inflate(R.layout.item_settings_custom_endpoint, container, false)
+                row.findViewById<TextView>(R.id.item_custom_title).text = com.wynh.appapp.ai.network.CustomEndpoint.DEFAULT_NAME
+                row.findViewById<TextView>(R.id.item_custom_connection).apply {
+                    text = "Connecting…"
+                    setTextColor(ContextCompat.getColor(activity, R.color.on_surface_muted))
+                }
+                row.findViewById<TextView>(R.id.item_custom_status).text = "Restoring connection…"
+                row.findViewById<MaterialButton>(R.id.item_custom_check).isEnabled = false
+                row.findViewById<ImageButton>(R.id.item_custom_more).isEnabled = false
+                container.addView(row)
+            } else {
+                for (endpoint in endpoints) {
+                    val id = endpoint.providerId
+                    val isBusy = id in busyIds
+                    val row = activity.layoutInflater.inflate(R.layout.item_settings_custom_endpoint, container, false)
+                    val title = row.findViewById<TextView>(R.id.item_custom_title)
+                    val connection = row.findViewById<TextView>(R.id.item_custom_connection)
+                    val status = row.findViewById<TextView>(R.id.item_custom_status)
+                    val checkButton = row.findViewById<MaterialButton>(R.id.item_custom_check)
+                    val more = row.findViewById<ImageButton>(R.id.item_custom_more)
+
+                    title.text = endpoint.displayName
+                    connection.text = "Connected"
+                    connection.setTextColor(ContextCompat.getColor(activity, R.color.accent_green))
+                    status.text = listOfNotNull(endpoint.baseUrl, feedbackById[id]).joinToString("\n")
+                    checkButton.text = if (isBusy) "Checking…" else "Check connection"
+                    checkButton.isEnabled = !isBusy
+                    more.isEnabled = !isBusy && !ai.customRestoring
+
+                    checkButton.setOnClickListener {
+                        runOperation(id, "Checking connection…") { "Verified · ${ai.checkCustomEndpoint(id)} models available." }
+                    }
+                    more.setOnClickListener {
+                        PopupMenu(activity, more).apply {
+                            menu.add(0, 1, 0, "Edit endpoint")
+                            menu.add(0, 2, 1, "Remove custom endpoint")
+                            setOnMenuItemClickListener { item ->
+                                if (item.itemId == 1) openEntry(endpoint)
+                                else MaterialAlertDialogBuilder(activity).setTitle("Remove ${endpoint.displayName}?")
+                                    .setMessage("Cancels unfinished requests to it. Completed results remain available for saving. The key is not revoked at the service.")
+                                    .setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ ->
+                                        runOperation(id, "Removing…") { ai.removeCustomEndpoint(id); null }
+                                    }.show()
+                                true
+                            }
+                            show()
+                        }
+                    }
+                    container.addView(row)
+                }
+            }
+        }
+
         render()
         // Listed only once saved: setup and its errors happen in the dialog, so a failed attempt adds nothing.
-        return Service("custom", "Custom endpoint", dialog.findViewById(R.id.settings_group_custom),
-            { ai.customConnected || ai.customRestoring || busy }, ::render) { openEntry() }
+        return Service(
+            id = "custom",
+            name = "Custom endpoint",
+            group = container,
+            added = { ai.customConnected || ai.customRestoring || busyIds.isNotEmpty() },
+            render = render,
+            canAddMore = { ai.customEndpoints.size < com.wynh.appapp.ai.network.CustomEndpoint.MAX_ENDPOINTS },
+            start = { openEntry(null) }
+        )
     }
 
     private fun bindOpenRouter(activity: ComponentActivity, dialog: Dialog): Service {
@@ -343,23 +462,13 @@ object AiSettingsController {
         }
         fun openEntry() {
             val editing = ai.openRouterConnected
-            val field = textField(activity, password = true)
-            val input = fieldLayout(activity, "OpenRouter API key", field, password = true).apply {
-                val pad = (20 * resources.displayMetrics.density).toInt()
-                setPadding(pad, 0, pad, 0)
-            }
+            val (input, field) = fieldLayout(activity, "OpenRouter API key", password = true)
+            val form = keyEntryForm(activity, input, "OpenRouter", "https://openrouter.ai/settings/keys", "Install a browser to open OpenRouter.")
             showVerifyDialog(activity,
                 title = if (editing) "Replace OpenRouter key" else "Add OpenRouter",
-                message = "Paste a key from your OpenRouter account. It is verified before saving, without generating text or spending credits, and stored securely on this device.",
-                form = input,
+                message = "Paste a key from your OpenRouter account. It is verified without generating text or spending credits, and stored encrypted on this device.",
+                form = form,
                 errorField = { input },
-                neutral = "Get a key" to {
-                    try {
-                        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/settings/keys")))
-                    } catch (_: android.content.ActivityNotFoundException) {
-                        input.error = "Install a browser to open OpenRouter."
-                    }
-                },
                 verify = {
                     ai.saveOpenRouterKey(field.text?.toString().orEmpty())
                     preferNewlyAdded(ai, "openrouter")
@@ -404,8 +513,11 @@ object AiSettingsController {
             { ai.openRouterConnected || ai.openRouterRestoring || busy }, ::render) { openEntry() }
     }
 
-    private fun textField(activity: ComponentActivity, password: Boolean) =
-        com.google.android.material.textfield.TextInputEditText(activity).apply {
+    private fun fieldLayout(activity: ComponentActivity, hint: String, password: Boolean = false): Pair<TextInputLayout, com.google.android.material.textfield.TextInputEditText> {
+        val layout = activity.layoutInflater.inflate(R.layout.item_settings_text_field, null) as TextInputLayout
+        layout.hint = hint
+        if (password) layout.endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
+        val field = layout.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.settings_field_edit).apply {
             // Single-line first: setSingleLine() replaces the transformation method, which would
             // otherwise undo the password masking that setInputType() installs.
             isSingleLine = true
@@ -418,16 +530,69 @@ object AiSettingsController {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         }
+        return layout to field
+    }
 
-    private fun fieldLayout(activity: ComponentActivity, hint: String, field: View, password: Boolean = false) =
-        TextInputLayout(activity).apply {
-            this.hint = hint
-            if (password) endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
-            addView(field)
+    private fun keyEntryForm(
+        activity: ComponentActivity,
+        input: TextInputLayout,
+        linkLabel: String,
+        url: String,
+        noBrowserMessage: String
+    ): View {
+        val density = activity.resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val topPad = (8 * density).toInt()
+        val helperRow = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = (44 * density).toInt()
+            val prompt = TextView(activity).apply {
+                text = "Need an API key?"
+                textSize = 13f
+                setTextColor(ContextCompat.getColor(activity, R.color.on_surface_muted))
+            }
+            val link = TextView(activity).apply {
+                text = "$linkLabel ↗"
+                textSize = 13f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(activity, R.color.primary))
+                val hPad = (6 * density).toInt()
+                val vPad = (8 * density).toInt()
+                setPadding(hPad, vPad, hPad, vPad)
+                val outValue = android.util.TypedValue()
+                if (activity.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)) {
+                    setBackgroundResource(outValue.resourceId)
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    try {
+                        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        input.error = noBrowserMessage
+                    }
+                }
+            }
+            addView(prompt)
+            addView(link, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = (2 * density).toInt() })
         }
+        return android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, topPad, pad, 0)
+            addView(input)
+            addView(helperRow, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (4 * density).toInt() })
+        }
+    }
 
     /**
-     * Entry dialog that verifies before closing. "Verify and save" keeps the dialog open while it checks;
+     * Entry dialog that verifies before closing. "Verify & save" keeps the dialog open while it checks;
      * a failure is shown on the field it concerns so the user can correct it in place. Only a verified,
      * saved service closes the dialog. Cancel (or dismissing) abandons an in-flight check.
      */
@@ -437,21 +602,28 @@ object AiSettingsController {
         message: String,
         form: View,
         errorField: (Exception) -> TextInputLayout,
-        neutral: Pair<String, () -> Unit>? = null,
         verify: suspend () -> String,
         onSaved: (String) -> Unit,
         onClosed: () -> Unit
     ) {
-        val builder = MaterialAlertDialogBuilder(activity).setTitle(title).setMessage(message).setView(form)
-            .setNegativeButton("Cancel", null).setPositiveButton("Verify and save", null)
-        if (neutral != null) builder.setNeutralButton(neutral.first, null)
-        val entry = builder.create()
+        val entry = MaterialAlertDialogBuilder(activity).setTitle(title).setMessage(message).setView(form)
+            .setNegativeButton("Cancel", null).setPositiveButton("Verify & save", null).create()
         var job: Job? = null
         var lastError: TextInputLayout? = null
         entry.setOnDismissListener { job?.cancel(); onClosed() }
         entry.setOnShowListener {
+            val density = activity.resources.displayMetrics.density
             val save = entry.getButton(AlertDialog.BUTTON_POSITIVE)
-            if (neutral != null) entry.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { neutral.second() }
+            (save as? MaterialButton)?.apply {
+                backgroundTintList = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.primary))
+                setTextColor(ContextCompat.getColor(activity, R.color.on_primary))
+                cornerRadius = (24 * density).toInt()
+                val hPad = (18 * density).toInt()
+                setPadding(hPad, paddingTop, hPad, paddingBottom)
+            }
+            (entry.getButton(AlertDialog.BUTTON_NEGATIVE) as? MaterialButton)?.setTextColor(
+                ContextCompat.getColor(activity, R.color.on_surface_muted)
+            )
             save.setOnClickListener {
                 lastError?.error = null
                 save.isEnabled = false
@@ -467,7 +639,7 @@ object AiSettingsController {
                     } catch (e: Exception) {
                         lastError = errorField(e).apply { error = e.message ?: "Verification failed." }
                         save.isEnabled = true
-                        save.text = "Verify and save"
+                        save.text = "Verify & save"
                     }
                 }
             }
@@ -492,7 +664,7 @@ object AiSettingsController {
         fun render() {
             val shown = services.filter { it.added() }
             services.forEach { it.group.visibility = if (it in shown) View.VISIBLE else View.GONE }
-            add.visibility = if (shown.size < services.size) View.VISIBLE else View.GONE
+            add.visibility = if (services.any { it.canAddMore() }) View.VISIBLE else View.GONE
             add.text = "Add another service"
             val choices = ai.registry.selectableExposures()
             exposure.visibility = if (choices.size >= 2 || (choices.isNotEmpty() && !ai.registry.exposed().connected))
@@ -506,9 +678,12 @@ object AiSettingsController {
                 else -> R.drawable.ic_arrow_down
             })
             val connected = ai.registry.providers.filter { it.connected() }.map { it.name }
-            val waiting = shown.filter { s -> ai.registry.providers.none { it.id == s.id && it.connected() } }.map { it.name }
+            val waiting = shown.filter { s ->
+                if (s.id == "custom") !ai.customConnected
+                else ai.registry.providers.none { it.id == s.id && it.connected() }
+            }.map { it.name }
             val exposed = ai.registry.exposed()
-            val restoring = ai.openRouterRestoring || ai.customRestoring || ai.auth.state.value.phase == AuthPhase.RESTORING
+            val restoring = ai.openRouterRestoring || ai.geminiRestoring || ai.customRestoring || ai.auth.state.value.phase == AuthPhase.RESTORING
             summary.text = when {
                 restoring -> "Checking saved services…"
                 shown.isEmpty() -> "No services added"
@@ -532,10 +707,11 @@ object AiSettingsController {
                 .setView(content)
                 .setNegativeButton(R.string.cancel, null)
                 .create()
-            for (service in services.filterNot { it.added() }) {
+            for (service in services.filter { it.canAddMore() }) {
                 val (icon, description) = when (service.id) {
                     "chatgpt" -> R.drawable.ic_chatgpt to R.string.ai_chatgpt_summary
                     "openrouter" -> R.drawable.ic_openrouter to R.string.ai_openrouter_summary
+                    "gemini" -> R.drawable.ic_gemini to R.string.ai_gemini_summary
                     else -> R.drawable.ic_terminal to R.string.ai_custom_summary
                 }
                 val row = com.wynh.appapp.databinding.ItemAppBackupActionBinding.inflate(activity.layoutInflater, list, true)

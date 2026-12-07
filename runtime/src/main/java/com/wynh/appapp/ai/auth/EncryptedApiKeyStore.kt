@@ -24,7 +24,7 @@ class EncryptedApiKeyStore(
         if (!file.baseFile.exists()) return null
         try {
             val bytes = file.readFully()
-            require(bytes.size in 30..16_384 && bytes[0].toInt() == 1)
+            require(bytes.size in 30..65_536 && bytes[0].toInt() == 1)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(1, 13)))
             cipher.updateAAD(aad)
@@ -57,6 +57,8 @@ class EncryptedApiKeyStore(
     companion object {
         const val CUSTOM_ALIAS = "appapp.custom.endpoint.v1"
         val CUSTOM_AAD = "AppApp custom endpoint v1".toByteArray()
+        const val GEMINI_ALIAS = "appapp.gemini.key.v1"
+        val GEMINI_AAD = "AppApp Gemini key v1".toByteArray()
         private const val ALIAS = "appapp.openrouter.key.v1"
         private val AAD = "AppApp OpenRouter key v1".toByteArray()
     }

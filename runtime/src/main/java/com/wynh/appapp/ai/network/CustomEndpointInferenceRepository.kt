@@ -12,13 +12,54 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * A user-entered OpenAI-compatible service: base URL (the part before `/models`) and API key.
  * HTTPS everywhere; plain HTTP only for servers on a private network (see [requirePrivateIfPlain]).
  */
-data class CustomEndpoint(val baseUrl: String, val apiKey: String, val alias: String? = null) {
+data class CustomEndpoint(val baseUrl: String, val apiKey: String, val alias: String? = null, val id: String? = null) {
+    /** Stable provider ID; legacy single-endpoint saves had no id field and keep [LEGACY_ID]. */
+    val providerId: String get() = id?.takeIf(::isCustomProviderId) ?: LEGACY_ID
+
     /** What the user sees: the optional alias, or the generic name. Gson leaves [alias] null in older saves. */
     val displayName: String get() = alias?.takeIf { it.isNotBlank() } ?: DEFAULT_NAME
 
     companion object {
         const val DEFAULT_NAME = "Custom endpoint"
+        const val LEGACY_ID = "custom"
         const val MAX_ALIAS = 40
+        const val MAX_ENDPOINTS = 20
+        private val CUSTOM_ID = Regex("^custom-[a-f0-9]{8}$")
+
+        fun isCustomProviderId(id: String): Boolean = id == LEGACY_ID || CUSTOM_ID.matches(id)
+
+        fun newId(existingIds: Set<String>): String {
+            while (true) {
+                val candidate = "custom-${java.util.UUID.randomUUID().toString().replace("-", "").take(8)}"
+                if (candidate !in existingIds) return candidate
+            }
+        }
+
+        fun hostOf(baseUrl: String): String? = baseUrl.toHttpUrlOrNull()?.host?.takeIf { it.isNotBlank() }
+
+        /** Parses both the current JSON array format and legacy single-object saves. */
+        fun parseStoredList(raw: String): List<CustomEndpoint> {
+            val gson = com.google.gson.Gson()
+            val parsed = com.google.gson.JsonParser.parseString(raw)
+            val items = when {
+                parsed.isJsonArray -> parsed.asJsonArray.mapNotNull { el ->
+                    if (!el.isJsonObject) null else gson.fromJson(el, CustomEndpoint::class.java)
+                }
+                parsed.isJsonObject -> listOf(gson.fromJson(parsed, CustomEndpoint::class.java))
+                else -> emptyList()
+            }
+            val seen = mutableSetOf<String>()
+            return items.mapNotNull { ep ->
+                val base = normalizeUrl(ep.baseUrl) ?: return@mapNotNull null
+                if (!validKey(ep.apiKey)) return@mapNotNull null
+                val pid = ep.providerId
+                if (!seen.add(pid)) return@mapNotNull null
+                CustomEndpoint(base, ep.apiKey, ep.alias?.takeIf { it.isNotBlank() }, pid)
+            }
+        }
+
+        fun serializeList(endpoints: List<CustomEndpoint>): String =
+            com.google.gson.Gson().toJson(endpoints.map { it.copy(id = it.providerId) })
 
         /** Trimmed alias, null when blank, or throws when it is too long or holds control characters. */
         fun normalizeAlias(raw: String?): String? {

@@ -182,26 +182,32 @@ class AiWebMessageBridge(
 
     private fun aiDisclosure(name: String, providerId: String, model: String): String {
         val paid = manager.allowPaidModels
-        val provider = when (manager.exposure) {
-            "chatgpt" -> "ChatGPT"
-            "openrouter" -> "OpenRouter"
-            "custom" -> "your custom AI endpoint" + (manager.customAlias?.let { " \u201c$it\u201d" } ?: "") + " (${manager.customUrl ?: "not set"})"
+        val exposedCustom = manager.customEndpoint(manager.exposure)
+        val provider = when {
+            manager.exposure == "chatgpt" -> "ChatGPT"
+            manager.exposure == "openrouter" -> "OpenRouter"
+            manager.exposure == "gemini" -> "Gemini (Google AI Studio)"
+            com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(manager.exposure) ->
+                "your custom AI endpoint" + (exposedCustom?.alias?.let { " \u201c$it\u201d" } ?: "") + " (${exposedCustom?.baseUrl ?: "not set"})"
             else -> "App² AI (Combined: all connected providers)"
         }
         val route = runCatching { manager.registry.route(providerId, model).provider }.getOrNull()
         val destination = route?.name
+        val routeCustom = route?.id?.let(manager::customEndpoint)
         val openRouterCost = if (paid) "OpenRouter models use your OpenRouter quota and can spend OpenRouter credits, because paid models are enabled."
             else "OpenRouter models use your OpenRouter quota; only free models are enabled."
-        val cost = when (manager.exposure) {
-            "chatgpt" -> "Requests consume your ChatGPT plan usage."
-            "openrouter" -> openRouterCost
-            "custom" -> "Requests use whatever quota or billing your custom endpoint applies."
-            else -> "ChatGPT models consume your ChatGPT plan usage. $openRouterCost Custom endpoint requests use that service's own billing."
+        val cost = when {
+            manager.exposure == "chatgpt" -> "Requests consume your ChatGPT plan usage."
+            manager.exposure == "openrouter" -> openRouterCost
+            manager.exposure == "gemini" -> "Requests use your Google AI Studio quota or billing."
+            com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(manager.exposure) ->
+                "Requests use whatever quota or billing your custom endpoint applies."
+            else -> "ChatGPT models consume your ChatGPT plan usage. $openRouterCost Gemini models use your Google AI Studio quota or billing. Custom endpoint requests use that service's own billing."
         }
         return buildString {
             append("$name will send the prompt text and instructions it supplies to $provider, using the account connected in App² Settings → AI.")
             if (destination != null && manager.exposure == "combined") append(" This request goes to $destination" +
-                (if (providerId == "combined" && route?.id == "custom") " (${manager.customUrl})" else "") + ".")
+                (if (providerId == "combined" && routeCustom != null) " (${routeCustom.baseUrl})" else "") + ".")
             append("\n\n$cost")
             append("\n\nThis permission covers future AI requests from this app. Running requests can be cancelled from their notification. You can revoke it in the library: app menu → Permissions.")
         }
