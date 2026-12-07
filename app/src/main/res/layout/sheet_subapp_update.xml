@@ -24,7 +24,6 @@
             <TextView android:id="@+id/subapp_update_details_toggle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/on_surface_muted" android:textSize="14sp" android:background="?attr/selectableItemBackground" android:gravity="center_vertical" android:minHeight="48dp" android:text="@string/subapp_update_details" android:visibility="gone" />
             <LinearLayout android:id="@+id/subapp_update_details" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
                 <TextView android:id="@+id/subapp_update_facts" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/on_surface_muted" android:textSize="13sp" android:lineSpacingExtra="4dp" />
-                <FrameLayout android:id="@+id/subapp_update_files" android:layout_width="match_parent" android:layout_height="wrap_content" />
             </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

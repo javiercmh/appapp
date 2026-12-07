@@ -128,8 +128,6 @@ class SubappUpdateSheet(
         view.subappUpdateWarning.text = warnings.joinToString("\n\n")
         view.subappUpdateFacts.text = listOf(value.source.display, UpdateReviewCopy.permissionSummary(controller.granted()),
             activity.getString(R.string.subapp_update_backup)).joinToString("\n")
-        view.subappUpdateFiles.removeAllViews()
-        controller.changedFilesView(value.preview, inset = 0)?.let(view.subappUpdateFiles::addView)
         view.subappUpdateDetailsToggle.isVisible = true
         view.subappUpdateAction.text = controller.confirmLabel(value)
         view.subappUpdateAction.isEnabled = true
