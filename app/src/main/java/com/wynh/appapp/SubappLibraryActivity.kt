@@ -657,6 +657,7 @@ class SubappLibraryActivity : AppCompatActivity() {
                             ensureActive()
                             if (stillApplicable) {
                                 indicators.record(record.id, available, result.details)
+                                com.wynh.appapp.updates.UpdatePreloads.start(this@SubappLibraryActivity, record, result.details)
                                 found.add(record)
                             } else {
                                 indicators.clear(record.id)

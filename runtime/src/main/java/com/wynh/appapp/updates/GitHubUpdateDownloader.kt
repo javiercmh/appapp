@@ -47,6 +47,23 @@ data class Comparison(val status: String, val aheadBy: Int, val behindBy: Int, v
     }
 }
 
+/** The Git blob ID of each file in a commit, from GitHub's recursive tree listing. */
+object RepositoryTree {
+    internal const val LIMIT = 8L * 1024 * 1024
+    internal fun url(source: GitHubSource, commit: String): String {
+        require(commit.matches(Regex("[a-f0-9]{40}"))) { "Invalid commit" }
+        return "https://api.github.com/repos/${source.owner}/${source.repository}/git/trees/$commit?recursive=1"
+    }
+    /** Only regular files in [paths]; a truncated listing fails, since a missing file would look removed. */
+    fun parse(text: String, paths: Set<String>): Map<String, String> {
+        val root = JsonParser.parseString(text).asJsonObject
+        require(root.get("truncated")?.asBoolean == false) { "GitHub returned an incomplete file list" }
+        return root.getAsJsonArray("tree").map { it.asJsonObject }
+            .filter { it.get("type").asString == "blob" && it.get("mode").asString != "120000" && it.get("path").asString in paths }
+            .associate { it.get("path").asString to it.get("sha").asString }
+    }
+}
+
 class GitHubUpdateDownloader(private val cache: File, private val connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }) {
     data class Download(val pkg: UpdatePackage, val commit: String, val directory: File)
 
@@ -91,16 +108,22 @@ class GitHubUpdateDownloader(private val cache: File, private val connect: (URL)
         return Comparison.parse(text)
     }
 
+    /** Git blob IDs of [pkg]'s files at [commit], in one request that stays small for any update. */
+    fun tree(source: GitHubSource, commit: String, pkg: UpdatePackage): Map<String, String> =
+        RepositoryTree.parse(small().get(RepositoryTree.url(source, commit), RepositoryTree.LIMIT).toString(Charsets.UTF_8), pkg.managed + pkg.seeds)
+
     /**
      * Downloads the package at [knownCommit], or at the branch's newest commit when it is null.
      * [reuse] may fill a package file from somewhere known to hold the publisher's exact content (it
      * copies into the given target and returns true); every other file is fetched, a few at a time.
+     * [knownManifest] is that commit's manifest when already downloaded.
      * [progress] receives (files ready, total files), possibly from several threads.
      */
     fun download(
         source: GitHubSource, hostCompatibilityLevel: Long, knownCommit: String? = null,
         reuse: (path: String, target: File) -> Boolean = { _, _ -> false },
         progress: (done: Int, total: Int) -> Unit = { _, _ -> },
+        knownManifest: ByteArray? = null,
     ): Download {
         if (Thread.interrupted()) throw InterruptedException("Download cancelled")
         val client = GitHubClient(connect, USER_AGENT, MAX_BYTES, timeoutMillis = 5 * 60_000)
@@ -108,7 +131,7 @@ class GitHubUpdateDownloader(private val cache: File, private val connect: (URL)
         requireCommit(commit)
         if (Thread.interrupted()) throw InterruptedException("Download cancelled")
         val root = "https://raw.githubusercontent.com/${repo(source)}/$commit/"
-        val manifest = client.get(root + "manifest.json", MANIFEST_LIMIT)
+        val manifest = knownManifest ?: client.get(root + "manifest.json", MANIFEST_LIMIT)
         val pkg = UpdatePackage.parse(manifest.toString(Charsets.UTF_8))
         // The user's chosen repository and branch decide where updates come from. The manifest's
         // github block only suggests a source when linking, so a dev branch or a fork can keep it.

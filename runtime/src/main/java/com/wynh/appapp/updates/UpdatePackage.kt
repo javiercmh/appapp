@@ -80,6 +80,17 @@ fun digest(file: File): String {
     return md.digest().joinToString("") { "%02x".format(it) }
 }
 
+/** The ID Git gives a file with this content. */
+fun gitBlobId(file: File): String {
+    val md = MessageDigest.getInstance("SHA-1")
+    md.update("blob ${file.length()}\u0000".toByteArray())
+    file.inputStream().use { input ->
+        val buffer = ByteArray(32768)
+        while (true) { val count = input.read(buffer); if (count < 0) break; md.update(buffer, 0, count) }
+    }
+    return md.digest().joinToString("") { "%02x".format(it) }
+}
+
 /** File operations and updates share one lock per workspace. */
 object WorkspaceLocks {
     private val locks = ConcurrentHashMap<String, Any>()

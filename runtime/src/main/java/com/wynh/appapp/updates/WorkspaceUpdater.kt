@@ -93,6 +93,28 @@ class WorkspaceUpdater(private val directory: File) {
     }
 
     /**
+     * Plans an update from the Git blob IDs of the new package's files ([tree]). Unlike a comparison
+     * this is exact for any history or update size. Null when nothing is installed or a file is missing.
+     */
+    fun plan(pkg: UpdatePackage, tree: Map<String, String>, source: GitHubSource): UpdatePlan? {
+        val old = installed() ?: return null
+        if (!tree.keys.containsAll(pkg.managed + pkg.seeds)) return null
+        val local = (pkg.managed + old.hashes.keys).associateWith { path -> File(workspace, path).takeIf { it.isFile }?.let(::digest) }
+        val reusable = pkg.managed.filter { local[it] != null && gitBlobId(File(workspace, it)) == tree[it] }.associateWith { local.getValue(it)!! }
+        val unchanged = old.appId == pkg.appId && old.source == source && old.seeds == pkg.seeds &&
+            old.version == pkg.version && currentVersion() == pkg.version && old.hashes == reusable && reusable.keys == pkg.managed
+        val added = pkg.managed.filter { !File(workspace, it).exists() }
+        val changed = pkg.managed.filter { local[it] != null && it !in reusable }
+        val removed = old.hashes.keys.filter { it !in pkg.managed && it !in pkg.seeds }
+        val edited = old.hashes.filter { (path, hash) -> local[path] != hash }.keys.toList()
+        return UpdatePlan(UpdatePreview(added, changed, removed, edited, adoption = false), unchanged, reusable)
+    }
+
+    /** Plans from whichever of the stored details can describe the update. */
+    fun plan(details: UpdateDetails): UpdatePlan? =
+        details.comparison?.let { plan(details.pkg, it, details.source) } ?: details.tree?.let { plan(details.pkg, it, details.source) }
+
+    /**
      * Copies the workspace file at [path] to [target] when the copy has exactly [hash], the publisher
      * content recorded at the last install. The copy itself is checked, so an edit racing the copy
      * only means the file is downloaded instead.

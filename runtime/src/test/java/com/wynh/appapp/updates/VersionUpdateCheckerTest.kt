@@ -122,7 +122,7 @@ class VersionUpdateCheckerTest {
             store.record("wh", published, available.details)
             val details = store.details("wh", published, installedCommit)!!
             assertEquals(UpdatePackage.parse(manifest), details.pkg)
-            assertNotNull(updater.plan(details.pkg, details.comparison, source))
+            assertNotNull(updater.plan(details))
             assertNull(store.details("wh", published, newCommit))
             assertNull(store.details("wh", published.copy(commit = "3".repeat(40)), installedCommit))
             store.clear("wh")
@@ -200,6 +200,26 @@ class VersionUpdateCheckerTest {
                 })
             }
             assertEquals(published, (checkerTruncated.SubappCheckSession().check("wh", updater) as VersionUpdateChecker.SubappCheckResult.Available).version)
+
+            // 7) The file tree then describes the update exactly, without downloading the package
+            fun tree(truncated: Boolean) = """{"truncated":$truncated,"tree":[{"path":"index.html","mode":"100644","type":"blob","sha":"${"9".repeat(40)}"},
+                {"path":"manifest.json","mode":"100644","type":"blob","sha":"${gitBlobId(File(staged, "manifest.json"))}"},{"path":"js","mode":"040000","type":"tree","sha":"x"}]}"""
+            for (truncated in listOf(false, true)) {
+                val found = VersionUpdateChecker { url -> Response(url, when {
+                    "/compare/" in url.path -> truncatedCompare
+                    "/git/trees/" in url.path -> tree(truncated)
+                    url.host == "api.github.com" -> newCommit
+                    else -> manifest
+                }) }.SubappCheckSession().check("wh", updater) as VersionUpdateChecker.SubappCheckResult.Available
+                val plan = updater.plan(found.details!!)
+                if (truncated) assertNull(plan) else {
+                    assertEquals(listOf("index.html"), plan!!.preview.changed)
+                    assertEquals(setOf("manifest.json"), plan.reusable.keys)
+                    assertTrue(plan.preview.edited.isEmpty() && plan.preview.added.isEmpty() && plan.preview.removed.isEmpty())
+                    assertFalse(plan.unchanged)
+                }
+            }
+            assertEquals("ce013625030ba8dba906f756967f9e9ca394464a", gitBlobId(File(root, "blob").apply { writeText("hello\n") }))
         } finally {
             root.deleteRecursively()
         }

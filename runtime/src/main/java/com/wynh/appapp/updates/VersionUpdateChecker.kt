@@ -86,8 +86,15 @@ class VersionUpdateChecker(private val connect: (URL) -> HttpURLConnection = { i
                 runCatching { compare(source, installed.commit, published.commit) }
             }.getOrNull()
             // The comparison is read here so the review can open without waiting for GitHub.
-            fun available(compared: Comparison?) = SubappCheckResult.Available(published,
-                if (checked.pkg != null && compared != null) UpdateDetails(source, installed.commit, published.commit, checked.pkg, compared) else null)
+            fun details(compared: Comparison?): UpdateDetails? {
+                val pkg = checked.pkg ?: return null
+                // GitHub truncates large comparisons and cannot compare rewritten history; the file tree always can.
+                val tree = if (compared == null || updater.plan(pkg, compared, source) == null) runCatching {
+                    RepositoryTree.parse(get(RepositoryTree.url(source, published.commit), RepositoryTree.LIMIT), pkg.managed + pkg.seeds)
+                }.getOrNull() else null
+                return if (compared == null && tree == null) null else UpdateDetails(source, installed.commit, published.commit, pkg, compared, tree)
+            }
+            fun available(compared: Comparison?) = SubappCheckResult.Available(published, details(compared))
             if (cmp > 0) return available(if (checked.pkg != null) comparison() else null)
             if (cmp < 0) return SubappCheckResult.UpToDate
             if (published.commit == installed.commit || published.commit == availability?.knownUnchanged(appId, source)) {

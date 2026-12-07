@@ -161,7 +161,7 @@ class VersionUpdatesDeviceTest {
         "files":[{"filename":"index.html","status":"modified"},{"filename":"manifest.json","status":"modified"}]}"""
 
     /** [count] apps at 1.0 whose check found 2.0, with everything the review needs already stored. */
-    private fun withUpdates(count: Int, test: (List<SubappRecord>, GitHubUpdateDownloader, List<String>, ActivityScenario<SubappLibraryActivity>) -> Unit) {
+    private fun withUpdates(count: Int, test: (List<SubappRecord>, GitHubUpdateDownloader, MutableList<String>, ActivityScenario<SubappLibraryActivity>) -> Unit) {
         val root = File(context.cacheDir, "review-device-test").apply { deleteRecursively(); mkdirs() }
         val initial = File(root, "initial").apply { mkdirs() }
         File(initial, "manifest.json").writeText(manifest("1.0"))
@@ -211,7 +211,30 @@ class VersionUpdatesDeviceTest {
         assertNull(SubappUpdateIndicators.of(context).available(record))
     }
 
-    @Test fun updateAllLeavesAnUpdateWithWarningsForItsOwnReview() = withUpdates(3) { records, downloader, requests, scenario ->
+    @Test fun preloadedUpdateInstallsWithoutAnyNetwork() = withUpdates(1) { records, downloader, requests, scenario ->
+        val record = records.single()
+        val store = SubappUpdateIndicators.of(context)
+        val preloads = UpdatePreloads.of(context)
+        // A truncated comparison, as GitHub sends for a large update, with the file tree that replaces it.
+        val files = (1..Comparison.MAX_FILES).map { ChangedFile("docs/$it.md", "modified") }
+        val details = UpdateDetails(source, "a".repeat(40), commit, UpdatePackage.parse(manifest("2.0")),
+            Comparison("ahead", 1, 0, 1, listOf("Fixture commit"), files), mapOf("index.html" to "1".repeat(40), "manifest.json" to "2".repeat(40)))
+        store.record(record.id, store.available(record)!!, details)
+        try {
+            preloads.load(record, details, downloader)
+            assertNotNull(preloads.find(record.id, commit))
+            assertEquals("preloading installs nothing", "1.0", version(record))
+            requests.clear()
+            scenario.onActivity { it.reviewUpdates(records, downloader) }
+            tap(R.id.subapp_update_action)
+            waitUntil { version(record) == "2.0" }
+            assertEquals(emptyList<String>(), requests)
+            assertEquals("new code", File(record.workspaceDir, "index.html").readText())
+            waitUntil { preloads.find(record.id, commit) == null }
+        } finally { preloads.clear(record.id) }
+    }
+
+    @Test fun updateAllLeavesAnUpdateWithWarningsForItsOwnReview() = withUpdates(3) { records, downloader, _, scenario ->
         File(records[2].workspaceDir, "index.html").writeText("edited by the user")
         scenario.onActivity { it.reviewUpdates(records, downloader) }
         tap(R.id.updates_all)

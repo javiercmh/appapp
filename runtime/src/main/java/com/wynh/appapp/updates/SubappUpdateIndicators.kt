@@ -6,8 +6,11 @@ import android.content.SharedPreferences
 import com.google.gson.Gson
 import com.wynh.appapp.workspace.SubappRecord
 
-/** What a check read about an update from [base] (the installed commit) to [commit]; enough to show its review. */
-data class UpdateDetails(val source: GitHubSource, val base: String, val commit: String, val pkg: UpdatePackage, val comparison: Comparison)
+/**
+ * What a check read about an update from [base] (the installed commit) to [commit]; enough to show its
+ * review. [tree] holds the package files' Git blob IDs, read when [comparison] cannot describe the update.
+ */
+data class UpdateDetails(val source: GitHubSource, val base: String, val commit: String, val pkg: UpdatePackage, val comparison: Comparison?, val tree: Map<String, String>? = null)
 
 /** Native metadata, outside subapp workspaces and exports. Failed checks do not overwrite it. */
 class SubappUpdateIndicators internal constructor(private val prefs: SharedPreferences) {

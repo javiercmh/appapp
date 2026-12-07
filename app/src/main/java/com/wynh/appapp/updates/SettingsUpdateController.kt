@@ -91,7 +91,7 @@ class SettingsUpdateController(
                                         VersionUpdateChecker.isApplicable(available, updater.currentVersion(), installed.commit)
                                 }
                                 ensureActive()
-                                if (current) { indicators.record(record.id, available, result.details); found.add(record) }
+                                if (current) { indicators.record(record.id, available, result.details); UpdatePreloads.start(activity, record, result.details); found.add(record) }
                                 else indicators.clear(record.id)
                             }
                         }

@@ -168,29 +168,30 @@ class UpdateController(
         val pkg = details?.pkg?.also { downloader.checkHost(it, hostCompatibilityLevel) }
             ?: withContext(Dispatchers.IO) { downloader.manifest(available.source, available.commit, hostCompatibilityLevel) }
         if (!applies(updater, available.source, pkg, available.commit)) { indicators.clear(record.id); return Offer.None }
-        return prepare(available.source, available.commit, pkg, details?.comparison, allowDownload, fromCheck = true)
+        return prepare(available.source, available.commit, pkg, details, allowDownload, fromCheck = true)
     }
 
     /**
      * A linked app is prepared from the new manifest and GitHub's comparison of the installed and new
-     * commits ([known] when already read), without downloading the package; the files download only
-     * after the user confirms. When the comparison cannot describe the update (first link, another
-     * repository, an older or diverged commit, a failed or truncated comparison), the package is
-     * downloaded and compared file by file instead, if [allowDownload].
+     * commits (in [known] when already read), without downloading the package. When the comparison
+     * cannot describe the update (another repository, an older or diverged commit, a failed or
+     * truncated comparison), GitHub's file tree does. Only a first link, or a failed tree, downloads
+     * the package to compare it file by file, if [allowDownload].
      */
-    private suspend fun prepare(source: GitHubSource, commit: String, pkg: UpdatePackage, known: Comparison? = null,
+    private suspend fun prepare(source: GitHubSource, commit: String, pkg: UpdatePackage, known: UpdateDetails? = null,
                                 allowDownload: Boolean = true, fromCheck: Boolean = false): Offer {
         val installed = updater.installed()
         val sameRepository = installed != null && installed.source.owner == source.owner && installed.source.repository == source.repository
-        val comparison = known ?: if (sameRepository) runCatching { withContext(Dispatchers.IO) { downloader.compare(source, installed!!.commit, commit) } }
+        val comparison = if (known != null) known.comparison else if (sameRepository) runCatching { withContext(Dispatchers.IO) { downloader.compare(source, installed!!.commit, commit) } }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull() else null
         val note = if (installed == null) null else UpdateReviewCopy.historyNote(comparison, otherRepository = !sameRepository)
-        val planned = comparison?.let { compared ->
-            withContext(Dispatchers.IO) {
-                synchronized(WorkspaceLocks.forWorkspace(record.workspaceDir)) {
-                    updater.plan(pkg, compared, source)?.let { it to updater.reviewedFiles(pkg) }
-                }
-            }
+        suspend fun planned(plan: () -> UpdatePlan?) = withContext(Dispatchers.IO) {
+            synchronized(WorkspaceLocks.forWorkspace(record.workspaceDir)) { plan()?.let { it to updater.reviewedFiles(pkg) } }
+        }
+        val planned = comparison?.let { planned { updater.plan(pkg, it, source) } } ?: if (installed == null) null else {
+            val tree = known?.tree ?: runCatching { withContext(Dispatchers.IO) { downloader.tree(source, commit, pkg) } }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+            tree?.let { planned { updater.plan(pkg, it, source) } }
         }
         if (planned != null) {
             val (plan, reviewed) = planned
@@ -321,7 +322,7 @@ class UpdateController(
      * "Show changed files (N)" that expands to the added (+), changed (~) and removed (−) paths, with
      * coloured markers, and scrolls them into view; null when none.
      */
-    internal fun changedFilesView(preview: UpdatePreview, inset: Int = 20): android.view.View? {
+    private fun changedFilesView(preview: UpdatePreview): android.view.View? {
         fun color(id: Int) = androidx.core.content.ContextCompat.getColor(activity, id)
         val entries = preview.added.map { Triple("+", it, com.wynh.appapp.R.color.accent_green) } +
             preview.changed.map { Triple("~", it, com.wynh.appapp.R.color.accent_blue) } +
@@ -360,13 +361,13 @@ class UpdateController(
             val ripple = android.util.TypedValue().also { activity.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }
             setBackgroundResource(ripple.resourceId)
             setTextColor(color(com.wynh.appapp.R.color.primary))
-            setPadding(dp(inset), 0, dp(inset), 0)
+            setPadding(dp(20), 0, dp(20), 0)
         }
         val container = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             addView(toggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { setMargins(dp(inset), 0, dp(inset), dp(4)) })
+                .apply { setMargins(dp(20), 0, dp(20), dp(4)) })
         }
         toggle.setOnClickListener {
             val open = list.visibility != android.view.View.VISIBLE
@@ -464,6 +465,7 @@ class UpdateController(
         val record = record
         val ai = ai
         val indicators = SubappUpdateIndicators.of(activity.applicationContext)
+        val preloads = UpdatePreloads.of(activity.applicationContext)
         val level = hostCompatibilityLevel
         val applies = { applies(WorkspaceUpdater(record.directory), update.source, update.pkg, update.commit) }
         val downloaded = java.util.concurrent.atomic.AtomicReference<File?>(update.staged)
@@ -478,8 +480,13 @@ class UpdateController(
         }, start = { controller ->
             val prepare: (() -> Unit)? = if (update.staged != null) null else {
                 {
+                    val preloaded = preloads.find(record.id, update.commit)
                     val result = downloader.download(update.source, level, update.commit,
-                        reuse = { path, target -> update.reusable[path]?.let { updater.copyIfUnchanged(path, it, target) } ?: false },
+                        knownManifest = preloaded?.let { File(it, "manifest.json").readBytes() },
+                        reuse = { path, target ->
+                            if (preloaded != null) { File(preloaded, path).copyTo(target, overwrite = true); true }
+                            else update.reusable[path]?.let { updater.copyIfUnchanged(path, it, target) } ?: false
+                        },
                         progress = { done, total -> controller.report(UpdateReviewCopy.downloadProgress, done.toFloat() / total) })
                     downloaded.set(result.directory)
                     // The package must still be the one reviewed; install() checks the staged manifest again.
@@ -498,6 +505,7 @@ class UpdateController(
                 check(history.saveSnapshot(workspace, labels.before) != null) { "Could not save version history; update cancelled" }
                 updater.install(update.pkg, files, update.commit, level, update.reviewed, acceptMismatch = acceptMismatch, source = update.source)
                 indicators.clear(record.id)
+                preloads.clear(record.id)
                 check(history.saveSnapshot(workspace, labels.after) != null) { "App updated, but version history could not be saved" }
             }
         })
