@@ -121,4 +121,84 @@ class AiProviderRegistryTest {
         assertFalse(r.exposed().connected)
         assertEquals("custom-22222222", r.exposed().id)
     }
+
+    @Test fun `per-provider model allowlist filters catalogs and enforces routing in single and combined modes`() = runBlocking {
+        class MultiFake(private val list: List<ModelChoice>) : InferenceRepository {
+            override suspend fun models() = list
+            override suspend fun check(model: String) = "ok"
+            override suspend fun generate(model: String, instructions: String, input: String, effort: String?) = "ok"
+        }
+        val g = MultiFake(listOf(ModelChoice("gemini-2.5-flash", "gemini-2.5-flash"), ModelChoice("gemini-2.5-pro", "gemini-2.5-pro"), ModelChoice("gemini-2.0-flash", "gemini-2.0-flash")))
+        val c = MultiFake(listOf(ModelChoice("llama-3", "Llama 3"), ModelChoice("qwen-2", "Qwen 2")))
+        val allow = mutableMapOf<String, List<String>>()
+        val r = AiProviderRegistry(
+            listOf(AiProvider("gemini", "Gemini", g) { true }, AiProvider("custom", "Server", c) { true }),
+            initialExposure = "gemini",
+            allowedModels = { allow[it] }
+        )
+
+        // Default (no filter): all models exposed
+        assertEquals(3, r.models("gemini").size)
+
+        // Filter Gemini and preserve user's custom order (2.5-pro before 2.5-flash)
+        allow["gemini"] = listOf("gemini-2.5-pro", "gemini-2.5-flash")
+        assertEquals(listOf("gemini-2.5-pro", "gemini-2.5-flash"), r.models("gemini").map { it.slug })
+        assertEquals("gemini-2.5-flash", r.route("gemini", "gemini-2.5-flash").model)
+        assertEquals(
+            ApiFailure.Kind.INVALID_REQUEST,
+            assertThrows(ApiFailure::class.java) { r.route("gemini", "gemini-2.0-flash") }.kind
+        )
+
+        // Combined mode merges each provider's ordered allowlist
+        allow["gemini"] = listOf("gemini-2.5-flash")
+        allow["custom"] = listOf("llama-3")
+        r.setExposure("combined")
+        val combined = r.models("combined")
+        assertEquals(listOf("Gemini · gemini-2.5-flash", "Server · Llama 3"), combined.map { it.displayName })
+        assertEquals("llama-3", r.route("combined", combined[1].slug).model)
+        assertEquals(
+            ApiFailure.Kind.INVALID_REQUEST,
+            assertThrows(ApiFailure::class.java) { r.route("combined", AiProviderRegistry.combinedId("custom", "qwen-2")) }.kind
+        )
+
+        // Stale allowlist (none match live catalog) fails rather than silently exposing everything
+        allow["gemini"] = listOf("retired-model")
+        r.setExposure("gemini")
+        try {
+            r.models("gemini")
+            fail("Expected invalid_request when no allowed models match")
+        } catch (e: ApiFailure) {
+            assertEquals(ApiFailure.Kind.INVALID_REQUEST, e.kind)
+        }
+
+        // Clearing filter restores all models
+        allow.remove("gemini")
+        assertEquals(3, r.models("gemini").size)
+        assertEquals("Gemini", r.models("gemini")[0].group)
+        assertEquals("gemini-2.5-flash", r.models("gemini")[0].label)
+    }
+
+    @Test fun `disabled providers are excluded from combined models and routing while keeping categories`() = runBlocking {
+        val g = Fake(); val c = Fake()
+        val enabled = mutableMapOf("gemini" to true, "custom" to false)
+        val r = AiProviderRegistry(
+            listOf(AiProvider("gemini", "Gemini", g) { true }, AiProvider("custom", "Work Server", c) { true }),
+            initialExposure = "combined",
+            providerEnabled = { enabled[it] ?: true }
+        )
+        assertTrue(r.exposed().connected)
+        val onlyGemini = r.models("combined")
+        assertEquals(1, onlyGemini.size)
+        assertEquals("Gemini", onlyGemini[0].group)
+        assertEquals("Model", onlyGemini[0].label)
+        assertEquals("Gemini · Model", onlyGemini[0].displayName)
+        assertEquals(
+            ApiFailure.Kind.PROVIDER,
+            assertThrows(ApiFailure::class.java) { r.route("combined", AiProviderRegistry.combinedId("custom", "same/id:é")) }.kind
+        )
+        enabled["gemini"] = false
+        assertFalse(r.exposed().connected)
+        assertThrows(ApiFailure::class.java) { runBlocking { r.models("combined") } }
+        Unit
+    }
 }

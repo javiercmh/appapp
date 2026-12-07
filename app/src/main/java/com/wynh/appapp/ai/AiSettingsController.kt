@@ -42,6 +42,9 @@ object AiSettingsController {
         val status = dialog.findViewById<TextView>(R.id.settings_tv_ai_status) ?: return null
         val connection = dialog.findViewById<TextView>(R.id.settings_tv_ai_connection)
         val primary = dialog.findViewById<MaterialButton>(R.id.settings_btn_ai_signin)
+        val modelsRow = dialog.findViewById<View>(R.id.settings_row_chatgpt_models)
+        val modelsSummary = dialog.findViewById<TextView>(R.id.settings_tv_chatgpt_models_summary)
+        val enabledSwitch = dialog.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.settings_switch_chatgpt_enabled)
         val more = dialog.findViewById<ImageButton>(R.id.settings_btn_ai_more)
         var checking = false
         var feedback: String? = null
@@ -50,38 +53,45 @@ object AiSettingsController {
             val state = ai.auth.state.value
             val active = state.accounts.firstOrNull { it.clientId == state.activeClientId }
             val busy = state.phase != AuthPhase.IDLE || checking
+            val connected = active?.canInfer == true
+            val enabled = connected && ai.isProviderEnabledForSubapps("chatgpt")
+            val allowedCount = ai.allowedModels("chatgpt")?.size
             connection.text = when {
                 checking -> "Checking connection…"
                 state.phase != AuthPhase.IDLE -> "Connecting…"
-                active?.canInfer == true -> "Connected"
+                connected && enabled -> "Connected"
+                connected -> "Hidden from apps"
                 active?.signedIn == true -> "Access unavailable"
                 active != null -> "Sign-in required"
                 else -> "Not connected"
             }
             connection.setTextColor(ContextCompat.getColor(activity,
-                if (active?.canInfer == true && !busy) R.color.accent_green else R.color.on_surface_muted))
+                if (connected && enabled && !busy) R.color.accent_green else R.color.on_surface_muted))
             status.text = feedback ?: state.message ?: when {
                 state.phase == AuthPhase.RESTORING -> "Restoring your saved connection…"
-                active?.canInfer == true -> "${active.label}\nAvailable to all your apps."
+                connected -> active.label
                 active?.signedIn == true -> "Signed in, but ChatGPT plan usage is not enabled."
                 active != null -> "Sign in again to reconnect ${active.label}."
                 else -> "Connect your account to use AI in your apps."
             }
+            primary.visibility = if (connected) View.GONE else View.VISIBLE
             primary.text = when {
-                checking -> "Checking…"
                 state.phase != AuthPhase.IDLE -> "Connecting…"
-                active?.canInfer == true -> "Check connection"
                 active != null -> "Reconnect ChatGPT"
                 else -> "Connect ChatGPT"
             }
-            val connected = active?.canInfer == true
             primary.backgroundTintList = android.content.res.ColorStateList.valueOf(
-                ContextCompat.getColor(activity, if (connected) R.color.surface_variant else R.color.primary)
+                ContextCompat.getColor(activity, R.color.primary)
             )
-            primary.setTextColor(
-                ContextCompat.getColor(activity, if (connected) R.color.on_surface else R.color.on_primary)
-            )
+            primary.setTextColor(ContextCompat.getColor(activity, R.color.on_primary))
             primary.isEnabled = !busy
+            enabledSwitch.visibility = if (connected) View.VISIBLE else View.GONE
+            enabledSwitch.isEnabled = !busy && connected
+            bindSwitchState(enabledSwitch, enabled) { checked -> ai.setProviderEnabledForSubapps("chatgpt", checked) }
+            modelsRow.visibility = if (connected) View.VISIBLE else View.GONE
+            modelsRow.isEnabled = !busy && connected
+            modelsRow.alpha = if (enabled) 1f else 0.55f
+            modelsSummary.text = modelsSummaryLabel(allowedCount)
             more.isEnabled = !busy
         }
 
@@ -137,19 +147,20 @@ object AiSettingsController {
                 } }.show()
         }
 
-        primary.setOnClickListener {
-            val state = ai.auth.state.value
-            val active = state.accounts.firstOrNull { it.clientId == state.activeClientId }
-            if (active?.canInfer == true) checkConnection() else signIn()
+        primary.setOnClickListener { signIn() }
+        modelsRow.setOnClickListener {
+            AiModelPickerSheet.show(activity, ai, "chatgpt", "ChatGPT") { render() }
         }
         more.setOnClickListener {
             val state = ai.auth.state.value
             val active = state.accounts.firstOrNull { it.clientId == state.activeClientId }
             PopupMenu(activity, more).apply {
-                if (active?.signedIn == true) menu.add(0, 2, 0, "Sign out")
-                menu.add(0, 3, 1, "Reset saved sign-in")
+                if (active?.canInfer == true) menu.add(0, 1, 0, "Check connection")
+                if (active?.signedIn == true) menu.add(0, 2, 1, "Sign out")
+                menu.add(0, 3, 2, "Reset saved sign-in")
                 setOnMenuItemClickListener { item ->
                     when (item.itemId) {
+                        1 -> checkConnection()
                         2 -> activity.lifecycleScope.launch {
                             feedback = runCatching { ai.signOut() }
                                 .fold({ it }, { it.message ?: "Could not sign out." })
@@ -184,27 +195,39 @@ object AiSettingsController {
     private fun bindGemini(activity: ComponentActivity, dialog: Dialog): Service {
         val ai = (activity.application as AppAiApplication).ai
         val status = dialog.findViewById<TextView>(R.id.settings_tv_gemini_status)
-        val keyButton = dialog.findViewById<MaterialButton>(R.id.settings_btn_gemini_key)
+        val modelsRow = dialog.findViewById<View>(R.id.settings_row_gemini_models)
+        val modelsSummary = dialog.findViewById<TextView>(R.id.settings_tv_gemini_models_summary)
+        val enabledSwitch = dialog.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.settings_switch_gemini_enabled)
         val connection = dialog.findViewById<TextView>(R.id.settings_tv_gemini_connection)
         val more = dialog.findViewById<ImageButton>(R.id.settings_btn_gemini_more)
         var busy = false
         var feedback: String? = null
         fun render() {
-            keyButton.text = if (busy) "Checking…" else "Check connection"
-            keyButton.isEnabled = !busy && ai.geminiConnected
+            val allowedCount = ai.allowedModels("gemini")?.size
+            val enabled = ai.geminiConnected && ai.isProviderEnabledForSubapps("gemini")
+            enabledSwitch.visibility = if (ai.geminiConnected) View.VISIBLE else View.GONE
+            enabledSwitch.isEnabled = !busy && ai.geminiConnected
+            bindSwitchState(enabledSwitch, enabled) { checked -> ai.setProviderEnabledForSubapps("gemini", checked) }
+            modelsRow.visibility = if (ai.geminiConnected) View.VISIBLE else View.GONE
+            modelsRow.isEnabled = !busy && ai.geminiConnected
+            modelsRow.alpha = if (enabled) 1f else 0.55f
+            modelsSummary.text = modelsSummaryLabel(allowedCount)
             more.isEnabled = !busy && !ai.geminiRestoring
             connection.text = when {
+                busy -> "Checking connection…"
                 ai.geminiRestoring -> "Connecting…"
-                ai.geminiConnected -> "Connected"
+                ai.geminiConnected && enabled -> "Connected"
+                ai.geminiConnected -> "Hidden from apps"
                 else -> "Not connected"
             }
             connection.setTextColor(ContextCompat.getColor(activity,
-                if (ai.geminiConnected) R.color.accent_green else R.color.on_surface_muted))
+                if (ai.geminiConnected && enabled && !busy) R.color.accent_green else R.color.on_surface_muted))
             status.text = feedback ?: when {
                 ai.geminiRestoring -> "Restoring connection…"
-                ai.geminiConnected -> "Key saved. Available to your apps."
+                ai.geminiConnected -> ""
                 else -> ai.geminiMessage.orEmpty()
             }
+            status.visibility = if (status.text.isNullOrBlank()) View.GONE else View.VISIBLE
         }
         fun runOperation(message: String, operation: suspend () -> String?) {
             busy = true; feedback = message; render()
@@ -225,26 +248,29 @@ object AiSettingsController {
                 errorField = { input },
                 verify = {
                     val count = ai.saveGeminiKey(field.text?.toString().orEmpty())
-                    preferNewlyAdded(ai, "gemini")
                     "Verified · $count models available."
                 },
                 onSaved = { feedback = it; render() },
                 onClosed = { field.text?.clear() })
         }
-        keyButton.setOnClickListener {
-            runOperation("Checking connection…") { "Verified · ${ai.checkGemini()} models available." }
+        modelsRow.setOnClickListener {
+            AiModelPickerSheet.show(activity, ai, "gemini", "Gemini") { render() }
         }
         more.setOnClickListener {
             PopupMenu(activity, more).apply {
-                menu.add(0, 1, 0, "Replace key")
-                menu.add(0, 2, 1, "Remove saved key")
+                if (ai.geminiConnected) menu.add(0, 0, 0, "Check connection")
+                menu.add(0, 1, 1, "Replace key")
+                menu.add(0, 2, 2, "Remove saved key")
                 setOnMenuItemClickListener { item ->
-                    if (item.itemId == 1) openEntry()
-                    else MaterialAlertDialogBuilder(activity).setTitle("Remove saved Gemini key?")
-                        .setMessage("Cancels unfinished Gemini requests. Completed results remain available for saving. The key is not revoked in Google AI Studio.")
-                        .setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ ->
-                            runOperation("Removing key…") { ai.removeGeminiKey(); null }
-                        }.show()
+                    when (item.itemId) {
+                        0 -> runOperation("Checking connection…") { "Verified · ${ai.checkGemini()} models available." }
+                        1 -> openEntry()
+                        else -> MaterialAlertDialogBuilder(activity).setTitle("Remove saved Gemini key?")
+                            .setMessage("Cancels unfinished Gemini requests. Completed results remain available for saving. The key is not revoked in Google AI Studio.")
+                            .setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ ->
+                                runOperation("Removing key…") { ai.removeGeminiKey(); null }
+                            }.show()
+                    }
                     true
                 }
                 show()
@@ -305,7 +331,6 @@ object AiSettingsController {
                         existing?.providerId
                     )
                     savedId = id
-                    preferNewlyAdded(ai, id)
                     "Verified · $count models available."
                 },
                 onSaved = { msg -> savedId?.let { feedbackById[it] = msg }; render() },
@@ -340,42 +365,59 @@ object AiSettingsController {
                     setTextColor(ContextCompat.getColor(activity, R.color.on_surface_muted))
                 }
                 row.findViewById<TextView>(R.id.item_custom_status).text = "Restoring connection…"
-                row.findViewById<MaterialButton>(R.id.item_custom_check).isEnabled = false
+                row.findViewById<View>(R.id.item_custom_models).visibility = View.GONE
+                row.findViewById<View>(R.id.item_custom_enabled).visibility = View.GONE
                 row.findViewById<ImageButton>(R.id.item_custom_more).isEnabled = false
                 container.addView(row)
             } else {
                 for (endpoint in endpoints) {
                     val id = endpoint.providerId
                     val isBusy = id in busyIds
+                    val enabled = ai.isProviderEnabledForSubapps(id)
+                    val allowedCount = ai.allowedModels(id)?.size
                     val row = activity.layoutInflater.inflate(R.layout.item_settings_custom_endpoint, container, false)
                     val title = row.findViewById<TextView>(R.id.item_custom_title)
                     val connection = row.findViewById<TextView>(R.id.item_custom_connection)
                     val status = row.findViewById<TextView>(R.id.item_custom_status)
-                    val checkButton = row.findViewById<MaterialButton>(R.id.item_custom_check)
+                    val enabledSwitch = row.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.item_custom_enabled)
+                    val modelsRow = row.findViewById<View>(R.id.item_custom_models)
+                    val modelsSummary = row.findViewById<TextView>(R.id.item_custom_models_summary)
                     val more = row.findViewById<ImageButton>(R.id.item_custom_more)
 
                     title.text = endpoint.displayName
-                    connection.text = "Connected"
-                    connection.setTextColor(ContextCompat.getColor(activity, R.color.accent_green))
+                    connection.text = when {
+                        isBusy -> "Checking connection…"
+                        enabled -> "Connected"
+                        else -> "Hidden from apps"
+                    }
+                    connection.setTextColor(ContextCompat.getColor(activity,
+                        if (!isBusy && enabled) R.color.accent_green else R.color.on_surface_muted))
                     status.text = listOfNotNull(endpoint.baseUrl, feedbackById[id]).joinToString("\n")
-                    checkButton.text = if (isBusy) "Checking…" else "Check connection"
-                    checkButton.isEnabled = !isBusy
+                    enabledSwitch.isEnabled = !isBusy
+                    bindSwitchState(enabledSwitch, enabled) { checked -> ai.setProviderEnabledForSubapps(id, checked) }
+                    modelsRow.isEnabled = !isBusy
+                    modelsRow.alpha = if (enabled) 1f else 0.55f
+                    modelsSummary.text = modelsSummaryLabel(allowedCount)
                     more.isEnabled = !isBusy && !ai.customRestoring
 
-                    checkButton.setOnClickListener {
-                        runOperation(id, "Checking connection…") { "Verified · ${ai.checkCustomEndpoint(id)} models available." }
+                    modelsRow.setOnClickListener {
+                        AiModelPickerSheet.show(activity, ai, id, endpoint.displayName) { render() }
                     }
                     more.setOnClickListener {
                         PopupMenu(activity, more).apply {
-                            menu.add(0, 1, 0, "Edit endpoint")
-                            menu.add(0, 2, 1, "Remove custom endpoint")
+                            menu.add(0, 0, 0, "Check connection")
+                            menu.add(0, 1, 1, "Edit endpoint")
+                            menu.add(0, 2, 2, "Remove custom endpoint")
                             setOnMenuItemClickListener { item ->
-                                if (item.itemId == 1) openEntry(endpoint)
-                                else MaterialAlertDialogBuilder(activity).setTitle("Remove ${endpoint.displayName}?")
-                                    .setMessage("Cancels unfinished requests to it. Completed results remain available for saving. The key is not revoked at the service.")
-                                    .setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ ->
-                                        runOperation(id, "Removing…") { ai.removeCustomEndpoint(id); null }
-                                    }.show()
+                                when (item.itemId) {
+                                    0 -> runOperation(id, "Checking connection…") { "Verified · ${ai.checkCustomEndpoint(id)} models available." }
+                                    1 -> openEntry(endpoint)
+                                    else -> MaterialAlertDialogBuilder(activity).setTitle("Remove ${endpoint.displayName}?")
+                                        .setMessage("Cancels unfinished requests to it. Completed results remain available for saving. The key is not revoked at the service.")
+                                        .setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ ->
+                                            runOperation(id, "Removing…") { ai.removeCustomEndpoint(id); null }
+                                        }.show()
+                                }
                                 true
                             }
                             show()
@@ -402,55 +444,41 @@ object AiSettingsController {
     private fun bindOpenRouter(activity: ComponentActivity, dialog: Dialog): Service {
         val ai = (activity.application as AppAiApplication).ai
         val status = dialog.findViewById<TextView>(R.id.settings_tv_openrouter_status)
-        val keyButton = dialog.findViewById<MaterialButton>(R.id.settings_btn_openrouter_key)
+        val modelsRow = dialog.findViewById<View>(R.id.settings_row_openrouter_models)
+        val modelsSummary = dialog.findViewById<TextView>(R.id.settings_tv_openrouter_models_summary)
+        val enabledSwitch = dialog.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.settings_switch_openrouter_enabled)
         val connection = dialog.findViewById<TextView>(R.id.settings_tv_openrouter_connection)
         val more = dialog.findViewById<ImageButton>(R.id.settings_btn_openrouter_more)
         val paid = dialog.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.settings_switch_openrouter_paid)
-        val exposureInput = dialog.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.settings_input_ai_exposure)
-        val exposureDropdown = dialog.findViewById<com.google.android.material.textfield.MaterialAutoCompleteTextView>(R.id.settings_dropdown_ai_exposure)
-        val exposureStatus = dialog.findViewById<TextView>(R.id.settings_tv_ai_exposure)
-        var exposureChoices = emptyList<ExposedProvider>()
         var busy = false
         var feedback: String? = null
         fun render() {
-            keyButton.text = if (busy) "Checking…" else "Check connection"
-            keyButton.isEnabled = !busy && ai.openRouterConnected
+            val allowedCount = ai.allowedModels("openrouter")?.size
+            val enabled = ai.openRouterConnected && ai.isProviderEnabledForSubapps("openrouter")
+            enabledSwitch.visibility = if (ai.openRouterConnected) View.VISIBLE else View.GONE
+            enabledSwitch.isEnabled = !busy && ai.openRouterConnected
+            bindSwitchState(enabledSwitch, enabled) { checked -> ai.setProviderEnabledForSubapps("openrouter", checked) }
+            modelsRow.visibility = if (ai.openRouterConnected) View.VISIBLE else View.GONE
+            modelsRow.isEnabled = !busy && ai.openRouterConnected
+            modelsRow.alpha = if (enabled) 1f else 0.55f
+            modelsSummary.text = modelsSummaryLabel(allowedCount)
             more.isEnabled = !busy && !ai.openRouterRestoring
             connection.text = when {
+                busy -> "Checking connection…"
                 ai.openRouterRestoring -> "Connecting…"
-                ai.openRouterConnected -> "Connected"
+                ai.openRouterConnected && enabled -> "Connected"
+                ai.openRouterConnected -> "Hidden from apps"
                 else -> "Not connected"
             }
             connection.setTextColor(ContextCompat.getColor(activity,
-                if (ai.openRouterConnected) R.color.accent_green else R.color.on_surface_muted))
+                if (ai.openRouterConnected && enabled && !busy) R.color.accent_green else R.color.on_surface_muted))
             paid.isEnabled = !busy && !ai.openRouterRestoring
             status.text = feedback ?: when {
                 ai.openRouterRestoring -> "Restoring connection…"
-                ai.openRouterConnected -> "Key saved. Available to your apps."
+                ai.openRouterConnected -> ""
                 else -> ai.openRouterMessage.orEmpty()
             }
-            val choices = ai.registry.selectableExposures()
-            if (choices != exposureChoices) {
-                exposureDropdown.dismissDropDown()
-                exposureChoices = choices
-                exposureDropdown.setSimpleItems(choices.map { it.name }.toTypedArray())
-            }
-            exposureInput.isEnabled = choices.isNotEmpty()
-            val current = ai.registry.exposed()
-            val selected = when {
-                choices.isEmpty() -> "No providers connected"
-                ai.exposure == "combined" && choices.none { it.id == "combined" } -> "Combined (one provider connected)"
-                !current.connected -> "${current.name} (not connected)"
-                ai.exposure == "combined" -> "Combined"
-                else -> current.name
-            }
-            if (exposureDropdown.text.toString() != selected) exposureDropdown.setText(selected, false)
-            exposureStatus.text = when {
-                choices.isEmpty() -> "Connect a provider above to make AI available to subapps."
-                !ai.registry.exposed().connected -> "Not connected. Set up the selected provider above."
-                ai.exposure == "combined" -> "Subapps see one model list from connected providers. Each model is labeled by source."
-                else -> "Subapps see only ${ai.registry.exposed().name}. Other connections stay saved."
-            }
+            status.visibility = if (status.text.isNullOrBlank()) View.GONE else View.VISIBLE
         }
         fun runOperation(message: String, operation: suspend () -> String?) {
             busy = true; feedback = message; render()
@@ -471,14 +499,13 @@ object AiSettingsController {
                 errorField = { input },
                 verify = {
                     ai.saveOpenRouterKey(field.text?.toString().orEmpty())
-                    preferNewlyAdded(ai, "openrouter")
                     "Key verified and saved."
                 },
                 onSaved = { feedback = it; render() },
                 onClosed = { field.text?.clear() })
         }
-        keyButton.setOnClickListener {
-            runOperation("Checking connection…") { ai.checkOpenRouter(); "Connection verified." }
+        modelsRow.setOnClickListener {
+            AiModelPickerSheet.show(activity, ai, "openrouter", "OpenRouter") { render() }
         }
         paid.isChecked = ai.allowPaidModels
         paid.setOnCheckedChangeListener { _, enabled ->
@@ -486,23 +513,21 @@ object AiSettingsController {
             feedback = if (enabled) "Paid models enabled. Generation can spend OpenRouter credits." else "Only explicitly free models are available."
             render()
         }
-        exposureDropdown.setOnItemClickListener { _, _, index, _ ->
-            val selected = exposureChoices.getOrNull(index) ?: return@setOnItemClickListener
-            if (ai.registry.selectableExposures().none { it.id == selected.id }) { render(); return@setOnItemClickListener }
-            ai.setExposure(selected.id)
-            render()
-        }
         more.setOnClickListener {
             PopupMenu(activity, more).apply {
-                menu.add(0, 1, 0, "Replace key")
-                menu.add(0, 2, 1, "Remove saved key")
+                if (ai.openRouterConnected) menu.add(0, 0, 0, "Check connection")
+                menu.add(0, 1, 1, "Replace key")
+                menu.add(0, 2, 2, "Remove saved key")
                 setOnMenuItemClickListener { item ->
-                    if (item.itemId == 1) openEntry()
-                    else MaterialAlertDialogBuilder(activity).setTitle("Remove saved OpenRouter key?")
-                        .setMessage("Cancels unfinished OpenRouter requests. Completed results remain available for saving. The key is not revoked at OpenRouter.")
-                        .setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ ->
-                            runOperation("Removing key…") { ai.removeOpenRouterKey(); null }
-                        }.show()
+                    when (item.itemId) {
+                        0 -> runOperation("Checking connection…") { ai.checkOpenRouter(); "Connection verified." }
+                        1 -> openEntry()
+                        else -> MaterialAlertDialogBuilder(activity).setTitle("Remove saved OpenRouter key?")
+                            .setMessage("Cancels unfinished OpenRouter requests. Completed results remain available for saving. The key is not revoked at OpenRouter.")
+                            .setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ ->
+                                runOperation("Removing key…") { ai.removeOpenRouterKey(); null }
+                            }.show()
+                    }
                     true
                 }
                 show()
@@ -647,9 +672,20 @@ object AiSettingsController {
         entry.show()
     }
 
-    /** After the user adds a service, make it the one subapps see if the current choice is not connected. */
-    private fun preferNewlyAdded(ai: AppAiManager, id: String) {
-        if (!ai.registry.exposed().connected) ai.setExposure(id)
+    private fun modelsSummaryLabel(selectedCount: Int?): String = when (selectedCount) {
+        null -> "All models"
+        1 -> "1 model selected"
+        else -> "$selectedCount models selected"
+    }
+
+    private fun bindSwitchState(
+        toggle: com.google.android.material.materialswitch.MaterialSwitch,
+        checked: Boolean,
+        onToggle: (Boolean) -> Unit
+    ) {
+        toggle.setOnCheckedChangeListener(null)
+        if (toggle.isChecked != checked) toggle.isChecked = checked
+        toggle.setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
     }
 
     /** Collapsible card shell: summary header, the list of added services and the "Add AI service" menu. */
@@ -660,15 +696,11 @@ object AiSettingsController {
         val chevron = dialog.findViewById<ImageView>(R.id.settings_iv_ai_chevron)
         val body = dialog.findViewById<View>(R.id.settings_ai_body)
         val add = dialog.findViewById<MaterialButton>(R.id.settings_btn_ai_add)
-        val exposure = dialog.findViewById<View>(R.id.settings_group_exposure)
         fun render() {
             val shown = services.filter { it.added() }
             services.forEach { it.group.visibility = if (it in shown) View.VISIBLE else View.GONE }
             add.visibility = if (services.any { it.canAddMore() }) View.VISIBLE else View.GONE
             add.text = "Add another service"
-            val choices = ai.registry.selectableExposures()
-            exposure.visibility = if (choices.size >= 2 || (choices.isNotEmpty() && !ai.registry.exposed().connected))
-                View.VISIBLE else View.GONE
             // With nothing added there is nothing to expand: the header shows "+" and opens the Add menu.
             val open = expanded && shown.isNotEmpty()
             body.visibility = if (open) View.VISIBLE else View.GONE
@@ -677,21 +709,20 @@ object AiSettingsController {
                 open -> R.drawable.ic_arrow_up
                 else -> R.drawable.ic_arrow_down
             })
-            val connected = ai.registry.providers.filter { it.connected() }.map { it.name }
+            val connectedProviders = ai.registry.providers.filter { it.connected() }
+            val connected = connectedProviders.map { it.name }
+            val enabled = connectedProviders.filter { ai.isProviderEnabledForSubapps(it.id) }.map { it.name }
             val waiting = shown.filter { s ->
                 if (s.id == "custom") !ai.customConnected
                 else ai.registry.providers.none { it.id == s.id && it.connected() }
             }.map { it.name }
-            val exposed = ai.registry.exposed()
             val restoring = ai.openRouterRestoring || ai.geminiRestoring || ai.customRestoring || ai.auth.state.value.phase == AuthPhase.RESTORING
             summary.text = when {
                 restoring -> "Checking saved services…"
                 shown.isEmpty() -> "No services added"
                 connected.isEmpty() -> "${waiting.joinToString()} · not connected yet"
-                !exposed.connected -> "${connected.joinToString()} · choose what apps see"
-                connected.size == 1 -> "${connected.single()} · available to your apps"
-                ai.exposure == "combined" -> "${connected.joinToString()} · apps see all"
-                else -> "${connected.joinToString()} · apps see ${exposed.name}"
+                enabled.isEmpty() -> "${connected.joinToString()} · hidden from apps"
+                else -> "${enabled.joinToString()} · available to your apps"
             } + if (connected.isNotEmpty() && waiting.isNotEmpty()) "\n${waiting.joinToString()} needs attention" else ""
             header.contentDescription = "AI services, ${summary.text}. " + when {
                 shown.isEmpty() -> "Add a service"

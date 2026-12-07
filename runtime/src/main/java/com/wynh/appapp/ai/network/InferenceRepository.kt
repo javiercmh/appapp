@@ -9,7 +9,13 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-data class ModelChoice(val slug: String, val displayName: String, val reasoningLevels: List<String> = emptyList())
+data class ModelChoice(
+    val slug: String,
+    val displayName: String,
+    val reasoningLevels: List<String> = emptyList(),
+    val group: String? = null,
+    val label: String? = null
+)
 
 object ReasoningOptions {
     val allowed = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max")

@@ -52,7 +52,13 @@ class AiWebMessageBridge(
         when (action) {
             "providers" -> respond(reply, id, "result", com.google.gson.Gson().toJson(mapOf("providers" to listOf(manager.registry.exposed()))))
             "models" -> activity.runOnUiThread { activity.lifecycleScope.launch { 
-                try { val models = manager.exposedModels(request.get("providerId")?.asString ?: "chatgpt"); respond(reply, id, "result", """{"models":${models.joinToString(prefix="[", postfix="]") { m -> """{"id":${quote(m.slug)},"name":${quote(m.displayName)},"reasoningLevels":${m.reasoningLevels.joinToString(prefix="[",postfix="]",transform=::quote)}}""" }}}""") }
+                try { val models = manager.exposedModels(request.get("providerId")?.asString ?: "chatgpt"); respond(reply, id, "result", """{"models":${models.joinToString(prefix="[", postfix="]") { m ->
+                    val extras = buildString {
+                        if (m.group != null) append(""","group":${quote(m.group)}""")
+                        if (m.label != null) append(""","label":${quote(m.label)}""")
+                    }
+                    """{"id":${quote(m.slug)},"name":${quote(m.displayName)},"reasoningLevels":${m.reasoningLevels.joinToString(prefix="[",postfix="]",transform=::quote)}$extras}"""
+                }}}""") }
                 catch (e: Exception) { fail(reply, id, (e as? com.wynh.appapp.ai.network.ApiFailure)?.kind?.name?.lowercase() ?: "models", e.message ?: "Could not load models.") }
             } }
             "start" -> {

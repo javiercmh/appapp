@@ -235,7 +235,7 @@ Import `ai` from `js/bridge.js`. `ai.available` means the native channel exists,
 | Method | Resolved value |
 | --- | --- |
 | `ai.providers()` | `{providers: [{id, name, connected}]}` (one host-selected provider; connection may be false) |
-| `ai.models(providerId)` | `{models: [{id: "provider-model-id", name: "Display name", reasoningLevels: ["low", "medium", "high"]}]}` |
+| `ai.models(providerId)` | `{models: [{id: "provider-model-id", name: "Display name", reasoningLevels: ["low", "medium", "high"], group?: "Gemini", label?: "gemini-2.5-flash"}]}` |
 | `ai.start({providerId, model, instructions, input, reasoningEffort?, title?, body?, sessionId?})` | Request ID string |
 | `ai.sessions.supported()` | `true`/`false`; asks the host once. Rejects, and is not cached, on anything but a confirmed yes or the old-host answer `invalid_request` "Unsupported AI command." |
 | `ai.sessions.begin({providerId, model, title?, body?})` | `{sessionId}`; call from a user action while the page is visible |

@@ -97,8 +97,69 @@ class AppAiManager(context: Context) {
                 customRepo(ep.providerId)) { customEndpoint(ep.providerId) != null }
         }.ifEmpty { listOf(disconnectedCustomPlaceholder) }
         builtInProviders + customs
-    }, preferences.getString("exposure", "chatgpt")?.takeIf(AiProviderRegistry::isValidExposure) ?: "chatgpt")
+    }, preferences.getString("exposure", "chatgpt")?.takeIf(AiProviderRegistry::isValidExposure) ?: "chatgpt",
+        ::allowedModels, ::isProviderEnabledForSubapps)
     val exposure: String get() = registry.exposure
+
+    /** Whether [providerId] is enabled for subapps. Defaults to matching the prior exposure setting on upgrade. */
+    fun isProviderEnabledForSubapps(providerId: String): Boolean {
+        val key = providerEnabledKey(providerId)
+        if (preferences.contains(key)) return preferences.getBoolean(key, true)
+        val current = preferences.getString("exposure", "chatgpt") ?: "chatgpt"
+        return current == "combined" || current == providerId
+    }
+
+    /** Toggles whether [providerId] is exposed to subapps and automatically updates single vs Combined exposure. */
+    fun setProviderEnabledForSubapps(providerId: String, enabled: Boolean) {
+        val editor = preferences.edit()
+        // Materialize current defaults for connected providers before changing one so others keep their state.
+        for (p in registry.providers) {
+            if (p.connected() && !preferences.contains(providerEnabledKey(p.id))) {
+                editor.putBoolean(providerEnabledKey(p.id), isProviderEnabledForSubapps(p.id))
+            }
+        }
+        editor.putBoolean(providerEnabledKey(providerId), enabled).apply()
+        syncExposureFromToggles()
+    }
+
+    /** Computes exposure from enabled connected providers: 1 -> that provider, 0 or 2+ -> combined. */
+    private fun syncExposureFromToggles() {
+        val active = registry.providers.filter { it.connected() && isProviderEnabledForSubapps(it.id) }
+        val target = if (active.size == 1) active.single().id else "combined"
+        if (target != exposure) setExposure(target) else broadcastConnection()
+    }
+
+    private fun providerEnabledKey(providerId: String) = "provider_enabled_$providerId"
+
+    /** Selected model slugs in user-chosen order for [providerId], or null when all models of that provider are exposed. */
+    fun allowedModels(providerId: String): List<String>? {
+        val raw = preferences.getString(allowedModelsOrderKey(providerId), null)
+        if (raw != null) {
+            val parsed = runCatching {
+                com.google.gson.JsonParser.parseString(raw).asJsonArray
+                    .mapNotNull { it.takeIf { el -> el.isJsonPrimitive }?.asString?.trim()?.takeIf(String::isNotEmpty) }
+                    .distinct()
+            }.getOrNull()
+            return parsed?.takeIf { it.isNotEmpty() }
+        }
+        return preferences.getStringSet(allowedModelsKey(providerId), null)?.takeIf { it.isNotEmpty() }?.toList()
+    }
+
+    /** Updates the per-provider ordered model allowlist (null or empty resets to all models) and notifies subapps. */
+    fun setAllowedModels(providerId: String, slugs: List<String>?) {
+        val cleaned = slugs?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct()
+        val editor = preferences.edit().remove(allowedModelsKey(providerId))
+        if (cleaned.isNullOrEmpty()) editor.remove(allowedModelsOrderKey(providerId))
+        else editor.putString(allowedModelsOrderKey(providerId), com.google.gson.Gson().toJson(cleaned))
+        editor.apply()
+        broadcastConnection()
+    }
+
+    /** Fetches the full unfiltered model list of [providerId] for the Settings model picker. */
+    suspend fun providerModels(providerId: String) = registry.provider(providerId).inference.models()
+
+    private fun allowedModelsKey(providerId: String) = "allowed_models_$providerId"
+    private fun allowedModelsOrderKey(providerId: String) = "allowed_models_order_$providerId"
     /** Serializes only the Settings model check; generation requests from different subapps run concurrently. */
     private val checkLock = Mutex()
     private val connectionRevision = MutableStateFlow(0L)
@@ -171,8 +232,9 @@ class AppAiManager(context: Context) {
         withContext(Dispatchers.IO) { keyStore.write(candidate) }
         cancelProvider("openrouter")
         openRouterKey = candidate
-        openRouterMessage = "Key verified. Available to subapps according to your exposure setting."
-        broadcastConnection()
+        openRouterMessage = "Key verified. Available to subapps."
+        preferences.edit().putBoolean(providerEnabledKey("openrouter"), true).apply()
+        syncExposureFromToggles()
     }
 
     /** Re-verifies the saved OpenRouter key without generating text. */
@@ -186,7 +248,8 @@ class AppAiManager(context: Context) {
         cancelProvider("openrouter")
         openRouterKey = null
         openRouterMessage = "Saved key removed. It has not been revoked at OpenRouter."
-        broadcastConnection()
+        preferences.edit().remove(providerEnabledKey("openrouter")).apply()
+        syncExposureFromToggles()
     }
 
     suspend fun saveGeminiKey(value: String): Int {
@@ -197,8 +260,9 @@ class AppAiManager(context: Context) {
         withContext(Dispatchers.IO) { geminiStore.write(candidate) }
         cancelProvider("gemini")
         geminiKey = candidate
-        geminiMessage = "Key verified. Available to subapps according to your exposure setting."
-        broadcastConnection()
+        geminiMessage = "Key verified. Available to subapps."
+        preferences.edit().putBoolean(providerEnabledKey("gemini"), true).apply()
+        syncExposureFromToggles()
         return count
     }
 
@@ -213,7 +277,8 @@ class AppAiManager(context: Context) {
         cancelProvider("gemini")
         geminiKey = null
         geminiMessage = "Saved key removed. It has not been revoked in Google AI Studio."
-        broadcastConnection()
+        preferences.edit().remove(providerEnabledKey("gemini")).apply()
+        syncExposureFromToggles()
     }
 
     suspend fun saveCustomEndpoint(url: String, key: String, alias: String? = null, endpointId: String? = null): Pair<String, Int> {
@@ -235,7 +300,8 @@ class AppAiManager(context: Context) {
         cancelProvider(id)
         customEndpointsList = updated
         customMessage = null
-        broadcastConnection()
+        if (existing == null) preferences.edit().putBoolean(providerEnabledKey(id), true).apply()
+        syncExposureFromToggles()
         return id to count
     }
 
@@ -266,9 +332,10 @@ class AppAiManager(context: Context) {
         }
         cancelProvider(endpointId)
         customRepos.remove(endpointId)
+        preferences.edit().remove(allowedModelsKey(endpointId)).remove(allowedModelsOrderKey(endpointId)).remove(providerEnabledKey(endpointId)).apply()
         customEndpointsList = updated
         customMessage = if (updated.isEmpty()) "Custom endpoint removed. The key has not been revoked at the service." else null
-        broadcastConnection()
+        syncExposureFromToggles()
     }
 
     fun observe(appId: String, webView: WebView, origin: String) {
