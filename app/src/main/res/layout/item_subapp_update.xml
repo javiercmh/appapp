@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingTop="12dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <com.google.android.material.imageview.ShapeableImageView android:id="@+id/update_icon" android:layout_width="48dp" android:layout_height="48dp" android:importantForAccessibility="no" android:scaleType="centerCrop" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:layout_marginEnd="8dp" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/update_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/on_surface" android:textSize="16sp"  />
+            <TextView android:id="@+id/update_versions" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/on_surface_muted" android:textSize="14sp"  />
+        </LinearLayout>
+        <com.google.android.material.button.MaterialButton android:id="@+id/update_action" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="48dp" android:textColor="@color/on_surface" app:backgroundTint="@color/surface_elevated" />
+        <TextView android:id="@+id/update_done" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/chip_installed_text" android:textSize="14sp" android:text="@string/subapp_update_complete" android:visibility="gone" />
+    </LinearLayout>
+    <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/update_bar" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:max="1000" android:visibility="gone" app:indicatorColor="@color/primary" app:trackColor="@color/surface_variant" app:trackCornerRadius="4dp" app:trackStopIndicatorSize="0dp" app:trackThickness="4dp" />
+    <TextView android:id="@+id/update_message" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/on_surface_muted" android:textSize="14sp" android:accessibilityLiveRegion="polite" android:layout_marginTop="6dp" android:visibility="gone" />
+    <TextView android:id="@+id/update_notes_toggle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/accent_blue" android:textSize="14sp" android:background="?attr/selectableItemBackground" android:gravity="center_vertical" android:minHeight="48dp" android:text="@string/host_update_whats_new" android:visibility="gone" />
+    <TextView android:id="@+id/update_notes" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/on_surface" android:textSize="14sp" android:lineSpacingExtra="3dp" android:paddingBottom="12dp" android:visibility="gone" />
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="4dp" android:background="@color/surface_variant" />
+</LinearLayout>

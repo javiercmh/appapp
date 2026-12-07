@@ -92,7 +92,9 @@ class SubappLibraryActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySubappLibraryBinding
     private val settingsManager by lazy { AppSettingsManager(this) }
     private val updateIndicators by lazy { com.wynh.appapp.updates.SubappUpdateIndicators.of(this) }
-    private var guidedUpdates: com.wynh.appapp.updates.GuidedUpdatesController? = null
+    private val updateQueue by lazy { ViewModelProvider(this)[com.wynh.appapp.updates.SubappUpdateQueue::class.java] }
+    private var subappUpdateSheet: BottomSheetDialog? = null
+    @androidx.annotation.VisibleForTesting internal fun isUpdating(id: String) = updateQueue.isActive(id)
     private var librarySettingsDialog: Dialog? = null
     private fun refreshUpdateIndicators() {
         if (rowsReady) {
@@ -101,10 +103,20 @@ class SubappLibraryActivity : AppCompatActivity() {
         }
     }
     internal fun reviewUpdates(records: List<SubappRecord>, downloader: com.wynh.appapp.updates.GitHubUpdateDownloader = com.wynh.appapp.updates.GitHubUpdateDownloader(cacheDir)) {
-        guidedUpdates?.stop()
-        guidedUpdates = com.wynh.appapp.updates.GuidedUpdatesController(this, records,
-            changed = { refreshRows(); refreshUpdateIndicators() }, finished = { guidedUpdates = null }, downloader = downloader)
-        guidedUpdates?.start()
+        subappUpdateSheet?.dismiss(); subappUpdateSheet = null
+        val offered = records.mapNotNull { record ->
+            if (updateQueue.isActive(record.id)) return@mapNotNull null
+            updateIndicators.available(record)?.let { available ->
+                val metadata = rowMetadata[record.id]
+                com.wynh.appapp.updates.SubappUpdate(record, available, metadata?.name?.takeIf { it.isNotBlank() }, metadata?.icon)
+            }
+        }
+        subappUpdateSheet = when (offered.size) {
+            0 -> { refreshUpdateIndicators(); null }
+            1 -> com.wynh.appapp.updates.SubappUpdateSheet(this, offered.single(), updateQueue, downloader, gone = ::refreshUpdateIndicators).show()
+            else -> com.wynh.appapp.updates.SubappUpdatesSheet(this, offered, updateQueue, downloader, gone = ::refreshUpdateIndicators,
+                review = { reviewUpdates(listOf(it), downloader) }).show()
+        }
     }
     internal fun reviewHostUpdate(release: VersionUpdateChecker.Release, checker: VersionUpdateChecker = VersionUpdateChecker()) {
         hostUpdateSheet?.dismiss()
@@ -245,12 +257,11 @@ class SubappLibraryActivity : AppCompatActivity() {
         showLibrary()
         restoringConfig?.let(::showConfigure)
         savedInstanceState?.getString("backup_app_id")?.let(repository::resolve)?.let(::reopenBackup)
-        com.wynh.appapp.runtime.WorkspaceOperationUi.bindWithFailures(this, onFailure = { guidedUpdates?.failed(it) == true }) { completion ->
+        com.wynh.appapp.runtime.WorkspaceOperationUi.bind(this) { completion ->
             when (completion.kind) {
                 WorkspaceActionController.Kind.UPDATED -> {
                     refreshRows()
                     refreshUpdateIndicators()
-                    guidedUpdates?.installed(completion.subject)
                 }
                 WorkspaceActionController.Kind.SETTINGS_SAVED -> {
                     configDialog?.dismiss()
@@ -290,6 +301,23 @@ class SubappLibraryActivity : AppCompatActivity() {
                     }
                     if (rowsReady) refreshDiscover()
                 } }
+                launch {
+                    var shown = emptyMap<String, com.wynh.appapp.updates.SubappUpdateQueue.Status>()
+                    updateQueue.state.collect { state ->
+                        val changed = (shown.keys + state.apps.keys).filter { shown[it] != state.apps[it] }
+                        val moved = shown.keys != state.apps.keys
+                        shown = state.apps
+                        if (rowsReady) {
+                            // A payload keeps the row's view, so progress does not flicker.
+                            changed.forEach { id ->
+                                val row = displayedRecords.indexOfFirst { it.id == id }
+                                if (row >= 0) libraryAdapter.notifyItemChanged(row + 1, id)
+                            }
+                            if (moved) refreshDiscover()
+                        }
+                        state.outcomes.forEach(::showUpdateOutcome)
+                    }
+                }
                 launch { library.task.collect { task ->
                     binding.libraryToolbar.menu.findItem(R.id.action_import).actionView?.isEnabled = !task.busy
                     header.emptyImportApp.isEnabled = !task.busy
@@ -379,7 +407,7 @@ class SubappLibraryActivity : AppCompatActivity() {
         detailSheet?.dismiss(); detailSheet = null
         hostUpdateSheet?.dismiss(); hostUpdateSheet = null
         librarySettingsDialog?.dismiss(); librarySettingsDialog = null
-        guidedUpdates?.stop()
+        subappUpdateSheet?.dismiss(); subappUpdateSheet = null
         backupProgress?.dismiss()
         backupProgress = null
         operationProgress?.dismiss(); libraryRecovery?.dismiss()
@@ -628,7 +656,7 @@ class SubappLibraryActivity : AppCompatActivity() {
                             }
                             ensureActive()
                             if (stillApplicable) {
-                                indicators.record(record.id, available)
+                                indicators.record(record.id, available, result.details)
                                 found.add(record)
                             } else {
                                 indicators.clear(record.id)
@@ -686,7 +714,7 @@ class SubappLibraryActivity : AppCompatActivity() {
             apps = currentMarketplace.apps,
             records = displayedRecords,
             provenance = currentProvenance,
-            updateAvailable = { updateIndicators.available(it) != null },
+            updateAvailable = { !updateQueue.isActive(it.id) && updateIndicators.available(it) != null },
         )
         discoverAdapter.submit(
             newItems = states,
@@ -765,6 +793,20 @@ class SubappLibraryActivity : AppCompatActivity() {
         Snackbar.make(binding.libraryContent, text, Snackbar.LENGTH_LONG)
             .setAction(R.string.marketplace_action_open) { open(record) }
             .show()
+    }
+
+    private fun showUpdateOutcome(outcome: com.wynh.appapp.updates.SubappUpdateQueue.Outcome) {
+        updateQueue.acknowledge(outcome)
+        val record = repository.resolve(outcome.id)
+        if (outcome.error == null) {
+            refreshRows()
+            refreshUpdateIndicators()
+            Snackbar.make(binding.libraryContent, getString(R.string.subapp_update_done, outcome.name, outcome.version), Snackbar.LENGTH_SHORT).show()
+        } else {
+            Snackbar.make(binding.libraryContent, getString(R.string.subapp_update_failed, outcome.name, outcome.error), Snackbar.LENGTH_LONG).apply {
+                if (record != null) setAction(R.string.subapp_update_retry) { reviewUpdates(listOf(record)) }
+            }.show()
+        }
     }
 
     private fun showUpdates() {
@@ -1010,7 +1052,10 @@ class SubappLibraryActivity : AppCompatActivity() {
             row.appCard.contentDescription = getString(R.string.library_open_app, name)
             row.appCard.setOnClickListener { open(record) }
             val availableUpdate = updateIndicators.available(record)
-            row.appUpdate.visibility = if (availableUpdate != null) View.VISIBLE else View.GONE
+            val updating = updateQueue.state.value.apps[record.id]?.takeIf { it.active }
+            row.appUpdate.visibility = if (availableUpdate != null && updating == null) View.VISIBLE else View.GONE
+            row.appUpdateProgress.visibility = if (updating != null) View.VISIBLE else View.GONE
+            if (updating != null) com.wynh.appapp.updates.SubappUpdateUi.progress(updating, row.appUpdateBar, row.appUpdateStatus)
             row.appUpdate.setOnClickListener { reviewUpdates(listOf(record)) }
             row.appMenu.contentDescription = getString(if (availableUpdate != null) R.string.updates_menu_available else R.string.library_menu, name)
             row.appMenu.setOnClickListener { anchor ->
@@ -1041,6 +1086,7 @@ class SubappLibraryActivity : AppCompatActivity() {
                 }
                 content.findViewById<View>(R.id.update_app).setOnClickListener {
                     popup.dismiss()
+                    if (updateQueue.isActive(record.id)) return@setOnClickListener
                     if (updateIndicators.available(record) != null) reviewUpdates(listOf(record))
                     else com.wynh.appapp.updates.UpdateController(this@SubappLibraryActivity, record).open()
                 }

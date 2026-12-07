@@ -23,5 +23,10 @@
             android:visibility="gone"
             app:cornerRadius="999dp"
             app:icon="@drawable/ic_refresh" />
+        <!-- Replaces the update button while the update downloads and installs. -->
+        <LinearLayout android:id="@+id/app_update_progress" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="vertical" android:visibility="gone">
+            <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/app_update_bar" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="1000" app:indicatorColor="@color/primary" app:trackColor="@color/surface_variant" app:trackCornerRadius="4dp" app:trackStopIndicatorSize="0dp" app:trackThickness="4dp" />
+            <TextView android:id="@+id/app_update_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/on_surface_muted" android:textSize="14sp" />
+        </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

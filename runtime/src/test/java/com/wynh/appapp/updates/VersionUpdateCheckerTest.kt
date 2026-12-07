@@ -113,7 +113,28 @@ class VersionUpdateCheckerTest {
                 })
             }
             val available = checkerWithChanges.SubappCheckSession().check("wh", updater)
-            assertEquals(VersionUpdateChecker.SubappCheckResult.Available(VersionUpdateChecker.PublishedVersion(source, newCommit, "1.1.0")), available)
+            available as VersionUpdateChecker.SubappCheckResult.Available
+            val published = VersionUpdateChecker.PublishedVersion(source, newCommit, "1.1.0")
+            assertEquals(published, available.version)
+
+            // What the check read survives storage, for exactly this installed commit and this update.
+            val store = SubappUpdateIndicators(UpdateAvailabilityTest.MemoryPrefs())
+            store.record("wh", published, available.details)
+            val details = store.details("wh", published, installedCommit)!!
+            assertEquals(UpdatePackage.parse(manifest), details.pkg)
+            assertNotNull(updater.plan(details.pkg, details.comparison, source))
+            assertNull(store.details("wh", published, newCommit))
+            assertNull(store.details("wh", published.copy(commit = "3".repeat(40)), installedCommit))
+            store.clear("wh")
+            assertNull(store.details("wh", published, installedCommit))
+
+            // A newer version reads its comparison during the check too.
+            val newer = VersionUpdateChecker { url -> Response(url, when {
+                "/compare/" in url.path -> managedCompare
+                url.host == "api.github.com" -> newCommit
+                else -> manifest.replace("1.1.0", "1.2.0")
+            }) }.SubappCheckSession().check("wh", updater) as VersionUpdateChecker.SubappCheckResult.Available
+            assertEquals("1.2.0", newer.details?.pkg?.version)
 
             // 2) Same version with only an unmanaged file changed -> UpToDate, and cached in UpdateAvailability
             val compareCalls = mutableListOf<String>()
@@ -146,9 +167,6 @@ class VersionUpdateCheckerTest {
             assertEquals(VersionUpdateChecker.SubappCheckResult.UpToDate, checkerBehind.SubappCheckSession().check("wh", updater))
 
             // 4) Failed /compare/ (e.g. force-pushed commit 404) falls back to Available
-            val expectedAvailable = VersionUpdateChecker.SubappCheckResult.Available(
-                VersionUpdateChecker.PublishedVersion(source, newCommit, "1.1.0")
-            )
             val checkerFailedCompare = VersionUpdateChecker { url ->
                 when {
                     "/compare/" in url.path -> Response(url, "{}", 404)
@@ -156,7 +174,7 @@ class VersionUpdateCheckerTest {
                     else -> Response(url, manifest)
                 }
             }
-            assertEquals(expectedAvailable, checkerFailedCompare.SubappCheckSession().check("wh", updater))
+            assertEquals(published, (checkerFailedCompare.SubappCheckSession().check("wh", updater) as VersionUpdateChecker.SubappCheckResult.Available).version)
 
             // 5) Diverged commit falls back to Available
             val divergedCompare = """{"status":"diverged","ahead_by":1,"behind_by":1,"total_commits":1,"commits":[],"files":[{"filename":".github/ci.yml","status":"modified"}]}"""
@@ -167,7 +185,7 @@ class VersionUpdateCheckerTest {
                     else -> manifest
                 })
             }
-            assertEquals(expectedAvailable, checkerDiverged.SubappCheckSession().check("wh", updater))
+            assertEquals(published, (checkerDiverged.SubappCheckSession().check("wh", updater) as VersionUpdateChecker.SubappCheckResult.Available).version)
 
             // 6) Truncated ahead file list (300 files) falls back to Available
             val truncatedFiles = (1..Comparison.MAX_FILES).joinToString(",") {
@@ -181,7 +199,7 @@ class VersionUpdateCheckerTest {
                     else -> manifest
                 })
             }
-            assertEquals(expectedAvailable, checkerTruncated.SubappCheckSession().check("wh", updater))
+            assertEquals(published, (checkerTruncated.SubappCheckSession().check("wh", updater) as VersionUpdateChecker.SubappCheckResult.Available).version)
         } finally {
             root.deleteRecursively()
         }

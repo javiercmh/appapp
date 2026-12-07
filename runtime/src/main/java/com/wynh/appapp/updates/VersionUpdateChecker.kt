@@ -21,7 +21,8 @@ class VersionUpdateChecker(private val connect: (URL) -> HttpURLConnection = { i
     sealed class SubappCheckResult {
         data object Unlinked : SubappCheckResult()
         data object UpToDate : SubappCheckResult()
-        data class Available(val version: PublishedVersion) : SubappCheckResult()
+        /** [details] is null when the check could not read enough to prepare the review. */
+        data class Available(val version: PublishedVersion, val details: UpdateDetails? = null) : SubappCheckResult()
     }
 
     private fun get(url: String, limit: Long = 256 * 1024, accept: String = "application/vnd.github+json"): String =
@@ -81,24 +82,28 @@ class VersionUpdateChecker(private val connect: (URL) -> HttpURLConnection = { i
             val checked = lookups.getOrPut(source) { runCatching { subappPackage(source) } }.getOrThrow()
             val published = checked.published
             val cmp = compareToInstalled(published.version, updater.currentVersion())
-            if (cmp > 0) return SubappCheckResult.Available(published)
+            fun comparison() = comparisons.getOrPut(Triple(source, installed.commit, published.commit)) {
+                runCatching { compare(source, installed.commit, published.commit) }
+            }.getOrNull()
+            // The comparison is read here so the review can open without waiting for GitHub.
+            fun available(compared: Comparison?) = SubappCheckResult.Available(published,
+                if (checked.pkg != null && compared != null) UpdateDetails(source, installed.commit, published.commit, checked.pkg, compared) else null)
+            if (cmp > 0) return available(if (checked.pkg != null) comparison() else null)
             if (cmp < 0) return SubappCheckResult.UpToDate
             if (published.commit == installed.commit || published.commit == availability?.knownUnchanged(appId, source)) {
                 return SubappCheckResult.UpToDate
             }
             val pkg = checked.pkg ?: return SubappCheckResult.UpToDate
-            val comparison = comparisons.getOrPut(Triple(source, installed.commit, published.commit)) {
-                runCatching { compare(source, installed.commit, published.commit) }
-            }.getOrNull() ?: return SubappCheckResult.Available(published)
+            val comparison = comparison() ?: return available(null)
             val plan = updater.plan(pkg, comparison, source)
             if (plan != null) {
                 if (plan.unchanged) {
                     availability?.recordUnchanged(appId, source, published.commit)
                     return SubappCheckResult.UpToDate
                 }
-                return SubappCheckResult.Available(published)
+                return available(comparison)
             }
-            return if (comparison.status == "ahead" || comparison.status == "diverged") SubappCheckResult.Available(published)
+            return if (comparison.status == "ahead" || comparison.status == "diverged") available(comparison)
             else SubappCheckResult.UpToDate
         }
     }

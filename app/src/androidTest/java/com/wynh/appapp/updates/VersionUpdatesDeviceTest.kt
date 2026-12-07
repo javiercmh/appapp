@@ -53,18 +53,19 @@ class VersionUpdatesDeviceTest {
         instrumentation.waitForIdleSync()
     }
 
-    /**
-     * Whether a review dialog has focus. Not an Espresso lookup: Espresso can pick the short-lived
-     * progress dialog before the review and then waits 10 seconds for that closed window.
-     */
-    private fun reviewShown(): Boolean {
-        var shown = false
+    /** The shown and enabled views with [id] in any window, read on the main thread. */
+    private fun <T> views(id: Int, read: (List<View>) -> T): T {
+        var result: T? = null
         instrumentation.runOnMainSync {
-            shown = android.view.inspector.WindowInspector.getGlobalWindowViews().any {
-                it.hasWindowFocus() && it.findViewById<View>(R.id.update_review_confirm)?.isShown == true
-            }
+            fun find(view: View): List<View> = (if (view.id == id && view.isShown && view.isEnabled) listOf(view) else emptyList()) +
+                ((view as? android.view.ViewGroup)?.let { group -> (0 until group.childCount).flatMap { find(group.getChildAt(it)) } } ?: emptyList())
+            result = read(android.view.inspector.WindowInspector.getGlobalWindowViews().flatMap(::find))
         }
-        return shown
+        @Suppress("UNCHECKED_CAST") return result as T
+    }
+    private fun tap(id: Int, index: Int = 0) {
+        waitUntil { views(id) { it.size > index } }
+        views(id) { it[index].performClick() }
     }
 
     @Test fun compactSummarySharesRequestsAndKeepsIndicatorsOnFailure() {
@@ -155,52 +156,34 @@ class VersionUpdatesDeviceTest {
             repository.reorder(original)
         }
     }
-    @Test fun guidedReviewsSkipUpdateAndStopWithoutChangingUserFiles() {
-        val root = File(context.cacheDir, "guided-update-device-test").apply { deleteRecursively(); mkdirs() }
-        fun manifest(version: String) = """{"name":"Review fixture","version":"$version","app2Update":{"appId":"test.review","minimumHostVersionCode":1,"github":{"owner":"fixture","repository":"updates","branch":"main"},"managedFiles":["index.html","manifest.json"],"seedFiles":[]}}"""
+    private fun manifest(version: String) = """{"name":"Review fixture","version":"$version","app2Update":{"appId":"test.review","minimumHostVersionCode":1,"github":{"owner":"fixture","repository":"updates","branch":"main"},"managedFiles":["index.html","manifest.json"],"seedFiles":[]}}"""
+    private val compare = """{"status":"ahead","ahead_by":1,"behind_by":0,"total_commits":1,"commits":[{"commit":{"message":"Fixture commit"}}],
+        "files":[{"filename":"index.html","status":"modified"},{"filename":"manifest.json","status":"modified"}]}"""
+
+    /** [count] apps at 1.0 whose check found 2.0, with everything the review needs already stored. */
+    private fun withUpdates(count: Int, test: (List<SubappRecord>, GitHubUpdateDownloader, List<String>, ActivityScenario<SubappLibraryActivity>) -> Unit) {
+        val root = File(context.cacheDir, "review-device-test").apply { deleteRecursively(); mkdirs() }
         val initial = File(root, "initial").apply { mkdirs() }
         File(initial, "manifest.json").writeText(manifest("1.0"))
         File(initial, "index.html").writeText("old code")
-        val records = (1..3).map { index -> SubappRecord("guided-fixture-$index", File(root, "$index")).also { record ->
+        val indicators = SubappUpdateIndicators.of(context)
+        val records = (1..count).map { index -> SubappRecord("review-fixture-$index", File(root, "$index")).also { record ->
             record.workspaceDir.mkdirs()
             File(record.workspaceDir, "index.html").writeText("fixture")
             WorkspaceUpdater(record.directory).install(UpdatePackage.parse(manifest("1.0")), initial, "a".repeat(40), 100)
             File(record.workspaceDir, "data").mkdirs()
             File(record.workspaceDir, "data/records.json").writeText("personal fixture records")
+            indicators.record(record.id, VersionUpdateChecker.PublishedVersion(source, commit, "2.0"),
+                UpdateDetails(source, "a".repeat(40), commit, UpdatePackage.parse(manifest("2.0")), Comparison.parse(compare)))
         } }
-        val indicators = SubappUpdateIndicators.of(context)
-        records.forEach { indicators.record(it.id, VersionUpdateChecker.PublishedVersion(source, commit, "2.0")) }
-        // GitHub's comparison names the changed files, so each review shows before any file is
-        // downloaded; the accepted update then downloads the reviewed commit.
-        val requests = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val subject = "Fixture commit ${System.nanoTime()}" // the review must show the commit GitHub reported
-        val compare = """{"status":"ahead","ahead_by":1,"behind_by":0,"total_commits":1,"commits":[{"commit":{"message":"$subject"}}],
-            "files":[{"filename":"index.html","status":"modified"},{"filename":"manifest.json","status":"modified"}]}"""
-        val downloader = GitHubUpdateDownloader(context.cacheDir) { url -> requests.add(url.path); Response(url, when {
-            "/compare/" in url.path -> compare
-            url.path.endsWith("manifest.json") -> manifest("2.0")
-            else -> "new code"
-        }) }
+        val requests = CopyOnWriteArrayList<String>()
+        val downloader = GitHubUpdateDownloader(context.cacheDir) { url ->
+            requests.add(url.path)
+            Response(url, if (url.path.endsWith("manifest.json")) manifest("2.0") else "new code")
+        }
         val scenario = ActivityScenario.launch<SubappLibraryActivity>(Intent(context, SubappLibraryActivity::class.java))
         try {
-            scenario.onActivity { it.reviewUpdates(records, downloader) }
-            waitUntil(::reviewShown)
-            onView(withId(R.id.update_review_message)).inRoot(isDialog()).check(matches(withText(org.hamcrest.Matchers.containsString(subject))))
-            assertFalse("the review must show before any package file downloads", requests.any { it.endsWith("/index.html") })
-            onView(withId(R.id.update_review_secondary)).inRoot(isDialog()).perform(click())
-            instrumentation.waitForIdleSync()
-            waitUntil(::reviewShown)
-            assertEquals("1.0", WorkspaceUpdater(records[0].directory).currentVersion())
-            onView(withId(R.id.update_review_confirm)).inRoot(isDialog()).perform(click())
-            waitUntil { WorkspaceUpdater(records[1].directory).currentVersion() == "2.0" }
-            assertTrue("the accepted update downloads the changed file", requests.any { it.endsWith("/index.html") })
-            instrumentation.waitForIdleSync()
-            waitUntil(::reviewShown)
-            onView(withId(R.id.update_review_cancel)).inRoot(isDialog()).perform(click())
-            assertNotNull(indicators.available(records[0]))
-            assertNull(indicators.available(records[1]))
-            assertNotNull(indicators.available(records[2]))
-            assertEquals("new code", File(records[1].workspaceDir, "index.html").readText())
+            test(records, downloader, requests, scenario)
             records.forEach { assertEquals("personal fixture records", File(it.workspaceDir, "data/records.json").readText()) }
         } finally {
             scenario.close()
@@ -208,5 +191,57 @@ class VersionUpdatesDeviceTest {
             root.deleteRecursively()
         }
     }
+    private fun version(record: SubappRecord) = WorkspaceUpdater(record.directory).currentVersion()
 
+    @Test fun singleUpdateOpensWithoutNetworkAndClosingItChangesNothing() = withUpdates(1) { records, downloader, requests, scenario ->
+        val record = records.single()
+        lateinit var activity: SubappLibraryActivity
+        scenario.onActivity { activity = it; it.reviewUpdates(records, downloader) }
+        waitUntil { views(R.id.subapp_update_action) { it.isNotEmpty() } }
+        assertEquals("the check already read what the sheet shows", emptyList<String>(), requests)
+        pressBack()
+        waitUntil { views(R.id.subapp_update_action) { it.isEmpty() } }
+        assertEquals("1.0", version(record))
+        assertNotNull(SubappUpdateIndicators.of(context).available(record))
+
+        scenario.onActivity { it.reviewUpdates(records, downloader) }
+        tap(R.id.subapp_update_action)
+        waitUntil { version(record) == "2.0" && !activity.isUpdating(record.id) }
+        assertEquals("new code", File(record.workspaceDir, "index.html").readText())
+        assertNull(SubappUpdateIndicators.of(context).available(record))
+    }
+
+    @Test fun updateAllLeavesAnUpdateWithWarningsForItsOwnReview() = withUpdates(3) { records, downloader, requests, scenario ->
+        File(records[2].workspaceDir, "index.html").writeText("edited by the user")
+        scenario.onActivity { it.reviewUpdates(records, downloader) }
+        tap(R.id.updates_all)
+        waitUntil { version(records[0]) == "2.0" && version(records[1]) == "2.0" }
+        waitUntil { views(R.id.update_action) { it.size == 1 } }
+        assertEquals("edited by the user", File(records[2].workspaceDir, "index.html").readText())
+        assertNotNull(SubappUpdateIndicators.of(context).available(records[2]))
+
+        tap(R.id.update_action)
+        waitUntil { views(R.id.subapp_update_warning_card) { it.isNotEmpty() } }
+        assertEquals("1.0", version(records[2]))
+        tap(R.id.subapp_update_action)
+        waitUntil { version(records[2]) == "2.0" }
+        assertEquals("new code", File(records[2].workspaceDir, "index.html").readText())
+    }
+
+    @Test fun waitingUpdatesSurviveRecreationAndAFailureDoesNotStopTheRest() = withUpdates(2) { records, _, _, scenario ->
+        val calls = AtomicBoolean(false)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val downloader = GitHubUpdateDownloader(context.cacheDir) { url ->
+            if (calls.compareAndSet(false, true)) { release.await(); throw java.net.UnknownHostException("fixture offline") }
+            Response(url, if (url.path.endsWith("manifest.json")) manifest("2.0") else "new code")
+        }
+        scenario.onActivity { it.reviewUpdates(records, downloader) }
+        tap(R.id.updates_all)
+        waitUntil { calls.get() }
+        scenario.recreate()
+        release.countDown()
+        waitUntil { version(records[1]) == "2.0" }
+        assertEquals("1.0", version(records[0]))
+        assertNotNull(SubappUpdateIndicators.of(context).available(records[0]))
+    }
 }

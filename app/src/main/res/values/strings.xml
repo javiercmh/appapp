@@ -206,6 +206,28 @@
         <item quantity="other">Updates available for %d subapps.</item>
     </plurals>
 
+    <string name="subapp_update_title">%1$s %2$s</string>
+    <string name="subapp_update_installed">You have %1$s</string>
+    <string name="subapp_update_same_version">Same version, with file changes</string>
+    <string name="subapp_update_versions">%1$s → %2$s</string>
+    <string name="subapp_update_more">Show %1$d more</string>
+    <string name="subapp_update_details">Details</string>
+    <string name="subapp_update_hide_details">Hide details</string>
+    <string name="subapp_update_backup">A recovery backup will be saved in Backup &amp; Restore → Versions.</string>
+    <string name="subapp_update_action">Update</string>
+    <string name="subapp_update_action_for">Update %1$s</string>
+    <string name="subapp_update_review_for">Review %1$s</string>
+    <string name="subapp_update_retry">Try again</string>
+    <string name="subapp_update_list_title">Updates</string>
+    <string name="subapp_update_all">Update all</string>
+    <string name="subapp_update_needs_review">Review before updating</string>
+    <string name="subapp_update_complete">✓ Updated</string>
+    <string name="subapp_update_waiting">Waiting…</string>
+    <string name="subapp_update_downloading">Downloading update…</string>
+    <string name="subapp_update_installing">Installing…</string>
+    <string name="subapp_update_done">%1$s updated to %2$s</string>
+    <string name="subapp_update_failed">Couldn’t update %1$s: %2$s</string>
+
     <!-- Marketplace / Discover -->
     <string name="nav_your_apps">Your apps</string>
     <string name="nav_discover">Discover</string>
