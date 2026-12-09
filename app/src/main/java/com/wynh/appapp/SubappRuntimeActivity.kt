@@ -101,8 +101,8 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
             val density = resources.displayMetrics.density
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            fun css(value: Int) = String.format(java.util.Locale.ROOT, "%.2fpx", value / density)
-            web.evaluateJavascript("""(function(s){s.setProperty('--app-inset-top','${css(insets.top)}');s.setProperty('--app-inset-right','${css(insets.right)}');s.setProperty('--app-inset-bottom','${css(insets.bottom)}');s.setProperty('--app-inset-left','${css(insets.left)}');})(document.documentElement.style);window.dispatchEvent(new CustomEvent('app2:insets',{detail:{imeVisible:${windowInsets.isVisible(WindowInsetsCompat.Type.ime())}}}));""", null)
+            web.evaluateJavascript(insetsScript(insets.top / density, insets.right / density, insets.bottom / density,
+                insets.left / density, windowInsets.isVisible(WindowInsetsCompat.Type.ime())), null)
             windowInsets
         }
         val log: (String) -> Unit = { com.wynh.appapp.workspace.WorkspaceLog.append(applicationContext, record.workspaceDir, it) }
@@ -201,5 +201,22 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
         activeId?.let { SubappSessionRegistry.unregister(it, this) }
         runtimeChooser.complete(null)
         webView?.destroy(); webView = null; super.onDestroy()
+    }
+
+    companion object {
+        /**
+         * Sets the `--app-inset-*` CSS properties (values in CSS px) and announces `app2:insets`.
+         * Between two documents `document.documentElement` is null; the properties are then skipped
+         * (the next page gets them on `ready`), but the keyboard state is still announced.
+         */
+        @androidx.annotation.VisibleForTesting
+        fun insetsScript(top: Float, right: Float, bottom: Float, left: Float, imeVisible: Boolean): String {
+            fun css(value: Float) = String.format(java.util.Locale.ROOT, "%.2fpx", value)
+            return "(function(e){if(e){var s=e.style;" +
+                "s.setProperty('--app-inset-top','${css(top)}');s.setProperty('--app-inset-right','${css(right)}');" +
+                "s.setProperty('--app-inset-bottom','${css(bottom)}');s.setProperty('--app-inset-left','${css(left)}');}})" +
+                "(document.documentElement);" +
+                "window.dispatchEvent(new CustomEvent('app2:insets',{detail:{imeVisible:$imeVisible}}));"
+        }
     }
 }
