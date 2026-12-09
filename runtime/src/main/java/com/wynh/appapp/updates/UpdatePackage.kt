@@ -30,9 +30,40 @@ fun parseSource(repository: String, branch: String): GitHubSource {
 
 data class UpdatePackage(
     val appId: String, val version: String, val minimumHostVersion: Long,
-    val managed: Set<String>, val seeds: Set<String>, val source: GitHubSource
+    val managed: Set<String>, val seeds: Set<String>, val source: GitHubSource,
+    // Nullable because update details stored by an older App² are read back by Gson without it.
+    private val notes: Map<String, List<String>>? = null,
 ) {
+    /** The publisher's release notes by version (`app2Update.whatsNew`); empty when there are none. See [releaseNotes]. */
+    val whatsNew: Map<String, List<String>> get() = notes.orEmpty()
+
+
     companion object {
+        const val MAX_NOTE_VERSIONS = 1000
+        const val MAX_NOTE_LINES = 20
+        const val MAX_NOTE_CHARACTERS = 500
+        const val MAX_NOTE_VERSION_LENGTH = 100
+
+        /**
+         * Reads `app2Update.whatsNew`: version keys mapped to lists of plain-text lines. Release notes
+         * are optional, so a malformed field never fails the update: a field that is not an object is
+         * ignored, and so is each version whose key or lines break the limits.
+         */
+        fun releaseNotes(value: com.google.gson.JsonElement?): Map<String, List<String>> {
+            if (value == null || !value.isJsonObject) return emptyMap()
+            val entries = value.asJsonObject.entrySet()
+            if (entries.size > MAX_NOTE_VERSIONS) return emptyMap()
+            return entries.mapNotNull { (version, lines) ->
+                if (version.isBlank() || version.length > MAX_NOTE_VERSION_LENGTH || version.any(Char::isISOControl)) return@mapNotNull null
+                if (!lines.isJsonArray || lines.asJsonArray.size() !in 1..MAX_NOTE_LINES) return@mapNotNull null
+                val text = lines.asJsonArray.map { line ->
+                    if (!line.isJsonPrimitive || !line.asJsonPrimitive.isString) return@mapNotNull null
+                    line.asString.trim().takeIf { it.isNotEmpty() && it.none(Char::isISOControl) } ?: return@mapNotNull null
+                }
+                if (text.sumOf { it.length } > MAX_NOTE_CHARACTERS) null else version.trim() to text
+            }.toMap()
+        }
+
         fun parse(text: String): UpdatePackage {
             val root = JsonParser.parseString(text).asJsonObject
             val update = root.getAsJsonObject("app2Update") ?: error("This app has no app2Update metadata")
@@ -56,7 +87,8 @@ data class UpdatePackage(
             val minimum = update.get("minimumHostVersionCode").asLong
             require(minimum > 0) { "Invalid minimum host version" }
             return UpdatePackage(id, version, minimum, managed, seeds,
-                GitHubSource(source.get("owner").asString, source.get("repository").asString, source.get("branch")?.takeUnless { it.isJsonNull }?.asString ?: "main"))
+                GitHubSource(source.get("owner").asString, source.get("repository").asString, source.get("branch")?.takeUnless { it.isJsonNull }?.asString ?: "main"),
+                releaseNotes(update.get("whatsNew")))
         }
     }
 }

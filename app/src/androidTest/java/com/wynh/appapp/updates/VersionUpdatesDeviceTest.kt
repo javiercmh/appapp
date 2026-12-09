@@ -156,7 +156,7 @@ class VersionUpdatesDeviceTest {
             repository.reorder(original)
         }
     }
-    private fun manifest(version: String) = """{"name":"Review fixture","version":"$version","app2Update":{"appId":"test.review","minimumHostVersionCode":1,"github":{"owner":"fixture","repository":"updates","branch":"main"},"managedFiles":["index.html","manifest.json"],"seedFiles":[]}}"""
+    private fun manifest(version: String, whatsNew: String? = null) = """{"name":"Review fixture","version":"$version","app2Update":{"appId":"test.review","minimumHostVersionCode":1,"github":{"owner":"fixture","repository":"updates","branch":"main"},"managedFiles":["index.html","manifest.json"],"seedFiles":[]${if (whatsNew != null) ""","whatsNew":$whatsNew""" else ""}}}"""
     private val compare = """{"status":"ahead","ahead_by":1,"behind_by":0,"total_commits":1,"commits":[{"commit":{"message":"Fixture commit"}}],
         "files":[{"filename":"index.html","status":"modified"},{"filename":"manifest.json","status":"modified"}]}"""
 
@@ -266,5 +266,40 @@ class VersionUpdatesDeviceTest {
         waitUntil { version(records[1]) == "2.0" }
         assertEquals("1.0", version(records[0]))
         assertNotNull(SubappUpdateIndicators.of(context).available(records[0]))
+    }
+
+    /** Text of the shown [id] views, in window order. */
+    private fun texts(id: Int) = views(id) { list -> list.map { (it as android.widget.TextView).text.toString() } }
+
+    @Test fun reviewShowsThePublishersReleaseNotesInsteadOfCommits() = withUpdates(2) { records, downloader, _, scenario ->
+        // LingoMage-like notes: the full history, newest first, including the installed version.
+        val notes = """{"2.0":["Use the app in English, German, …","Choose a regional variety for each language you learn"],
+            "1.5":["Stories load faster"],"1.0":["Already installed"]}"""
+        val store = SubappUpdateIndicators.of(context)
+        records.forEach { record ->
+            store.record(record.id, store.available(record)!!,
+                UpdateDetails(source, "a".repeat(40), commit, UpdatePackage.parse(manifest("2.0", notes)), Comparison.parse(compare)))
+        }
+        scenario.onActivity { it.reviewUpdates(records.take(1), downloader) }
+        waitUntil { texts(R.id.subapp_update_notes).any { "regional variety" in it } }
+        val short = texts(R.id.subapp_update_notes).single()
+        assertTrue(short.startsWith("2.0\nUse the app in English"))
+        assertFalse("the rest waits behind Show more", "Stories load faster" in short)
+        tap(R.id.subapp_update_more)
+        waitUntil { texts(R.id.subapp_update_notes).single().contains("Stories load faster") }
+        val all = texts(R.id.subapp_update_notes).single()
+        assertTrue("an earlier skipped version follows under its number", all.contains("1.5\nStories load faster"))
+        assertFalse("the installed version's notes are not new", "Already installed" in all)
+        assertFalse("notes replace commit subjects", "Fixture commit" in all)
+        pressBack()
+        waitUntil { views(R.id.subapp_update_action) { it.isEmpty() } }
+
+        scenario.onActivity { it.reviewUpdates(records, downloader) }
+        waitUntil { views(R.id.update_notes_toggle) { it.size == 2 } }
+        tap(R.id.update_notes_toggle, 1)
+        waitUntil { texts(R.id.update_notes).isNotEmpty() }
+        val row = texts(R.id.update_notes).single()
+        assertTrue(row.contains("regional variety") && row.contains("1.5") && "Fixture commit" !in row)
+        assertEquals("reviewing installs nothing", listOf("1.0", "1.0"), records.map(::version))
     }
 }

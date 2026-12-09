@@ -290,7 +290,7 @@ class UpdateController(
         val mismatch = updater.identityMismatch(update.pkg, update.source)
         val installedVersion = updater.currentVersion()
         val granted = granted()
-        val latest = UpdateReviewCopy.whatsNew(update.comparison)
+        val latest = UpdateReviewCopy.whatsNew(update.pkg, installedVersion, update.comparison)
         // What changes comes first; the safety details follow in smaller, muted text.
         val text = android.text.SpannableStringBuilder().apply {
             fun bold(value: String) { val start = length; append(value); setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, length, 0) }

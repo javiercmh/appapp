@@ -435,6 +435,22 @@ at most 240 characters, with no backslashes, control characters, `.`/`..`, hidde
 colons. `app.log` cannot be owned. Seeds copy only when absent; managed files can be replaced.
 Put user records/settings in seeds or leave them unowned, never in managed replacements.
 
+Optionally add release notes, which the update review shows under **What's new** instead of
+commit subjects:
+
+```json
+"whatsNew": {
+  "1.1.0": ["Export your records as CSV", "Faster start"],
+  "1.0.0": ["First release"]
+}
+```
+
+Keys are versions and values are short plain-text lines (no Markdown or links), newest version
+first. Add an entry for each published version and never remove old ones. Per version: at most
+20 lines and 500 characters in total; version keys at most 100 characters. The review shows the
+versions newer than the installed one up to the offered one; when the offered version has no
+entry, it lists commit subjects. A malformed entry is ignored and never blocks an update.
+
 For publishing, comparison, recovery and versioning details, read the host repository's
 [`docs/SUBAPP_UPDATES.md`](https://github.com/javiercmh/appapp/blob/dev/docs/SUBAPP_UPDATES.md).
 That document is not bundled inside every subapp workspace.

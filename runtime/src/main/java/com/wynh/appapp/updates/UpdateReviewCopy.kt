@@ -35,6 +35,32 @@ object UpdateReviewCopy {
     }
 
     /**
+     * The publisher's release notes from [installed] up to [offered]: each version newer than the
+     * installed one and no newer than the offered one, newest first, as its version number followed by
+     * its lines as bullets. At most [limit] versions are shown, then how many earlier ones are not.
+     * Null when the offered version has no notes (an older or the same version, or no notes at all), so
+     * the review falls back to commit subjects. Without an installed version only the offered one is shown.
+     */
+    fun releaseNotes(notes: Map<String, List<String>>, installed: String?, offered: String, limit: Int = 5): List<String>? {
+        fun same(a: String, b: String) = a == b || compareVersions(a, b) == 0
+        if (notes.keys.none { same(it, offered) }) return null
+        val versions = notes.keys.filter { version ->
+            if (same(version, offered)) return@filter installed == null || (compareVersions(version, installed) ?: 1) > 0
+            val belowOffered = compareVersions(version, offered)?.let { it < 0 } ?: false
+            belowOffered && installed != null && (compareVersions(version, installed) ?: 0) > 0
+        }.sortedWith { a, b -> compareVersions(b, a) ?: 0 }
+        if (versions.isEmpty()) return null
+        val shown = versions.take(limit)
+        val earlier = versions.size - shown.size
+        return shown.flatMap { version -> listOf(version) + notes.getValue(version).map { "• $it" } } +
+            if (earlier > 0) listOf("+ $earlier earlier ${if (earlier == 1) "version" else "versions"}") else emptyList()
+    }
+
+    /** What's new in an update: the publisher's release notes when the offered version has them, otherwise commit subjects. */
+    fun whatsNew(pkg: UpdatePackage, installed: String?, comparison: Comparison?): List<String> =
+        releaseNotes(pkg.whatsNew, installed, pkg.version) ?: whatsNew(comparison)
+
+    /**
      * Why commits are not listed, when an installed app's new commit is not simply ahead of the
      * installed one; null when there is nothing to explain. [otherRepository] is true when the update
      * comes from a different repository than the installed version, which GitHub cannot compare.

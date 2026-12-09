@@ -18,10 +18,24 @@ A public repository's root `manifest.json` must declare:
     "github": { "owner": "owner", "repository": "repo" },
     "managedFiles": ["index.html", "manifest.json", "css/style.css", "js/app.js", "js/bridge.js", "data/definitions.json"],
     "seedFiles": ["data/records.json", "data/settings.json"],
-    "seedDefaults": { "data/records.json": [], "data/settings.json": {} }
+    "seedDefaults": { "data/records.json": [], "data/settings.json": {} },
+    "whatsNew": {
+      "1.1.0": ["Export your records as CSV", "Faster start"],
+      "1.0.0": ["First release"]
+    }
   }
 }
 ```
+
+`whatsNew` is optional: the publisher's release notes, shown under **What's new** in
+the update review instead of commit subjects. Keys are versions, values are lists of
+short plain-text lines (no Markdown or links), newest version first. Keep one entry
+per published version and never remove old ones, so the field is the full history.
+Limits per version: at most 20 non-empty lines and 500 characters in total (the
+Google Play and F-Droid limit); version keys at most 100 characters. A version that
+breaks a limit is ignored, and a field that isn't an object is ignored entirely;
+neither fails the update. Older App² versions ignore the field, so it needs no higher
+`minimumHostVersionCode`.
 
 `minimumHostVersionCode` is a wire-format name kept for compatibility; its value is
 a **host compatibility level**, not an APK version code. The host compares it with
@@ -129,7 +143,11 @@ date** without downloading. App² never checks for updates on its own. Otherwise
 reads only the new `manifest.json` and asks GitHub to compare the installed commit
 with the new one (one request returning both the commits and the changed files).
 The review is built from that, before any package file is downloaded: **What's new**
-lists the newest commit subjects (with "+ N more commits"), and **Show changed files**
+shows the new manifest's `whatsNew` notes for each version newer than the installed one
+and no newer than the offered one (newest first, at most five versions, then "+ N
+earlier versions"). When the offered version has no notes (no field, a `dev` branch
+with the same version, or an older version), it lists the newest commit subjects
+instead (with "+ N more commits"). **Show changed files**
 lists the added (+), changed (~) and removed (−) files. If no managed file changed and
 the version is the same, it reports **App is up to date**. Only after **Update** does
 App² download the reviewed commit, four files at a time with a progress bar, while

@@ -2,7 +2,9 @@ package com.wynh.appapp.updates
 
 import android.graphics.Bitmap
 import android.text.SpannableStringBuilder
+import android.graphics.Typeface
 import android.text.style.BulletSpan
+import android.text.style.StyleSpan
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
@@ -50,6 +52,7 @@ object SubappUpdateUi {
         if (icon != null) view.setImageBitmap(icon) else view.setImageResource(R.mipmap.ic_launcher_round)
     }
 
+    /** "• " lines become bullets and "+ " lines stay plain; any other line is a release-note version heading, in bold. */
     internal fun bullets(view: TextView, lines: List<String>) {
         val gap = (10 * view.resources.displayMetrics.density).toInt()
         view.text = SpannableStringBuilder().apply {
@@ -57,7 +60,10 @@ object SubappUpdateUi {
                 if (index > 0) append("\n")
                 val start = length
                 append(line.removePrefix("• "))
-                if (line.startsWith("• ")) setSpan(BulletSpan(gap), start, length, 0)
+                when {
+                    line.startsWith("• ") -> setSpan(BulletSpan(gap), start, length, 0)
+                    !line.startsWith("+ ") -> setSpan(StyleSpan(Typeface.BOLD), start, length, 0)
+                }
             }
         }
     }
@@ -94,7 +100,7 @@ class SubappUpdateSheet(
         }
         // The check already read the changes, so they show at once.
         val known = SubappUpdateIndicators.of(activity).details(update.record.id, available, WorkspaceUpdater(update.record.directory).installed()?.commit)
-        if (known != null) notes(known.comparison) else view.subappUpdateNotes.setText(R.string.host_update_notes_loading)
+        if (known != null) notes(known.pkg, known.comparison) else view.subappUpdateNotes.setText(R.string.host_update_notes_loading)
         load()
         sheet.setOnDismissListener { job?.cancel(); pending?.staged?.deleteRecursively() }
         sheet.show()
@@ -122,7 +128,7 @@ class SubappUpdateSheet(
 
     private fun ready(value: UpdateController.Pending) {
         pending = value
-        notes(value.comparison)
+        notes(value.pkg, value.comparison)
         val warnings = controller.warnings(value)
         view.subappUpdateWarningCard.isVisible = warnings.isNotEmpty()
         view.subappUpdateWarning.text = warnings.joinToString("\n\n")
@@ -138,8 +144,8 @@ class SubappUpdateSheet(
         }
     }
 
-    private fun notes(comparison: Comparison?) {
-        val lines = UpdateReviewCopy.whatsNew(comparison)
+    private fun notes(pkg: UpdatePackage, comparison: Comparison?) {
+        val lines = UpdateReviewCopy.whatsNew(pkg, WorkspaceUpdater(update.record.directory).currentVersion(), comparison)
         if (lines.isEmpty()) { view.subappUpdateNotes.setText(R.string.host_update_notes_missing); return }
         // Hiding a single line behind a button of the same height gains nothing.
         val short = if (lines.size > SHORT + 1) lines.take(SHORT) else lines
@@ -204,7 +210,7 @@ class SubappUpdatesSheet(
             is UpdateController.Offer.Ready -> {
                 row.pending = offer.update
                 row.phase = if (row.controller.warnings(offer.update).isEmpty()) Phase.READY else Phase.REVIEW
-                val notes = UpdateReviewCopy.whatsNew(offer.update.comparison)
+                val notes = UpdateReviewCopy.whatsNew(offer.update.pkg, WorkspaceUpdater(row.update.record.directory).currentVersion(), offer.update.comparison)
                 SubappUpdateUi.bullets(row.view.updateNotes, notes)
                 row.view.updateNotesToggle.isVisible = notes.isNotEmpty()
             }
