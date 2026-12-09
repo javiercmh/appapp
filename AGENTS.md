@@ -158,6 +158,8 @@ Each app's `WebView` loads `https://<id>.app.local/index.html`. Requests for tha
    - Keep commits focused: split unrelated fixes into separate commits rather than one omnibus change.
 6. **Releasing**:
    - Only on the user's request. On `dev`, bump `versionCode` (+1) and `versionName` in `app/build.gradle.kts`.
+     `versionName` is semantic: **minor** for a new feature, **patch** for fixes or polish only,
+     **major** only for a change that breaks installed subapps, the bridge contract or stored data.
    - Releases go to GitHub only: F-Droid is paused until the owner finishes its requirements, so
      add no `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and skip F-Droid steps
      until told otherwise. Commit `Release AppApp x.y.z` and tag `vx.y.z`. Never move or force-push
