@@ -11,6 +11,7 @@ import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import com.wynh.appapp.ai.auth.AuthRepository
 import com.wynh.appapp.ai.auth.EncryptedApiKeyStore
+import com.wynh.appapp.ai.network.ClaudeTermuxInferenceRepository
 import com.wynh.appapp.ai.network.CustomEndpoint
 import com.wynh.appapp.ai.network.CustomEndpointInferenceRepository
 import com.wynh.appapp.ai.network.GeminiInferenceRepository
@@ -67,6 +68,21 @@ class AppAiManager(context: Context) {
         private set
     val geminiConnected: Boolean get() = geminiKey != null
     val gemini = GeminiInferenceRepository(http) { geminiKey }
+    val claudeTermux = ClaudeTermuxInferenceRepository(app)
+    val claudeTermuxConnected: Boolean get() = preferences.getBoolean("claude_termux_connected", false)
+
+    suspend fun connectClaudeTermux() {
+        claudeTermux.verify()
+        preferences.edit().putBoolean("claude_termux_connected", true).apply()
+        setProviderEnabledForSubapps(ClaudeTermuxInferenceRepository.ID, true)
+    }
+
+    fun disconnectClaudeTermux() {
+        cancelProvider(ClaudeTermuxInferenceRepository.ID)
+        preferences.edit().remove("claude_termux_connected").remove(providerEnabledKey(ClaudeTermuxInferenceRepository.ID)).apply()
+        syncExposureFromToggles()
+    }
+
     private val customStore = EncryptedApiKeyStore(app, EncryptedApiKeyStore.CUSTOM_ALIAS, "appapp-custom-endpoint.enc",
         "custom endpoints", EncryptedApiKeyStore.CUSTOM_AAD)
     @Volatile private var customEndpointsList: List<CustomEndpoint> = emptyList()
@@ -88,7 +104,8 @@ class AppAiManager(context: Context) {
     private val builtInProviders = listOf(
         AiProvider("chatgpt", "ChatGPT", inference) { auth.state.value.let { state -> state.accounts.firstOrNull { it.clientId == state.activeClientId }?.canInfer == true } },
         AiProvider("openrouter", "OpenRouter", openRouter) { openRouterConnected },
-        AiProvider("gemini", "Gemini", gemini) { geminiConnected }
+        AiProvider("gemini", "Gemini", gemini) { geminiConnected },
+        AiProvider(ClaudeTermuxInferenceRepository.ID, ClaudeTermuxInferenceRepository.LABEL, claudeTermux) { claudeTermuxConnected }
     )
     private val disconnectedCustomPlaceholder = AiProvider(CustomEndpoint.LEGACY_ID, CustomEndpoint.DEFAULT_NAME, customRepo(CustomEndpoint.LEGACY_ID)) { false }
     val registry = AiProviderRegistry({
