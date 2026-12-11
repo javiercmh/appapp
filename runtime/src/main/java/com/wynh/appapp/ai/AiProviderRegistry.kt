@@ -107,7 +107,7 @@ class AiProviderRegistry(
         if (!p.connected()) throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Connect ${p.name} in App² Settings → AI.")
     }
     companion object {
-        val modes = listOf("chatgpt", "openrouter", "gemini", com.wynh.appapp.ai.network.ClaudeTermuxInferenceRepository.ID, "custom", "combined")
+        val modes = listOf("chatgpt", "openrouter", "gemini", "custom", "combined")
         fun isValidExposure(value: String): Boolean = value in modes || com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(value)
         fun combinedId(provider: String, model: String): String = "v1:$provider:" +
             Base64.getUrlEncoder().withoutPadding().encodeToString(model.toByteArray(Charsets.UTF_8))

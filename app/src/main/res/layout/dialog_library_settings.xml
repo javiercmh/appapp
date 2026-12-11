@@ -553,48 +553,6 @@
                         </LinearLayout>
 
                         <LinearLayout
-                            android:id="@+id/settings_group_claude_termux"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:visibility="gone">
-
-                            <com.google.android.material.materialswitch.MaterialSwitch
-                                android:id="@+id/settings_switch_claude_termux"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ai_claude_termux_name" />
-
-                            <TextView
-                                android:id="@+id/settings_tv_claude_termux_status"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:accessibilityLiveRegion="polite"
-                                android:textColor="@color/on_surface_muted"
-                                android:textSize="12sp" />
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:orientation="horizontal">
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/settings_btn_claude_termux_check"
-                                    style="@style/Widget.Material3.Button.TextButton"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/ai_claude_termux_check" />
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/settings_btn_claude_termux_remove"
-                                    style="@style/Widget.Material3.Button.TextButton"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/ai_claude_termux_remove" />
-                            </LinearLayout>
-                        </LinearLayout>
-
-                        <LinearLayout
                             android:id="@+id/settings_group_custom"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"

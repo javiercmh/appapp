@@ -18,7 +18,6 @@ import com.wynh.appapp.R
 import com.google.android.material.textfield.TextInputLayout
 import com.wynh.appapp.ai.auth.AuthPhase
 import com.wynh.appapp.ai.network.ApiFailure
-import com.wynh.appapp.ai.network.ClaudeTermuxInferenceRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -182,7 +181,6 @@ object AiSettingsController {
             }, ::render) { signIn() },
             bindOpenRouter(activity, dialog),
             bindGemini(activity, dialog),
-            bindClaudeTermux(activity, dialog),
             bindCustomEndpoints(activity, dialog)
         )
         val renderShell = bindShell(activity, dialog, services, pending)
@@ -190,71 +188,6 @@ object AiSettingsController {
             ai.connectionChanges.collect {
                 services.forEach { it.render() }
                 renderShell()
-            }
-        }
-    }
-
-    private fun bindClaudeTermux(activity: ComponentActivity, dialog: Dialog): Service {
-        val ai = (activity.application as AppAiApplication).ai
-        val id = ClaudeTermuxInferenceRepository.ID
-        val group = dialog.findViewById<View>(R.id.settings_group_claude_termux)
-        val enabled = group.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.settings_switch_claude_termux)
-        val status = group.findViewById<TextView>(R.id.settings_tv_claude_termux_status)
-        val check = group.findViewById<MaterialButton>(R.id.settings_btn_claude_termux_check)
-        val remove = group.findViewById<MaterialButton>(R.id.settings_btn_claude_termux_remove)
-        var busy = false
-        var feedback = "Claude Sonnet 5.5 · medium effort"
-
-        fun render() {
-            bindSwitchState(enabled, ai.claudeTermuxConnected && ai.isProviderEnabledForSubapps(id)) { checked ->
-                ai.setProviderEnabledForSubapps(id, checked)
-            }
-            enabled.isEnabled = !busy
-            check.isEnabled = !busy
-            remove.isEnabled = !busy
-            status.text = feedback
-        }
-
-        check.setOnClickListener {
-            activity.lifecycleScope.launch {
-                busy = true
-                feedback = "Checking Termux…"
-                render()
-                try {
-                    ai.claudeTermux.verify()
-                    feedback = "Claude Code is signed in · Sonnet 5.5, medium effort"
-                } catch (e: ApiFailure) {
-                    feedback = e.userMessage
-                } finally {
-                    busy = false
-                    render()
-                }
-            }
-        }
-        remove.setOnClickListener { ai.disconnectClaudeTermux() }
-        return Service(id, ClaudeTermuxInferenceRepository.LABEL, group, { ai.claudeTermuxConnected }, ::render) {
-            val setup = MaterialAlertDialogBuilder(activity)
-                .setTitle(R.string.ai_claude_termux_name)
-                .setMessage("Install the App² Claude helper in Termux, sign in through Claude Code, and allow App² to run commands in Android’s app permissions. Requests use the account selected in Claude Code.")
-                .setNeutralButton("App permissions") { _, _ ->
-                    activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
-                }
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton("Verify and add", null)
-                .show()
-            val verify = setup.getButton(AlertDialog.BUTTON_POSITIVE)
-            verify.setOnClickListener {
-                activity.lifecycleScope.launch {
-                    verify.isEnabled = false
-                    try {
-                        ai.connectClaudeTermux()
-                        setup.dismiss()
-                    } catch (e: ApiFailure) {
-                        setup.setMessage(e.userMessage)
-                    } finally {
-                        verify.isEnabled = true
-                    }
-                }
             }
         }
     }
@@ -810,7 +743,6 @@ object AiSettingsController {
                     "chatgpt" -> R.drawable.ic_chatgpt to R.string.ai_chatgpt_summary
                     "openrouter" -> R.drawable.ic_openrouter to R.string.ai_openrouter_summary
                     "gemini" -> R.drawable.ic_gemini to R.string.ai_gemini_summary
-                    ClaudeTermuxInferenceRepository.ID -> R.drawable.ic_terminal to R.string.ai_claude_termux_summary
                     else -> R.drawable.ic_terminal to R.string.ai_custom_summary
                 }
                 val row = com.wynh.appapp.databinding.ItemAppBackupActionBinding.inflate(activity.layoutInflater, list, true)
