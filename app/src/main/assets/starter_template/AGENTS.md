@@ -214,7 +214,9 @@ Design for that:
 The `js/bridge.js` wrapper exposes asynchronous AI methods: `ai.providers()`, `ai.models(providerId)`,
 `ai.start()`, `ai.result(id)`, `ai.wait(id)`, `ai.cancel(id)` and `ai.acknowledge(id)`. The host owns
 ChatGPT login, OpenRouter API keys, provider routing, model requests and completed response text. Manage accounts exclusively in the library’s Settings → AI;
-subapps receive model choices and completed response text only. AI requests require the bound app
+subapps receive model choices and completed response text only. When AI is not set up, offer a
+**Set up AI** button that calls `ai.openSettings()` (only when `ai.settingsSupported()` is true; see
+`PACKAGING.md`) instead of describing how to reach the setting. AI requests require the bound app
 origin and may continue while the app is in the background.
 
 - Keep `index.html` and `manifest.json` at the package root. If `main` points elsewhere, keep it

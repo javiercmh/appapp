@@ -334,6 +334,7 @@
     <string name="library_back_to_import">Back to import options</string>
     <string name="library_first_app">Add your first app</string>
     <string name="settings_group_ai">AI</string>
+    <string name="ai_settings_sheet_note">These AI services are shared by all your apps. Go back when you are done: the app picks up the change. Other settings are in the App² library.</string>
     <string name="settings_group_apps_data">Apps &amp; data</string>
     <string name="settings_group_permissions">Permissions</string>
     <string name="settings_group_about">About</string>

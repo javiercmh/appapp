@@ -70,7 +70,10 @@ request headers remain native and are never written into a subapp workspace.
 
 The starter wrapper exports `ai.providers()`, `ai.models(providerId)`, `ai.start({ providerId, model,
 instructions, input, reasoningEffort })`, `ai.result(id)`, `ai.wait(id)`, `ai.cancel(id)` and
-`ai.acknowledge(id)`. It dispatches `app2:ai:connection` and `app2:ai:status` events. Native inference
+`ai.acknowledge(id)`, plus `ai.settingsSupported()` and `ai.openSettings()`, which shows the Settings → AI card
+(`AiSettingsScreen`, the shared `settings_ai_section` layout) over the calling subapp through
+`RuntimeHost.openAiSettings`; when that screen closes with the exposed provider connected and no AI grant, the
+bridge asks for the grant at once. It dispatches `app2:ai:connection` and `app2:ai:status` events. Native inference
 uses ChatGPT Responses streaming or OpenRouter non-streaming Chat Completions and returns text only after a completed response. Results remain
 available for retrying a subapp save until acknowledgement or task closure.
 

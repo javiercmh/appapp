@@ -117,3 +117,26 @@ test('wait rejects with the pushed error code while page timers are frozen', asy
   push({ event: 'error', id, data: { code: 'response_too_large', message: 'Too large.' } });
   await assert.rejects(waiting, (error) => error.code === 'response_too_large' && error.message === 'Too large.');
 });
+
+test('settingsSupported reads the same cached capabilities probe as sessions', async () => {
+  const { ai, posted } = setup((action) => action === 'capabilities' ? { type: 'result', data: { sessions: 1, settings: ['ai'] } } : null);
+  assert.equal(await ai.settingsSupported(), true);
+  assert.equal(await ai.sessions.supported(), true);
+  assert.equal(posted.filter((m) => m.action === 'capabilities').length, 1);
+});
+
+test('settingsSupported is false on hosts with sessions but no settings, and on old hosts', async () => {
+  assert.equal(await setup(() => ({ type: 'result', data: { sessions: 1 } })).ai.settingsSupported(), false);
+  assert.equal(await setup(() => unsupported()).ai.settingsSupported(), false);
+});
+
+test('openSettings sends only the command and resolves the host answer', async () => {
+  const { ai, posted } = setup((action) => action === 'openSettings' ? { type: 'result', data: true } : null);
+  assert.equal(await ai.openSettings(), true);
+  assert.deepEqual(posted.map((m) => Object.keys(m).sort()), [['action', 'id']]);
+});
+
+test('openSettings rejects with the host code when it cannot open', async () => {
+  const { ai } = setup(() => ({ type: 'error', data: { code: 'not_visible', message: 'Not on screen.' } }));
+  await assert.rejects(ai.openSettings(), (error) => error.code === 'not_visible');
+});

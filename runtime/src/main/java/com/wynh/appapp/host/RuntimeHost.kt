@@ -3,6 +3,7 @@ package com.wynh.appapp.host
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AppCompatActivity
 import com.wynh.appapp.ai.AppAiManager
 import com.wynh.appapp.workspace.SubappRecord
@@ -34,6 +35,15 @@ interface RuntimeHost {
 
     /** Opens the native update review for [record]; only called when [supportsSubappUpdates]. */
     fun openUpdateReview(activity: AppCompatActivity, record: SubappRecord) {}
+
+    /** Whether pages may open the host's AI provider settings with `ai.openSettings()`. */
+    val supportsAiSettings: Boolean get() = false
+
+    /**
+     * Shows the host's AI provider settings over [activity]; only called when [supportsAiSettings].
+     * [onClosed] runs once on the main thread when the user leaves that screen.
+     */
+    fun openAiSettings(activity: ComponentActivity, onClosed: () -> Unit) {}
 }
 
 /** The embedding app's host, or null in a process without one (for example plain unit tests). */

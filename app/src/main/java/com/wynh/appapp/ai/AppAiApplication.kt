@@ -7,6 +7,7 @@ import android.net.Uri
 import com.wynh.appapp.BuildConfig
 import com.wynh.appapp.R
 import com.wynh.appapp.SubappRuntimeActivity
+import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AppCompatActivity
 import com.wynh.appapp.host.RuntimeHost
 import com.wynh.appapp.updates.UpdateController
@@ -26,6 +27,10 @@ class AppAiApplication : Application(), RuntimeHost {
     override val supportsSubappUpdates: Boolean get() = true
 
     override fun openUpdateReview(activity: AppCompatActivity, record: SubappRecord) = UpdateController(activity, record).open()
+
+    override val supportsAiSettings: Boolean get() = true
+
+    override fun openAiSettings(activity: ComponentActivity, onClosed: () -> Unit) = AiSettingsScreen.show(activity, onClosed)
 
     override fun onCreate() {
         super.onCreate()

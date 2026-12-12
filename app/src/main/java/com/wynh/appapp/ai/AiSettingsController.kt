@@ -37,8 +37,14 @@ object AiSettingsController {
         val start: () -> Unit
     )
 
-    fun bind(activity: ComponentActivity, dialog: Dialog): Job? {
+    /**
+     * Binds the AI card in [dialog]. [expand] opens it and, with no service added yet, goes straight to the
+     * service picker (used when a subapp asked for this screen); call it after [dialog] is shown so the
+     * picker appears above it.
+     */
+    fun bind(activity: ComponentActivity, dialog: Dialog, expand: Boolean = false): Job? {
         val ai = (activity.application as AppAiApplication).ai
+        if (expand) expanded = true
         val status = dialog.findViewById<TextView>(R.id.settings_tv_ai_status) ?: return null
         val connection = dialog.findViewById<TextView>(R.id.settings_tv_ai_connection)
         val primary = dialog.findViewById<MaterialButton>(R.id.settings_btn_ai_signin)
@@ -184,7 +190,7 @@ object AiSettingsController {
             bindClaude(activity, dialog),
             bindCustomEndpoints(activity, dialog)
         )
-        val renderShell = bindShell(activity, dialog, services, pending)
+        val renderShell = bindShell(activity, dialog, services, pending, openPicker = expand)
         return activity.lifecycleScope.launch {
             ai.connectionChanges.collect {
                 services.forEach { it.render() }
@@ -779,7 +785,7 @@ object AiSettingsController {
     }
 
     /** Collapsible card shell: summary header, the list of added services and the "Add AI service" menu. */
-    private fun bindShell(activity: ComponentActivity, dialog: Dialog, services: List<Service>, pending: MutableSet<String>): () -> Unit {
+    private fun bindShell(activity: ComponentActivity, dialog: Dialog, services: List<Service>, pending: MutableSet<String>, openPicker: Boolean = false): () -> Unit {
         val ai = (activity.application as AppAiApplication).ai
         val header = dialog.findViewById<View>(R.id.settings_ai_header)
         val summary = dialog.findViewById<TextView>(R.id.settings_tv_ai_summary)
@@ -856,6 +862,7 @@ object AiSettingsController {
             else { expanded = !expanded; render() }
         }
         add.setOnClickListener { showProviderPicker() }
+        if (openPicker && services.none { it.added() }) showProviderPicker()
         return ::render
     }
 }

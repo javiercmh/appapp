@@ -108,22 +108,24 @@ if (AI) {
   };
 }
 
-// Operation sessions need a newer host. The capability answer is cached only when it is confirmed:
-// {sessions:1}, or the exact "unsupported command" response of hosts without sessions. Anything
-// else (timeouts, service or malformed answers) rejects and is never treated as "unsupported".
-let sessionSupport = null;
+// Operation sessions and openSettings need a newer host. The capability answer is cached only when
+// it is confirmed: {sessions:1,...}, or the exact "unsupported command" response of hosts without
+// sessions. Anything else (timeouts, service or malformed answers) rejects and is never treated as
+// "unsupported".
+let capabilitiesAnswer = null;
 const UNSUPPORTED_COMMAND = 'Unsupported AI command.';
-async function aiSessionSupport() {
-  if (sessionSupport !== null) return sessionSupport;
+async function aiCapabilities() {
+  if (capabilitiesAnswer !== null) return capabilitiesAnswer;
   try {
     const value = await aiCall('capabilities');
-    if (value && value.sessions === 1) return (sessionSupport = true);
+    if (value && value.sessions === 1) return (capabilitiesAnswer = value);
     throw Object.assign(new Error('Unexpected AI capabilities response.'), { code: 'invalid_response' });
   } catch (error) {
-    if (error?.code === 'invalid_request' && error.message === UNSUPPORTED_COMMAND) return (sessionSupport = false);
+    if (error?.code === 'invalid_request' && error.message === UNSUPPORTED_COMMAND) return (capabilitiesAnswer = false);
     throw error;
   }
 }
+const aiSessionSupport = async () => !!(await aiCapabilities());
 
 export const ai = {
   // Channel presence only; discover connection separately via providers().
@@ -208,6 +210,14 @@ export const ai = {
     // -> true. Idempotent for your own session; not_found for an unknown or foreign id.
     end: (sessionId) => aiCall('endSession', { data: { sessionId } }),
   },
+  // Opening the host's AI provider settings (App² Settings → AI) over this app, so the user can
+  // connect a provider without leaving it. Offer a "Set up AI" button when settingsSupported()
+  // resolves true; otherwise tell the user where the setting is.
+  // -> boolean. False in browsers and on hosts without it; rejects like sessions.supported().
+  settingsSupported: async () => !!AI && !!(await aiCapabilities())?.settings?.includes?.('ai'),
+  // -> true once the screen is shown. Call from a user action. Errors: unsupported, not_visible.
+  // When the user connects or changes a provider, app2:ai:connection follows as usual.
+  openSettings: () => aiCall('openSettings'),
   // Cancels and releases the native request; subsequent result() may be not_found.
   cancel: async (id) => { const result = await aiCall('cancel', { requestId: id }); aiResults.delete(id); return result; },
   // Release terminal results only after durable save or handled failure. -> true

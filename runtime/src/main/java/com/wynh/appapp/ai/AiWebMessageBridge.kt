@@ -84,7 +84,11 @@ class AiWebMessageBridge(
             }
             // Capability probe: hosts without sessions answer every unknown action with invalid_request.
             // idle "visible": a session's idle window runs only while the app is on screen.
-            "capabilities" -> respond(reply, id, "result", """{"sessions":1,"idle":"visible","maxOutputUnits":${manager.maxOutputUnits}}""")
+            // settings ["ai"]: ai.openSettings() opens the host's AI provider settings over this app.
+            "capabilities" -> {
+                val settings = if (activity.runtimeHost?.supportsAiSettings == true) ""","settings":["ai"]""" else ""
+                respond(reply, id, "result", """{"sessions":1,"idle":"visible","maxOutputUnits":${manager.maxOutputUnits}$settings}""")
+            }
             "beginSession" -> {
                 val data = request.getAsJsonObject("data") ?: JsonObject()
                 val providerId = data.get("providerId")?.asString ?: "chatgpt"
@@ -126,9 +130,30 @@ class AiWebMessageBridge(
                     respond(reply, id, "result", "true")
                 } else fail(reply, id, "not_found", "Request not found.")
             }
-            "openSettings" -> respond(reply, id, "error", quote("Manage the AI connection in AppApp Settings."))
+            "openSettings" -> {
+                val host = activity.runtimeHost
+                if (host?.supportsAiSettings != true) { fail(reply, id, "unsupported", "Manage the AI connection in App² Settings → AI."); return }
+                // Only over a visible app, so a page in the background cannot pop a screen over another task.
+                if (!resumed() || activity.isFinishing) { fail(reply, id, "not_visible", "AI settings can only be opened while the app is on screen."); return }
+                // Replies at once (the user may stay longer than the wrapper's command wait); the
+                // permission question follows when they leave the screen.
+                host.openAiSettings(activity) { offerAiPermission() }
+                respond(reply, id, "result", "true")
+            }
             else -> fail(reply, id, "invalid_request", "Unsupported AI command.")
         }
+    }
+
+    /**
+     * After "Set up AI": once the exposed provider is connected, ask for this app's AI permission right away
+     * (the same disclosure as the first ai.start), so the user's first generation is not interrupted by it.
+     * Nothing is asked when no provider is connected, when the app already has the grant, or when the
+     * activity is no longer on screen (askForAi refuses then). A refusal is not stored: ai.start asks again.
+     */
+    private fun offerAiPermission() {
+        val exposed = manager.registry.exposed()
+        if (!exposed.connected || SubappGrants.isGranted(activity, appId, SubappCapability.AI)) return
+        askForAi(exposed.id, "") { }
     }
 
     private class OptionalText(val value: String?)

@@ -170,6 +170,11 @@ export function initAiDemo(bridge, store) {
     for (const effort of model?.reasoningLevels || []) effortSelect.add(new Option(effort, effort));
     $('ai-reasoning-field').hidden = !model?.reasoningLevels?.length;
   }
+  // Hosts that support it open Settings → AI over this app; older hosts only get the status text.
+  let canOpenSettings = false;
+  const renderSetup = (state) => {
+    $('ai-setup').hidden = !canOpenSettings || state.connected || state.loading || state.storageError;
+  };
   let session;
   session = createAiDemoSession({ ai: bridge.ai, load: store.loadAiDemo, save: store.saveAiDemo,
     changed: (state) => {
@@ -198,6 +203,7 @@ export function initAiDemo(bridge, store) {
       $('ai-generate').disabled = busy || !state.connected || !state.models.length || !modelSelect.value || state.storageError;
       $('ai-cancel').hidden = !state.pending || state.retry;
       $('ai-retry-save').hidden = !state.retry;
+      renderSetup(state);
       $('ai-response-box').hidden = !state.latest;
       $('ai-response').textContent = state.latest?.text || '';
       $('ai-response-meta').textContent = state.latest
@@ -207,6 +213,8 @@ export function initAiDemo(bridge, store) {
   $('ai-generate').onclick = () => session.generate(modelSelect.value, effortSelect.value);
   $('ai-cancel').onclick = () => session.cancel();
   $('ai-retry-save').onclick = () => session.retrySaving();
+  $('ai-setup').onclick = () => bridge.ai.openSettings().catch((error) => { $('ai-status').textContent = error.message; });
+  bridge.ai.settingsSupported?.().then((supported) => { canOpenSettings = supported; renderSetup(session.state); }, () => {});
   addEventListener('app2:ai:connection', () => session.refresh());
   addEventListener('app2:ai:status', (event) => {
     if (event.detail.id === session.state.pending?.id) session.resume();
