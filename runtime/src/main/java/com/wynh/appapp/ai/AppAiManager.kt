@@ -11,6 +11,7 @@ import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import com.wynh.appapp.ai.auth.AuthRepository
 import com.wynh.appapp.ai.auth.EncryptedApiKeyStore
+import com.wynh.appapp.ai.network.ClaudeInferenceRepository
 import com.wynh.appapp.ai.network.CustomEndpoint
 import com.wynh.appapp.ai.network.CustomEndpointInferenceRepository
 import com.wynh.appapp.ai.network.GeminiInferenceRepository
@@ -67,6 +68,15 @@ class AppAiManager(context: Context) {
         private set
     val geminiConnected: Boolean get() = geminiKey != null
     val gemini = GeminiInferenceRepository(http) { geminiKey }
+    private val claudeStore = EncryptedApiKeyStore(app, EncryptedApiKeyStore.CLAUDE_ALIAS, "appapp-claude-key.enc",
+        "Claude key", EncryptedApiKeyStore.CLAUDE_AAD)
+    @Volatile private var claudeKey: String? = null
+    var claudeMessage: String? = null
+        private set
+    var claudeRestoring = true
+        private set
+    val claudeConnected: Boolean get() = claudeKey != null
+    val claude = ClaudeInferenceRepository(http) { claudeKey }
     private val customStore = EncryptedApiKeyStore(app, EncryptedApiKeyStore.CUSTOM_ALIAS, "appapp-custom-endpoint.enc",
         "custom endpoints", EncryptedApiKeyStore.CUSTOM_AAD)
     @Volatile private var customEndpointsList: List<CustomEndpoint> = emptyList()
@@ -88,7 +98,8 @@ class AppAiManager(context: Context) {
     private val builtInProviders = listOf(
         AiProvider("chatgpt", "ChatGPT", inference) { auth.state.value.let { state -> state.accounts.firstOrNull { it.clientId == state.activeClientId }?.canInfer == true } },
         AiProvider("openrouter", "OpenRouter", openRouter) { openRouterConnected },
-        AiProvider("gemini", "Gemini", gemini) { geminiConnected }
+        AiProvider("gemini", "Gemini", gemini) { geminiConnected },
+        AiProvider(ClaudeInferenceRepository.ID, ClaudeInferenceRepository.NAME, claude) { claudeConnected }
     )
     private val disconnectedCustomPlaceholder = AiProvider(CustomEndpoint.LEGACY_ID, CustomEndpoint.DEFAULT_NAME, customRepo(CustomEndpoint.LEGACY_ID)) { false }
     val registry = AiProviderRegistry({
@@ -186,6 +197,11 @@ class AppAiManager(context: Context) {
             finally { geminiRestoring = false; broadcastConnection() }
         }
         scope.launch {
+            try { claudeKey = withContext(Dispatchers.IO) { claudeStore.read() } }
+            catch (e: Exception) { claudeMessage = e.message }
+            finally { claudeRestoring = false; broadcastConnection() }
+        }
+        scope.launch {
             try {
                 customEndpointsList = withContext(Dispatchers.IO) { customStore.read() }?.let {
                     CustomEndpoint.parseStoredList(it)
@@ -278,6 +294,35 @@ class AppAiManager(context: Context) {
         geminiKey = null
         geminiMessage = "Saved key removed. It has not been revoked in Google AI Studio."
         preferences.edit().remove(providerEnabledKey("gemini")).apply()
+        syncExposureFromToggles()
+    }
+
+    suspend fun saveClaudeKey(value: String): Int {
+        val candidate = value.trim()
+        if (!ClaudeInferenceRepository.validKey(candidate))
+            throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Enter a valid Claude API key.")
+        val count = claude.verifyKey(candidate)
+        withContext(Dispatchers.IO) { claudeStore.write(candidate) }
+        cancelProvider(ClaudeInferenceRepository.ID)
+        claudeKey = candidate
+        claudeMessage = "Key verified. Available to subapps."
+        preferences.edit().putBoolean(providerEnabledKey(ClaudeInferenceRepository.ID), true).apply()
+        syncExposureFromToggles()
+        return count
+    }
+
+    /** Re-verifies the saved Claude key by listing models without generating text. */
+    suspend fun checkClaude(): Int {
+        val key = claudeKey ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a Claude API key first.")
+        return claude.verifyKey(key)
+    }
+
+    suspend fun removeClaudeKey() {
+        withContext(Dispatchers.IO) { claudeStore.reset() }
+        cancelProvider(ClaudeInferenceRepository.ID)
+        claudeKey = null
+        claudeMessage = "Saved key removed. It has not been revoked in the Claude Console."
+        preferences.edit().remove(providerEnabledKey(ClaudeInferenceRepository.ID)).apply()
         syncExposureFromToggles()
     }
 

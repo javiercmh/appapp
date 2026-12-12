@@ -181,6 +181,7 @@ object AiSettingsController {
             }, ::render) { signIn() },
             bindOpenRouter(activity, dialog),
             bindGemini(activity, dialog),
+            bindClaude(activity, dialog),
             bindCustomEndpoints(activity, dialog)
         )
         val renderShell = bindShell(activity, dialog, services, pending)
@@ -279,6 +280,95 @@ object AiSettingsController {
         render()
         return Service("gemini", "Gemini", dialog.findViewById(R.id.settings_group_gemini),
             { ai.geminiConnected || ai.geminiRestoring || busy }, ::render) { openEntry() }
+    }
+
+    private fun bindClaude(activity: ComponentActivity, dialog: Dialog): Service {
+        val ai = (activity.application as AppAiApplication).ai
+        val status = dialog.findViewById<TextView>(R.id.settings_tv_claude_status)
+        val modelsRow = dialog.findViewById<View>(R.id.settings_row_claude_models)
+        val modelsSummary = dialog.findViewById<TextView>(R.id.settings_tv_claude_models_summary)
+        val enabledSwitch = dialog.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.settings_switch_claude_enabled)
+        val connection = dialog.findViewById<TextView>(R.id.settings_tv_claude_connection)
+        val more = dialog.findViewById<ImageButton>(R.id.settings_btn_claude_more)
+        var busy = false
+        var feedback: String? = null
+        fun render() {
+            val allowedCount = ai.allowedModels("claude")?.size
+            val enabled = ai.claudeConnected && ai.isProviderEnabledForSubapps("claude")
+            enabledSwitch.visibility = if (ai.claudeConnected) View.VISIBLE else View.GONE
+            enabledSwitch.isEnabled = !busy && ai.claudeConnected
+            bindSwitchState(enabledSwitch, enabled) { checked -> ai.setProviderEnabledForSubapps("claude", checked) }
+            modelsRow.visibility = if (ai.claudeConnected) View.VISIBLE else View.GONE
+            modelsRow.isEnabled = !busy && ai.claudeConnected
+            modelsRow.alpha = if (enabled) 1f else 0.55f
+            modelsSummary.text = modelsSummaryLabel(allowedCount)
+            more.isEnabled = !busy && !ai.claudeRestoring
+            connection.text = when {
+                busy -> "Checking connection…"
+                ai.claudeRestoring -> "Connecting…"
+                ai.claudeConnected && enabled -> "Connected"
+                ai.claudeConnected -> "Hidden from apps"
+                else -> "Not connected"
+            }
+            connection.setTextColor(ContextCompat.getColor(activity,
+                if (ai.claudeConnected && enabled && !busy) R.color.accent_green else R.color.on_surface_muted))
+            status.text = feedback ?: when {
+                ai.claudeRestoring -> "Restoring connection…"
+                ai.claudeConnected -> ""
+                else -> ai.claudeMessage.orEmpty()
+            }
+            status.visibility = if (status.text.isNullOrBlank()) View.GONE else View.VISIBLE
+        }
+        fun runOperation(message: String, operation: suspend () -> String?) {
+            busy = true; feedback = message; render()
+            activity.lifecycleScope.launch {
+                try { feedback = operation() }
+                catch (e: Exception) { feedback = e.message ?: "Claude operation failed." }
+                finally { busy = false; render() }
+            }
+        }
+        fun openEntry() {
+            val editing = ai.claudeConnected
+            val (input, field) = fieldLayout(activity, "Claude API key", password = true)
+            val form = keyEntryForm(activity, input, "Claude Console", "https://platform.claude.com/settings/keys", "Install a browser to open the Claude Console.")
+            showVerifyDialog(activity,
+                title = if (editing) "Replace Claude key" else "Add Claude",
+                message = "Paste a key from the Claude Console. It is verified by listing models, without generating text, and stored encrypted on this device.",
+                form = form,
+                errorField = { input },
+                verify = {
+                    val count = ai.saveClaudeKey(field.text?.toString().orEmpty())
+                    "Verified · $count models available."
+                },
+                onSaved = { feedback = it; render() },
+                onClosed = { field.text?.clear() })
+        }
+        modelsRow.setOnClickListener {
+            AiModelPickerSheet.show(activity, ai, "claude", "Claude") { render() }
+        }
+        more.setOnClickListener {
+            PopupMenu(activity, more).apply {
+                if (ai.claudeConnected) menu.add(0, 0, 0, "Check connection")
+                menu.add(0, 1, 1, "Replace key")
+                menu.add(0, 2, 2, "Remove saved key")
+                setOnMenuItemClickListener { item ->
+                    when (item.itemId) {
+                        0 -> runOperation("Checking connection…") { "Verified · ${ai.checkClaude()} models available." }
+                        1 -> openEntry()
+                        else -> MaterialAlertDialogBuilder(activity).setTitle("Remove saved Claude key?")
+                            .setMessage("Cancels unfinished Claude requests. Completed results remain available for saving. The key is not revoked in the Claude Console.")
+                            .setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ ->
+                                runOperation("Removing key…") { ai.removeClaudeKey(); null }
+                            }.show()
+                    }
+                    true
+                }
+                show()
+            }
+        }
+        render()
+        return Service("claude", "Claude", dialog.findViewById(R.id.settings_group_claude),
+            { ai.claudeConnected || ai.claudeRestoring || busy }, ::render) { openEntry() }
     }
 
     private fun bindCustomEndpoints(activity: ComponentActivity, dialog: Dialog): Service {
@@ -494,7 +584,7 @@ object AiSettingsController {
             val form = keyEntryForm(activity, input, "OpenRouter", "https://openrouter.ai/settings/keys", "Install a browser to open OpenRouter.")
             showVerifyDialog(activity,
                 title = if (editing) "Replace OpenRouter key" else "Add OpenRouter",
-                message = "Paste a key from your OpenRouter account. It is verified without generating text or spending credits, and stored encrypted on this device.",
+                message = "Paste a key from your OpenRouter account. It is verified without generating text and stored encrypted on this device.",
                 form = form,
                 errorField = { input },
                 verify = {
@@ -716,7 +806,7 @@ object AiSettingsController {
                 if (s.id == "custom") !ai.customConnected
                 else ai.registry.providers.none { it.id == s.id && it.connected() }
             }.map { it.name }
-            val restoring = ai.openRouterRestoring || ai.geminiRestoring || ai.customRestoring || ai.auth.state.value.phase == AuthPhase.RESTORING
+            val restoring = ai.openRouterRestoring || ai.geminiRestoring || ai.claudeRestoring || ai.customRestoring || ai.auth.state.value.phase == AuthPhase.RESTORING
             summary.text = when {
                 restoring -> "Checking saved services…"
                 shown.isEmpty() -> "No services added"
@@ -743,6 +833,7 @@ object AiSettingsController {
                     "chatgpt" -> R.drawable.ic_chatgpt to R.string.ai_chatgpt_summary
                     "openrouter" -> R.drawable.ic_openrouter to R.string.ai_openrouter_summary
                     "gemini" -> R.drawable.ic_gemini to R.string.ai_gemini_summary
+                    "claude" -> R.drawable.ic_api_key to R.string.ai_claude_summary
                     else -> R.drawable.ic_terminal to R.string.ai_custom_summary
                 }
                 val row = com.wynh.appapp.databinding.ItemAppBackupActionBinding.inflate(activity.layoutInflater, list, true)

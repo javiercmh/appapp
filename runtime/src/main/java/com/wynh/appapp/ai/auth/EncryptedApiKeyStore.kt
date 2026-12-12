@@ -59,6 +59,8 @@ class EncryptedApiKeyStore(
         val CUSTOM_AAD = "AppApp custom endpoint v1".toByteArray()
         const val GEMINI_ALIAS = "appapp.gemini.key.v1"
         val GEMINI_AAD = "AppApp Gemini key v1".toByteArray()
+        const val CLAUDE_ALIAS = "appapp.claude.key.v1"
+        val CLAUDE_AAD = "AppApp Claude key v1".toByteArray()
         private const val ALIAS = "appapp.openrouter.key.v1"
         private val AAD = "AppApp OpenRouter key v1".toByteArray()
     }

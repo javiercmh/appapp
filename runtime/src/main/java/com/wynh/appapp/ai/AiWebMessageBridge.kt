@@ -193,6 +193,7 @@ class AiWebMessageBridge(
             manager.exposure == "chatgpt" -> "ChatGPT"
             manager.exposure == "openrouter" -> "OpenRouter"
             manager.exposure == "gemini" -> "Gemini (Google AI Studio)"
+            manager.exposure == "claude" -> "Claude (Claude API)"
             com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(manager.exposure) ->
                 "your custom AI endpoint" + (exposedCustom?.alias?.let { " \u201c$it\u201d" } ?: "") + " (${exposedCustom?.baseUrl ?: "not set"})"
             else -> "App² AI (Combined: all connected providers)"
@@ -206,9 +207,10 @@ class AiWebMessageBridge(
             manager.exposure == "chatgpt" -> "Requests consume your ChatGPT plan usage."
             manager.exposure == "openrouter" -> openRouterCost
             manager.exposure == "gemini" -> "Requests use your Google AI Studio quota or billing."
+            manager.exposure == "claude" -> "Requests use your Claude Console credits."
             com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(manager.exposure) ->
                 "Requests use whatever quota or billing your custom endpoint applies."
-            else -> "ChatGPT models consume your ChatGPT plan usage. $openRouterCost Gemini models use your Google AI Studio quota or billing. Custom endpoint requests use that service's own billing."
+            else -> "ChatGPT models consume your ChatGPT plan usage. $openRouterCost Gemini models use your Google AI Studio quota or billing. Claude models use your Claude Console credits. Custom endpoint requests use that service's own billing."
         }
         return buildString {
             append("$name will send the prompt text and instructions it supplies to $provider, using the account connected in App² Settings → AI.")

@@ -31,7 +31,7 @@ Get the latest APK from [Releases](https://github.com/javiercmh/appapp/releases/
 | 🏠 **Launch** | Each app gets its own home-screen shortcut and screen. |
 | 💾 **Save files** | Each app has its own private folder for notes, settings, photos and other data. |
 | 🔔 **Use Android** | Notifications, scheduled reminders, photo and file selection, sharing, Save as and text-to-speech. |
-| ✨ **Use AI** | Connect ChatGPT, OpenRouter or any OpenAI-compatible endpoint once in **Settings → AI**. Every app can use it; your credentials never enter an app’s files. |
+| ✨ **Use AI** | Connect ChatGPT, OpenRouter, Gemini, Claude or any OpenAI-compatible endpoint once in **Settings → AI**. Every app can use it; your credentials never enter an app’s files. |
 | 🔒 **Permissions** | Apps start offline, without AI or notifications. You allow each one per app, and can revoke it in the app menu → **Permissions**. |
 
 ## Apps in Discover
