@@ -65,7 +65,7 @@ class NativeStorageBridge(
             "clearAllState" to BridgeMethod { clearAllState() },
             "writeFile" to BridgeMethod(s, s) { writeFile(it[0] as String, it[1] as String) },
             AWAIT_ASYNC_WRITES to BridgeMethod(s, i) { awaitAsyncReceived(it[0] as String, it[1] as Int); true },
-            TokenGatedBridge.DOCUMENT_GENERATION to BridgeMethod { com.wynh.appapp.workspace.WorkspaceOperations.version(appWorkspaceDir).toString() },
+            TokenGatedBridge.DOCUMENT_GENERATION to BridgeMethod(ArgType.BOOLEAN) { documentStarted(it[0] as Boolean) },
             "readFile" to BridgeMethod(s) { readFile(it[0] as String) },
             "appendFile" to BridgeMethod(s, s, i) { appendFile(it[0] as String, it[1] as String, it[2] as Int) },
             "writeFileBase64" to BridgeMethod(s, s) { writeFileBase64(it[0] as String, it[1] as String) },
@@ -407,6 +407,20 @@ class NativeStorageBridge(
         SubappGrants.isGranted(context, subappId, SubappCapability.NOTIFICATIONS)
 
     @Volatile private var notificationGrantAsked = false
+
+    /**
+     * The start script of a new document reports here before any page script runs. [pageStarted]
+     * alone is too late: onPageStarted arrives on the UI thread, so a page reloaded after a
+     * replacement could first read every file as empty and then be allowed to write. Only the top
+     * frame binds, because an outdated page could open a frame of its own origin, and not while an
+     * operation holds the workspace, because the page reloads when that ends.
+     */
+    private fun documentStarted(topFrame: Boolean): String {
+        val operations = com.wynh.appapp.workspace.WorkspaceOperations
+        val version = operations.version(appWorkspaceDir)
+        if (topFrame && !operations.isBusy(appWorkspaceDir)) workspaceVersion = version
+        return version.toString()
+    }
 
     /** Call from the WebView's onPageStarted: each page load may ask for the grant once. */
     fun pageStarted() {

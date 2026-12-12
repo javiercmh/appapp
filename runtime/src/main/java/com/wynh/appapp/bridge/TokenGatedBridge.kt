@@ -87,7 +87,10 @@ class TokenGatedBridge(
 
         /** Name of the raw interface; the shim deletes it from `window` before page scripts run. */
         const val INTERFACE_NAME = "__app2NativeBridge"
-        /** Internal method: the workspace generation, read once when a document starts. */
+        /**
+         * Internal method, called once when a document starts and before any page script: binds the
+         * bridge to the workspace generation when its argument (top frame) is true, and returns it.
+         */
         const val DOCUMENT_GENERATION = "__documentGeneration"
         val PUBLIC_NAMES = listOf("AndroidStorage", "AndroidMemory", "AndroidNotification")
 
@@ -162,7 +165,7 @@ var r=parse(raw.call(token,name,stringify(slice.call(arguments))));
 if(!r.ok)throw new Error(r.error);
 return r.value;};});
 var channelName=${gson.toJson(asyncChannel)},channel=null,encoder=typeof TextEncoder==='function'?new TextEncoder():null;
-if(channelName){try{var g=parse(raw.call(token,'$DOCUMENT_GENERATION','[]'));if(g.ok)gen=g.value;}catch(e){}}
+try{var g=parse(raw.call(token,'$DOCUMENT_GENERATION',stringify([window===window.top])));if(g.ok)gen=g.value;}catch(e){}
 function asyncChannel(){
 if(channel===null){channel=channelName&&encoder&&window[channelName]&&typeof window[channelName].postMessage==='function'?window[channelName]:false;
 if(channel)channel.addEventListener('message',function(e){var m;try{m=parse(e.data);}catch(x){return;}

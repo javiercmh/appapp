@@ -3,6 +3,7 @@ package com.wynh.appapp.workspace
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wynh.appapp.bridge.NativeStorageBridge
+import com.wynh.appapp.bridge.TokenGatedBridge
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,7 +31,14 @@ class WorkspaceIntegrityDeviceTest {
             }
             assertFalse(bridge.writeFile("data/records.json", "stale document"))
             assertEquals("restored", File(root, "data/records.json").readText())
-            bridge.pageStarted()
+            val start = bridge.jsMethods.getValue(TokenGatedBridge.DOCUMENT_GENERATION)
+            start.invoke(listOf(false))
+            assertFalse("a frame must not renew its outdated page", bridge.writeFile("data/records.json", "frame of a stale document"))
+            WorkspaceOperations.run(root, replacement = false) { start.invoke(listOf(true)) }
+            assertFalse("a page started during an operation reloads", bridge.writeFile("data/records.json", "started during operation"))
+            assertEquals("restored", File(root, "data/records.json").readText())
+            start.invoke(listOf(true))
+            assertEquals("the first read does not wait for onPageStarted", "restored", bridge.readFile("data/records.json"))
             assertTrue(bridge.writeFile("data/records.json", "fresh document"))
             assertEquals("fresh document", bridge.readFile("data/records.json"))
         } finally { directory.deleteRecursively(); context.deleteSharedPreferences("runtime_app_state_$id") }

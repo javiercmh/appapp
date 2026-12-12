@@ -54,6 +54,22 @@ class BridgeFilesDeviceTest {
         }
     }
 
+    /** The first script of a page reloaded after a replacement can run before onPageStarted is delivered. */
+    @Test fun aReloadedPageReadsFilesFromItsFirstScriptAfterAReplacement() = withPage { web, workspace ->
+        // The title reports the result: a JavaScript evaluation can lose its callback to the reload.
+        File(workspace, "index.html").writeText("<!doctype html><script>var first=AndroidStorage.readFile('data/round.json');" +
+            "document.title=performance.timeOrigin+'|'+first+'|'+AndroidStorage.writeFile('data/echo.json',first);</script>")
+        fun title(): String { var value = ""; instrumentation.runOnMainSync { value = web.title.orEmpty() }; return value }
+        val failures = (1..40).mapNotNull { round ->
+            val before = title()
+            WorkspaceOperations.run(workspace) { File(workspace, "data").mkdirs(); File(workspace, "data/round.json").writeText("round $round") }
+            instrumentation.runOnMainSync { web.reload() }
+            await("round $round") { title().let { it != before && it.count { c -> c == '|' } == 2 } }
+            title().substringAfter('|').takeIf { it != "round $round|true" }?.let { "round $round: $it" }
+        }
+        assertEquals(emptyList<String>(), failures)
+    }
+
     @Test fun textCallsKeepTheirResultsCoercionAndErrors() = withPage { web, workspace ->
         val text = "{\"q\":\"\\\"quoted\\\" \\\\ back\",\"u\":\"é 😀 \\u2028\"}"
         assertEquals("true", js(web, "AndroidStorage.writeFile('data/a.json', ${org.json.JSONObject.quote(text)})"))
