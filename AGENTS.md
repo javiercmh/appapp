@@ -310,10 +310,10 @@ binary file that the current subapp's origin interceptor can then serve via `<im
 ### Android emulator and device testing
 
 - Check `adb devices -l` before starting or installing. Use `-s <serial>` on every ADB command whenever an emulator and an external device may both be connected. Confirm the selected serial is the intended target; never rely on whichever device ADB happens to choose.
-- Emulator tests are the default for flows that create, edit, import, reset, delete, migrate, or otherwise mutate subapp data. The development host's Android SDK is at `/Users/innolernki/Library/Android/sdk`; its emulator executable is `/Users/innolernki/Library/Android/sdk/emulator/emulator` and is not on `PATH` (`adb` is in `platform-tools` there). The AVD is named `Medium_Phone`; `Medium_Phone_API_37.0` is an alias of the same AVD, so use `Medium_Phone` only. Its configured Android 36 system image is not installed; the AVD boots from the installed Android 37.0 image (arm64-v8a) selected with `-sysdir` below. Do not search for another SDK, install another system image or create another emulator.
+- Emulator tests are the default for flows that create, edit, import, reset, delete, migrate, or otherwise mutate subapp data. The development host's Android SDK is at `~/Library/Android/sdk`; its emulator executable is `~/Library/Android/sdk/emulator/emulator` and is not on `PATH` (`adb` is in `platform-tools` there). The AVD is named `Medium_Phone`; `Medium_Phone_API_37.0` is an alias of the same AVD, so use `Medium_Phone` only. Its configured Android 36 system image is not installed; the AVD boots from the installed Android 37.0 image (arm64-v8a) selected with `-sysdir` below. Do not search for another SDK, install another system image or create another emulator.
 - To start the AVD when it is not running, run this in a terminal and leave it open:
   ```sh
-  /Users/innolernki/Library/Android/sdk/emulator/emulator -avd Medium_Phone -sysdir /Users/innolernki/Library/Android/sdk/system-images/android-37.0/google_apis_playstore/arm64-v8a -no-snapshot-load -no-snapshot-save -no-boot-anim -gpu swangle
+  ~/Library/Android/sdk/emulator/emulator -avd Medium_Phone -sysdir ~/Library/Android/sdk/system-images/android-37.0/google_apis_playstore/arm64-v8a -no-snapshot-load -no-snapshot-save -no-boot-anim -gpu swangle
   ```
   This is the one canonical command. Without `-sysdir` the AVD looks for its missing Android 36 image and fails to boot. `-gpu swangle` is required for a working renderer on this host. `-no-snapshot-load` requests a cold boot and `-no-snapshot-save` keeps the run from writing a snapshot, both preserving AVD data. Do not add `-wipe-data` for routine tests. The running emulator is API 37, not the Android 36 image named in older validation notes (those records stay as written).
 - **Keep the apps on existing emulators.** You may use an emulator that already holds subapps, but never delete the apps inside. If a test needs to delete apps, create a separate environment for it. `connectedDebugAndroidTest` counts, because it uninstalls App² when it ends.
@@ -354,7 +354,7 @@ binary file that the current subapp's origin interceptor can then serve via `<im
    - The repository includes `./gradlew`, `gradlew.bat`, and `gradle/wrapper/gradle-wrapper.jar`; the selected Gradle distribution is in `gradle/wrapper/gradle-wrapper.properties`.
    - Use `./gradlew` for CLI validation or Android Studio's configured Gradle integration. Do not hunt for or invoke a separate Gradle installation.
 2. **Terminal Sandbox Isolation**:
-   - The execution sandbox isolates filesystem access outside the workspace (`/Users/innolernki/Library/Android/sdk` etc. cannot be probed from standard sandbox mode).
+   - The execution sandbox isolates filesystem access outside the workspace (`~/Library/Android/sdk` etc. cannot be probed from standard sandbox mode).
 3. **Resource Binding CamelCase**:
    - XML view IDs like `btn_reset` or `btn_edit_code` map to ViewBinding properties `binding.btnReset` and `binding.btnEditCode`. When updating layouts, ensure all references in `MainActivity.kt` stay synchronized.
 4. **MIME Resolution & Asset URLs**:
