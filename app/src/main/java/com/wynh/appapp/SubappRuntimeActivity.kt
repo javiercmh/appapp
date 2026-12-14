@@ -15,8 +15,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.wynh.appapp.bridge.NativeStorageBridge
 import com.wynh.appapp.runtime.SubappWebViews
+import com.wynh.appapp.runtime.SystemBarAppearance
 import com.wynh.appapp.workspace.SubappRepository
 import com.wynh.appapp.workspace.WorkspaceManager
 
@@ -66,6 +68,7 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
             runtimeSession?.close(); runtimeSession = null
             webView?.destroy(); webView = null
             activeId?.let { SubappSessionRegistry.unregister(it, this) }
+            applySystemBarAppearance(false)
             val content = layoutInflater.inflate(R.layout.activity_unavailable_subapp, null)
             setContentView(content)
             ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
@@ -121,6 +124,10 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
         )
         runtimeSession = com.wynh.appapp.runtime.RuntimeSession(this, web, record, manager, bridge, runtimeChooser, shareLauncher, saveLauncher, log,
             WebSettings.LOAD_DEFAULT, ready = { view -> installWebHistoryTracking(view); ViewCompat.requestApplyInsets(root) })
+        applySystemBarAppearance(false)
+        SystemBarAppearance.install(web, SubappWebViews.origin(record.id)) { light ->
+            if (webView === web) applySystemBarAppearance(light)
+        }
         web.loadUrl(SubappWebViews.entryUrl(record.id, manager))
         NativeStorageBridge.reschedulePersistedAlarms(this, record.id)
     }
@@ -176,6 +183,13 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
         runtimeSession?.pause()
         (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.auth?.setForeground(false)
         super.onPause()
+    }
+
+    private fun applySystemBarAppearance(light: Boolean) {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
     }
 
     private fun updateTaskAppearance(manager: WorkspaceManager) {
