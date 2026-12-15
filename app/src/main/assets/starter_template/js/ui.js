@@ -468,8 +468,66 @@ export function applyTheme(mode = store.theme()) {
   bridge.hostSettings.syncTheme(resolved, mode === 'system');
 }
 
+const PROVIDER_PATHS = {
+  chatgpt: { fill: true, d: 'M22.28 9.82a5.98 5.98 0 0 0-.52-4.91 6.05 6.05 0 0 0-6.51-2.9A6.07 6.07 0 0 0 4.98 4.18a5.98 5.98 0 0 0-4 2.9 6.05 6.05 0 0 0 .75 7.1 5.98 5.98 0 0 0 .51 4.91 6.05 6.05 0 0 0 6.51 2.9A5.98 5.98 0 0 0 13.26 24a6.06 6.06 0 0 0 5.77-4.21 5.99 5.99 0 0 0 4-2.9 6.06 6.06 0 0 0-.75-7.07Zm-9.02 12.61a4.48 4.48 0 0 1-2.88-1.04l.14-.08 4.78-2.76a.79.79 0 0 0 .39-.68v-6.74l2.02 1.17a.07.07 0 0 1 .04.05v5.58a4.5 4.5 0 0 1-4.49 4.5ZM3.6 18.3a4.47 4.47 0 0 1-.54-3.01l.14.08 4.78 2.76a.77.77 0 0 0 .78 0l5.84-3.37v2.33a.08.08 0 0 1-.03.06L9.74 19.95a4.5 4.5 0 0 1-6.14-1.65ZM2.34 7.9A4.49 4.49 0 0 1 4.71 5.92V11.6a.77.77 0 0 0 .39.68l5.81 3.35-2.02 1.17a.08.08 0 0 1-.07 0L4 14.01a4.5 4.5 0 0 1-1.66-6.12Zm16.6 3.85-5.84-3.39L15.12 7.2a.08.08 0 0 1 .07 0l4.83 2.79a4.49 4.49 0 0 1-.68 8.1v-5.68a.79.79 0 0 0-.41-.66Zm2.01-3.02-.14-.09-4.77-2.78a.78.78 0 0 0-.79 0L9.41 9.23V6.9a.07.07 0 0 1 .03-.06l4.83-2.79a4.5 4.5 0 0 1 6.68 4.66ZM8.31 12.86l-2.02-1.16a.08.08 0 0 1-.04-.06V6.07a4.5 4.5 0 0 1 7.38-3.45l-.14.08-4.79 2.76a.79.79 0 0 0-.39.68v6.72Zm1.1-2.36 2.6-1.5 2.61 1.5v3l-2.6 1.5-2.61-1.5v-3Z' },
+  openrouter: { fill: false, d: 'M3 12h17m-5-5 5 5-5 5M3 4h5l4 8M3 20h5l4-8' },
+  gemini: { fill: true, d: 'M12 2C12.8 7.2 16.8 11.2 22 12c-5.2.8-9.2 4.8-10 10-.8-5.2-4.8-9.2-10-10 5.2-.8 9.2-4.8 10-10Z' },
+  claude: { fill: true, d: 'M7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2Zm5.65-4C11.83 7.67 9.61 6 7 6a6 6 0 1 0 5.65 8H17v4h4v-4h2v-4H12.65Z' },
+  custom: { fill: true, d: 'M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2Zm0 14H4V8h16v10Zm-8-4H8v-2h4v2Zm6 0h-4v-2h4v2Z' }
+};
+
+const PROVIDER_SUMMARIES = {
+  chatgpt: 'Sign in with your ChatGPT account',
+  openrouter: 'Connect with an OpenRouter API key',
+  gemini: 'Connect with a Google AI Studio API key',
+  claude: 'Connect with a Claude API key',
+  custom: 'Use your own compatible server'
+};
+
+let servicesExpanded = false;
+let availableProviderCount = 0;
+
+function makeIcon(d, fill, extraClass = '') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', `icon-svg ${fill ? 'icon-fill' : 'icon-stroke'}${extraClass ? ` ${extraClass}` : ''}`);
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', d);
+  svg.appendChild(path);
+  return svg;
+}
+
+function makeProviderBadge(id, className) {
+  const kind = id.startsWith('custom') ? 'custom' : id;
+  const spec = PROVIDER_PATHS[kind] || PROVIDER_PATHS.custom;
+  const box = document.createElement('span');
+  box.className = className;
+  box.setAttribute('aria-hidden', 'true');
+  box.appendChild(makeIcon(spec.d, spec.fill));
+  return box;
+}
+
+function paintAiShell(connectedCount) {
+  const header = $('settings-ai-header');
+  const icon = $('settings-ai-header-icon');
+  const body = $('settings-ai-body');
+  const open = connectedCount > 0 && servicesExpanded;
+  if (body) body.hidden = !open;
+  if (header) header.setAttribute('aria-expanded', String(open));
+  if (icon) {
+    const d = !connectedCount ? 'M12 5v14M5 12h14' : open ? 'm18 15-6-6-6 6' : 'm6 9 6 6 6-6';
+    icon.replaceChildren(makeIcon(d, false));
+  }
+}
+
 export async function refreshHostSettings() {
+  const aiHeader = $('settings-ai-header');
+  const aiSummary = $('settings-ai-summary');
   const aiList = $('settings-ai-providers');
+  const aiAdd = $('settings-ai-add');
+  const aiAvailable = $('settings-ai-available');
+  const aiPicker = $('settings-ai-picker');
   const aiFallback = $('settings-ai-fallback');
   const aiStatus = $('settings-ai-status');
   const notifBtn = $('settings-btn-notifications');
@@ -487,31 +545,75 @@ export async function refreshHostSettings() {
       const status = await bridge.hostSettings.status();
       if (deviceStatus) deviceStatus.hidden = true;
 
-      if (aiList) {
-        aiList.textContent = '';
-        for (const p of status.providers || []) {
+      const connectedRows = [];
+      const availableRows = [];
+      const enabledNames = [];
+      const connectedNames = [];
+      for (const p of status.providers || []) {
+        const isConnected = Boolean(p.connected && !p.canAdd);
+        if (isConnected) {
+          connectedNames.push(p.name);
+          if (p.enabled) enabledNames.push(p.name);
           const row = document.createElement('button');
           row.type = 'button';
-          row.className = 'settings-row';
-          const name = document.createElement('span');
-          name.textContent = p.canAdd && !p.connected ? `Add ${p.name}` : p.name;
-          const badge = document.createElement('span');
+          row.className = 'settings-row settings-service-row';
+          const text = document.createElement('span');
+          text.className = 'settings-service-text';
+          const title = document.createElement('span');
+          title.textContent = p.name;
           const activeChoice = status.active === p.id || (status.active === 'combined' && p.enabled);
-          badge.className = `settings-badge${p.enabled ? ' active' : ''}`;
-          badge.textContent = activeChoice && p.enabled
-            ? 'Active'
-            : p.enabled ? 'Enabled' : p.connected ? 'Hidden' : 'Set up';
-          row.append(name, badge);
+          const state = document.createElement('span');
+          state.className = `settings-service-state${p.enabled ? ' is-connected' : ''}`;
+          state.textContent = !p.enabled ? 'Hidden' : activeChoice ? 'Active' : 'Connected';
+          text.append(title, state);
+          row.append(makeProviderBadge(p.id, 'settings-service-icon'), text, makeIcon('m9 6 6 6-6 6', false, 'settings-chevron'));
           row.onclick = () => bridge.hostSettings.openProvider(p.id, currentThemePayload()).catch((err) => toast(err.message));
-          aiList.appendChild(row);
+          connectedRows.push(row);
+        } else {
+          const kind = p.id.startsWith('custom') ? 'custom' : p.id;
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'picker-row';
+          const text = document.createElement('span');
+          text.className = 'settings-service-text';
+          const title = document.createElement('span');
+          title.className = 'picker-title';
+          title.textContent = p.canAdd ? 'Custom endpoint' : p.name;
+          const desc = document.createElement('span');
+          desc.className = 'picker-desc';
+          desc.textContent = PROVIDER_SUMMARIES[kind] || '';
+          text.append(title, desc);
+          row.append(makeProviderBadge(p.id, 'picker-icon'), text, makeIcon('m9 6 6 6-6 6', false, 'settings-chevron'));
+          row.onclick = () => {
+            aiPicker?.close?.();
+            bridge.hostSettings.openProvider(p.id, currentThemePayload()).catch((err) => toast(err.message));
+          };
+          availableRows.push(row);
         }
       }
+      availableProviderCount = availableRows.length;
+      if (aiList) aiList.replaceChildren(...connectedRows);
+      if (aiAvailable) aiAvailable.replaceChildren(...availableRows);
+      if (aiAdd) aiAdd.hidden = !availableRows.length;
+      if (aiSummary) {
+        aiSummary.textContent = !connectedRows.length
+          ? 'No services added'
+          : enabledNames.length
+            ? `${enabledNames.join(', ')} · available`
+            : `${connectedNames.join(', ')} · hidden from apps`;
+      }
+      if (aiHeader) aiHeader.disabled = false;
+      paintAiShell(connectedRows.length);
+      if (!availableRows.length && aiPicker?.open) aiPicker.close();
       if (aiFallback) aiFallback.hidden = true;
       if (aiStatus) {
-        const hasEnabled = (status.providers || []).some((p) => p.enabled);
-        aiStatus.textContent = hasEnabled
-          ? (status.aiGranted ? 'Connected providers are available to this app.' : 'Connected providers will ask for per-app AI access when used.')
-          : 'Choose a provider above to connect or enable it for this app.';
+        const hasEnabled = enabledNames.length > 0;
+        aiStatus.hidden = !connectedRows.length;
+        if (connectedRows.length) {
+          aiStatus.textContent = hasEnabled
+            ? (status.aiGranted ? 'Connected providers are available to this app.' : 'Connected providers will ask for per-app AI access when used.')
+            : 'Enable a connected service above to use AI in this app.';
+        }
       }
 
       if (notifBtn) {
@@ -532,16 +634,23 @@ export async function refreshHostSettings() {
         permBtn.onclick = () => bridge.hostSettings.openPermissions(currentThemePayload()).catch((err) => toast(err.message));
       }
     } catch (err) {
-      if (aiStatus) aiStatus.textContent = err.message || 'Host settings could not be loaded.';
+      if (aiSummary) aiSummary.textContent = err.message || 'Host settings could not be loaded.';
     }
   } else {
+    availableProviderCount = 0;
     if (aiList) aiList.textContent = '';
+    if (aiAvailable) aiAvailable.textContent = '';
+    if (aiAdd) aiAdd.hidden = true;
     const canFallbackAi = await bridge.ai.settingsSupported?.().catch(() => false);
+    if (aiSummary) aiSummary.textContent = canFallbackAi ? 'Managed by App²' : 'Unavailable in browser';
+    if (aiHeader) aiHeader.disabled = true;
+    paintAiShell(0);
     if (aiFallback) {
       aiFallback.hidden = !canFallbackAi;
       aiFallback.onclick = () => bridge.ai.openSettings().catch((err) => toast(err.message));
     }
     if (aiStatus) {
+      aiStatus.hidden = false;
       aiStatus.textContent = canFallbackAi
         ? 'Open host AI settings above to manage connections.'
         : 'Host AI settings are unavailable in browser previews.';
@@ -587,6 +696,22 @@ export function initSettings() {
       const mode = store.setTheme(btn.dataset.themeMode);
       applyTheme(mode);
     };
+  });
+  $('settings-ai-header')?.addEventListener('click', () => {
+    const count = $('settings-ai-providers')?.children.length || 0;
+    if (!count) {
+      if (availableProviderCount) $('settings-ai-picker')?.showModal?.();
+    } else {
+      servicesExpanded = !servicesExpanded;
+      paintAiShell(count);
+    }
+  });
+  $('settings-ai-add')?.addEventListener('click', () => {
+    if (availableProviderCount) $('settings-ai-picker')?.showModal?.();
+  });
+  $('settings-ai-picker-close')?.addEventListener('click', () => $('settings-ai-picker')?.close?.());
+  $('settings-ai-picker')?.addEventListener('click', (e) => {
+    if (e.target === $('settings-ai-picker')) $('settings-ai-picker').close();
   });
   colorSchemeQuery?.addEventListener('change', () => {
     if (store.theme() === 'system') applyTheme('system');

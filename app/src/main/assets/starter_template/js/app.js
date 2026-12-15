@@ -153,6 +153,9 @@ initAiDemo(bridge, store);
 ['app2:settings', 'chimera:settings', 'app2:ai:connection', 'app2:updates', 'app2:notifperm', 'app2:alarmperm'].forEach((name) => {
   addEventListener(name, () => ui.refreshHostSettings());
 });
+addEventListener('app2:open-settings', () => {
+  document.querySelector('.tab[data-pane="settings"]')?.click();
+});
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) ui.refreshHostSettings();
 });

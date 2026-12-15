@@ -212,10 +212,21 @@ await speech.stop();</pre>
     </div>
 
     <div class="card" id="settings-ai-card">
-      <h2>AI services</h2>
-      <div id="settings-ai-providers" class="settings-list"></div>
+      <button type="button" id="settings-ai-header" class="settings-collapsible-head" aria-expanded="false" aria-controls="settings-ai-body">
+        <span class="settings-collapsible-text">
+          <h2>AI services</h2>
+          <span id="settings-ai-summary" class="muted">Checking connected AI services…</span>
+        </span>
+        <span id="settings-ai-header-icon" class="settings-header-icon" aria-hidden="true"></span>
+      </button>
+      <div id="settings-ai-body" class="settings-ai-body" hidden>
+        <div id="settings-ai-providers" class="settings-list"></div>
+        <button type="button" id="settings-ai-add" class="settings-add-btn" hidden>
+          <span aria-hidden="true">+</span> Add another service
+        </button>
+      </div>
       <button type="button" id="settings-ai-fallback" class="btn btn-primary btn-block" hidden>Set up AI</button>
-      <p id="settings-ai-status" class="muted">Checking connected AI services…</p>
+      <p id="settings-ai-status" class="muted" hidden></p>
     </div>
 
     <div class="card" id="settings-device-card">
@@ -247,6 +258,16 @@ await speech.stop();</pre>
       </button>
       <p id="settings-updates-note" class="muted">Opens native App² update review without leaving this app.</p>
     </div>
+
+    <dialog id="settings-ai-picker" class="picker-sheet" aria-labelledby="settings-ai-picker-title">
+      <div class="picker-panel">
+        <div class="picker-head">
+          <h2 id="settings-ai-picker-title">Add AI service</h2>
+          <button type="button" id="settings-ai-picker-close" class="picker-close" aria-label="Close">×</button>
+        </div>
+        <div id="settings-ai-available" class="picker-list"></div>
+      </div>
+    </dialog>
   </section>
 
   <!-- ==================== CHROME ==================== -->
