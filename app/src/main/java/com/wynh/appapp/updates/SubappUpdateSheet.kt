@@ -242,7 +242,7 @@ class SubappUpdatesSheet(
             v.updateDone.isVisible = row.phase == Phase.DONE
             if (row.phase == Phase.DONE) { v.updateNotesToggle.isVisible = false; v.updateNotes.isVisible = false }
             v.updateBar.isVisible = active
-            if (active) SubappUpdateUi.progress(status!!, v.updateBar, v.updateMessage)
+            if (active) SubappUpdateUi.progress(status, v.updateBar, v.updateMessage)
             else if (status is SubappUpdateQueue.Status.Failed) v.updateMessage.text = status.message
             else if (asksReview) v.updateMessage.setText(R.string.subapp_update_needs_review)
             v.updateMessage.isVisible = active || asksReview

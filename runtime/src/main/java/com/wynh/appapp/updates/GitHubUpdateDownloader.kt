@@ -191,7 +191,9 @@ class GitHubUpdateDownloader(private val cache: File, private val connect: (URL)
 
     private fun requireCommit(sha: String) = require(sha.matches(Regex("[a-f0-9]{40}"))) { "GitHub returned an invalid commit" }
     /** Refuses a package that needs a newer App². */
-    fun checkHost(pkg: UpdatePackage, level: Long) = require(pkg.minimumHostVersion <= level) { incompatibleHostMessage(pkg.minimumHostVersion, level) }
+    fun checkHost(pkg: UpdatePackage, level: Long) {
+        if (pkg.minimumHostVersion > level) throw IncompatibleHostException(pkg.minimumHostVersion, level)
+    }
 
     companion object {
         private const val USER_AGENT = "AppApp-Updater"

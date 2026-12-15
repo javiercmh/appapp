@@ -10,6 +10,7 @@
     "css/style.css",
     "js/app.js",
     "js/bridge.js",
+    "js/speech-demo.js",
     "js/store.js",
     "js/ui.js",
     "manifest.json",

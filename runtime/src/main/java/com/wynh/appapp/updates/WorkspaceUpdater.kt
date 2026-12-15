@@ -135,7 +135,7 @@ class WorkspaceUpdater(private val directory: File) {
 
     /** Records [source] as the installation's followed repository and branch for later checks. */
     fun install(pkg: UpdatePackage, files: File, commit: String, hostCompatibilityLevel: Long, reviewed: Map<String, String?>? = null, acceptMismatch: Boolean = false, source: GitHubSource = pkg.source) = synchronized(WorkspaceLocks.forWorkspace(workspace)) {
-        require(pkg.minimumHostVersion <= hostCompatibilityLevel) { incompatibleHostMessage(pkg.minimumHostVersion, hostCompatibilityLevel) }
+        if (pkg.minimumHostVersion > hostCompatibilityLevel) throw IncompatibleHostException(pkg.minimumHostVersion, hostCompatibilityLevel)
         require(commit.matches(Regex("[a-f0-9]{40}"))) { "Invalid commit" }
         val checked = UpdatePackage.parse(File(files, "manifest.json").readText())
         require(checked == pkg) { "Package metadata changed" }

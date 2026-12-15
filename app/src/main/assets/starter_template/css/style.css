@@ -2,15 +2,29 @@
    Platform rules and the bridge API are in AGENTS.md in this workspace. */
 
 :root {
+  color-scheme: dark;
   --accent: #3b82f6;          /* Overwritten at runtime by the Demo tab. */
   --bg: #0b1120;
   --surface: rgba(30, 41, 59, 0.8);
+  --surface-sub: rgba(15, 23, 42, 0.55);
   --border: rgba(255, 255, 255, 0.1);
   --text: #f8fafc;
   --muted: #94a3b8;
   --field-bg: rgba(15, 23, 42, 0.7);
   --danger: #f87171;
   --tabbar-h: 62px;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f7fb;
+  --surface: rgba(255, 255, 255, 0.92);
+  --surface-sub: rgba(241, 245, 249, 0.9);
+  --border: rgba(15, 23, 42, 0.12);
+  --text: #0f172a;
+  --muted: #475569;
+  --field-bg: #ffffff;
+  --danger: #b91c1c;
 }
 
 /* --- Safe areas ---
@@ -43,7 +57,8 @@
 }
 
 body {
-  background: linear-gradient(160deg, #090d16, #0f172a 55%, #1e1b4b);
+  background-color: #090d16;
+  background-image: linear-gradient(160deg, #090d16, #0f172a 55%, #1e1b4b);
   background-attachment: fixed;
   color: var(--text);
   min-height: 100vh;
@@ -52,6 +67,54 @@ body {
     max(16px, var(--sa-right))
     calc(var(--tabbar-h) + 24px + var(--sa-bottom))
     max(16px, var(--sa-left));
+}
+
+html[data-theme="light"] body {
+  background-color: #f4f7fb;
+  background-image: linear-gradient(160deg, #f8fafc, #edf2fa 55%, #e2e8f0);
+}
+
+html[data-theme="light"] .card {
+  box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.14);
+}
+
+html[data-theme="light"] .chip,
+html[data-theme="light"] .file-group-header .badge {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+html[data-theme="light"] .btn-ghost {
+  background: rgba(15, 23, 42, 0.04);
+}
+
+html[data-theme="light"] .notif-status-box,
+html[data-theme="light"] .file-row,
+html[data-theme="light"] .prompt {
+  background: var(--surface-sub);
+}
+
+html[data-theme="light"] .console {
+  background: #f1f5f9;
+  color: #1e3a8a;
+}
+
+html[data-theme="light"] .tabbar {
+  background: rgba(248, 250, 252, 0.92);
+}
+
+html[data-theme="light"] .toast,
+html[data-theme="light"] .speech-bar,
+html[data-theme="light"] .tip {
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 12px 30px -8px rgba(15, 23, 42, 0.22);
+}
+
+html[data-theme="light"] .tip p {
+  color: var(--text);
+}
+
+html[data-theme="light"] .icon-btn {
+  background: rgba(255, 255, 255, 0.85);
 }
 
 code {
@@ -519,3 +582,78 @@ button:disabled { opacity: .5; cursor: default; }
 .speech-bar[hidden] { display: none; }
 .speech-bar button { flex: 0 0 auto; width: auto; min-width: 44px; min-height: 44px; }
 body:has(.speech-bar:not([hidden])) { padding-bottom: calc(var(--tabbar-h) + 110px + var(--sa-bottom)); }
+
+/* --- Settings pane --- */
+.seg {
+  display: flex;
+  gap: 6px;
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+}
+.seg-btn {
+  flex: 1;
+  min-height: 44px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.seg-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.settings-row {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.settings-row:active {
+  transform: scale(0.985);
+}
+.settings-row-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.settings-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--muted);
+  background: rgba(148, 163, 184, 0.16);
+}
+.settings-badge.active {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.16);
+}
+.settings-badge.update {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+html[data-theme="light"] .settings-badge.active {
+  color: #047857;
+}

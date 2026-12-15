@@ -32,12 +32,13 @@ class HostUpdateSheet(
     private val activity: AppCompatActivity,
     private val release: VersionUpdateChecker.Release,
     private val checker: VersionUpdateChecker = VersionUpdateChecker(),
+    private val uiContext: android.content.Context = activity,
 ) {
     private val controller = ViewModelProvider(activity)[HostUpdateController::class.java]
-    private val view = SheetHostUpdateBinding.inflate(activity.layoutInflater)
+    private val view = SheetHostUpdateBinding.inflate(android.view.LayoutInflater.from(uiContext))
 
     fun show(): BottomSheetDialog {
-        val sheet = BottomSheetDialog(activity, R.style.ThemeOverlay_AppApp_BottomSheetDialog)
+        val sheet = BottomSheetDialog(uiContext, R.style.ThemeOverlay_AppApp_BottomSheetDialog)
         sheet.setContentView(view.root)
         sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         sheet.behavior.skipCollapsed = true

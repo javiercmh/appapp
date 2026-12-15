@@ -37,6 +37,7 @@ can describe unreleased features; its presence does not prove the installed host
 | Export to a user-chosen phone folder | `save.text/file`; [Save as](#save-as) |
 | Send text or a text file to another app | `share.text/file`; [sharing](#sharing) |
 | Generate text using the user's configured provider | `ai`; [AI guide](#subapp-ai-guide) |
+| Manage theme, providers, alerts, JSON backup & permissions inside the subapp | `hostSettings`; [Integrated host settings](#integrated-host-settings) |
 | Speak text / open a translator | `speech` / `translation`; [speech](#text-to-speech), [translation](#device-translation) |
 | Show notifications while closed | [Scheduled notifications](#scheduled-notifications) |
 | Distribute or update the whole subapp | [Package and manifest](#app-package-and-manifest), [GitHub updates](#native-github-subapp-updates) |
@@ -45,7 +46,7 @@ can describe unreleased features; its presence does not prove the installed host
 File opening, internal persistence, saving an export, outgoing sharing and installing a subapp
 are distinct operations. There is no `AppIncoming` channel, incoming-share manifest opt-in or
 printing API. File input needs no native bridge. The asynchronous host channels (`AppAI`,
-`AppSpeech`, `AppTranslation`, `AppUpdates`, `AppShare`, `AppSave`) accept only the owning origin's
+`AppSettings`, `AppSpeech`, `AppTranslation`, `AppUpdates`, `AppShare`, `AppSave`) accept only the owning origin's
 main frame; the synchronous storage aliases also work in same-origin frames.
 
 Import helpers from `./bridge.js` in a module under `js/`, or `./js/bridge.js` in a root-level script.
@@ -214,7 +215,29 @@ trigger one. Each version stores each distinct file content once, so data files 
 between versions add nothing. Version history covers known text formats (`.json`, `.txt`, `.csv`,
 `.md` and similar), so restoring a version also restores `data/*.json` files unless the user
 restores app files only. `.jsonl` and `.log` files are not versioned and keep their current content
-on restore.
+on restore. Full version history and all-file ZIP export/restore live in App²; inside a subapp (and in
+Chimera standalone builds), `hostSettings.openBackup()` offers cross-platform data-only JSON backup
+covering `.json` files declared in `app2Update.seedFiles` without executable app code.
+
+## Integrated host settings
+
+Both App² (host compatibility level 12+) and Chimera expose `window.AppSettings` via `hostSettings`
+in `js/bridge.js`, allowing each subapp to integrate host-managed settings natively into its own Settings
+UI while credentials and permission stores remain native and unexported:
+
+- `hostSettings.available`: `true` when `window.AppSettings` is present (`false` on older hosts or browsers).
+- `await hostSettings.status()`: returns `{ providers: [{ id, name, connected, enabled, kind?, canAdd? }], active, aiGranted, notifications, backup, permissions }`.
+- `await hostSettings.syncTheme(theme, followSystem)`: notifies the host of the active `'dark'` or `'light'` appearance (and whether it follows the OS) so native dialogs and system bars match without reloading the page.
+- `await hostSettings.openProvider(providerId, { theme, followSystem }?)`: opens focused setup/configuration for one provider ID (`'chatgpt'`, `'openrouter'`, `'gemini'`, `'claude'`, a saved `'custom'`/`'custom-<id>'` ID, or `'custom:new'`).
+- `await hostSettings.openNotifications({ theme, followSystem }?)`: opens focused notification & exact-alarm settings for the current app.
+- `await hostSettings.openBackup({ theme, followSystem }?)`: opens the native data-only JSON backup/restore dialog (available when `status.backup === true`, i.e., `manifest.json` declares `app2Update.appId` and `.json` `seedFiles`).
+- `await hostSettings.openPermissions({ theme, followSystem }?)`: opens per-app Internet, AI, and Notification capability grants (present in App² when `status.permissions === true`; `false` in Chimera).
+
+Native host dialogs dispatch `app2:settings` (and `chimera:settings`) on `window` when closed; notification
+and permission changes also dispatch `app2:notifperm` and `app2:alarmperm`.
+
+The Starter Demo's **Settings** tab demonstrates theme sync, dynamic AI provider rows (with `ai.openSettings()`
+fallback on level 11 hosts), notifications, JSON data backup when applicable, permissions, and App updates.
 
 Ordinary static browser previews use the wrapper's localStorage fallback, which is not real
 filesystem persistence and does not faithfully represent binary files or Android capabilities.
@@ -316,7 +339,8 @@ ChatGPT requests use native Responses streaming with `store:false`; text succeed
 
 ## Permissions and offline mode
 
-The user grants capabilities to each app in the library (app menu → Permissions). Without a grant:
+The user grants capabilities to each app in the library (app menu → Permissions) or inside the
+app when it exposes `hostSettings.openPermissions()`. Without a grant:
 - **AI**: the first `ai.start` opens a native dialog (App² also asks when the user leaves Settings → AI
   opened with `ai.openSettings()` with a provider connected); if refused it rejects with `code: 'permission'`.
   Expect that failure and show a retry affordance. Generation starts are limited to six per minute.
@@ -402,10 +426,10 @@ remain. `data/` can contain managed shipped definitions as well as user records,
 so declare ownership explicitly. Domain records and preferences must be seeds,
 never managed replacements. Publisher app identity differs from installed App² ID.
 
-The wrapper exports `updates.available` and `updates.open()` (Promise resolving
-true when native review opens). Browsers report unavailable. The owning HTTPS
+The wrapper exports `updates.available`, `updates.status()`, and `updates.open()` (Promise resolving
+true when native review opens). `await updates.status()` returns `{supported: true, version, availableVersion, hostAvailableVersion, autoCheck, linked, source}` on level 12+ App² hosts (or `null` when unavailable or on older hosts before level 12). Browsers and Chimera standalone apps report `updates.available === false`. The owning HTTPS
 origin and main frame are required; web callers cannot supply endpoints or install
-silently. Finish/save/acknowledge or cancel AI requests before updating. Native update state,
+silently. Native review dialogs dispatch `app2:updates` on `window` when closed; when a user opts into automatic checks in App² Settings or update review dialogs, App² checks at most once every 12 hours when opening a subapp for both subapp updates and App² host releases. Finish/save/acknowledge or cancel AI requests before updating. Native update state,
 full binary backups and recovery journals live beside the workspace; ordinary history is not
 a full backup.
 
@@ -416,7 +440,7 @@ Add publisher metadata alongside your manifest's top-level `version`, for exampl
   "version": "1.0.0",
   "app2Update": {
     "appId": "org.example.myapp",
-    "minimumHostVersionCode": 11,
+    "minimumHostVersionCode": 12,
     "github": {"owner": "your-user", "repository": "my-subapp", "branch": "main"},
     "managedFiles": ["index.html", "manifest.json", "css/style.css", "js/app.js", "js/bridge.js"],
     "seedFiles": []
@@ -430,7 +454,7 @@ then ASCII letters/digits, dots, underscores or hyphens. Use your real public Gi
 shipped file paths. Top-level `version` must be nonempty and at most 100 characters.
 
 Despite its historical name, `minimumHostVersionCode` is a **host compatibility level**, not
-Android's APK version code or a semantic release version. The current source supports level 11;
+Android's APK version code or a semantic release version. The current source supports level 12;
 set the minimum needed by the app, and still feature-detect optional channels. Do not copy an
 APK's versionCode into this field.
 

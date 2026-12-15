@@ -23,6 +23,7 @@ function initTabs() {
 
       if (tab.dataset.pane === 'guide') { ui.renderFiles(); ui.renderConsole(); }
       if (tab.dataset.pane === 'demo') refreshNotifications();
+      if (tab.dataset.pane === 'settings') ui.refreshHostSettings();
       window.scrollTo(0, 0);
     };
   });
@@ -146,8 +147,15 @@ ui.initSwatches();
 ui.initNotificationPlayground();
 ui.initGuide();
 ui.initTip();
+ui.initSettings();
 initNotifications();
 initAiDemo(bridge, store);
+['app2:settings', 'chimera:settings', 'app2:ai:connection', 'app2:updates', 'app2:notifperm', 'app2:alarmperm'].forEach((name) => {
+  addEventListener(name, () => ui.refreshHostSettings());
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) ui.refreshHostSettings();
+});
 ui.renderFeed();
 
 console.log(`[Starter Demo] Ready — ${store.entries.length} notes, native bridge ${bridge.isNative ? 'connected' : 'unavailable (browser fallback)'}.`);

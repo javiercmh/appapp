@@ -18,6 +18,7 @@ import com.wynh.appapp.ai.AiWebMessageBridge
 import com.wynh.appapp.bridge.NativeStorageBridge
 import com.wynh.appapp.grants.SubappCapability
 import com.wynh.appapp.grants.SubappGrants
+import com.wynh.appapp.settings.SettingsWebMessageBridge
 import com.wynh.appapp.speech.SpeechSession
 import com.wynh.appapp.translation.TranslationSession
 import com.wynh.appapp.updates.UpdateWebMessageBridge
@@ -52,6 +53,7 @@ class RuntimeSession(
         speech.install(); translation.install(); share.install(); save.install()
         SubappWebViews.installStorageBridge(web, record.id, storage, log)
         activity.runtimeHost?.ai?.let { AiWebMessageBridge(activity, web, record.id, activity.taskId, it).install() }
+        SettingsWebMessageBridge(activity, web, record).install()
         UpdateWebMessageBridge(activity, web, record).install()
         web.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {

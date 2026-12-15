@@ -151,9 +151,7 @@ class AiWebMessageBridge(
      * activity is no longer on screen (askForAi refuses then). A refusal is not stored: ai.start asks again.
      */
     private fun offerAiPermission() {
-        val exposed = manager.registry.exposed()
-        if (!exposed.connected || SubappGrants.isGranted(activity, appId, SubappCapability.AI)) return
-        askForAi(exposed.id, "") { }
+        offerAiPermissionIfNeeded(activity, appId, manager)
     }
 
     private class OptionalText(val value: String?)
@@ -203,46 +201,9 @@ class AiWebMessageBridge(
         if (prompting || activity.isFinishing || activity.isDestroyed ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) { onResult(false); return }
         prompting = true
-        val name = SubappGrants.displayName(activity, appId)
-        SubappGrants.ask(activity, activity.getString(R.string.permission_ai_title, name), aiDisclosure(name, providerId, model)) { allowed ->
+        askAiPermissionDialog(activity, appId, manager, providerId, model) { allowed ->
             prompting = false
-            if (allowed) SubappGrants.setGranted(activity, appId, SubappCapability.AI, true)
             onResult(allowed)
-        }
-    }
-
-    private fun aiDisclosure(name: String, providerId: String, model: String): String {
-        val paid = manager.allowPaidModels
-        val exposedCustom = manager.customEndpoint(manager.exposure)
-        val provider = when {
-            manager.exposure == "chatgpt" -> "ChatGPT"
-            manager.exposure == "openrouter" -> "OpenRouter"
-            manager.exposure == "gemini" -> "Gemini (Google AI Studio)"
-            manager.exposure == "claude" -> "Claude (Claude API)"
-            com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(manager.exposure) ->
-                "your custom AI endpoint" + (exposedCustom?.alias?.let { " \u201c$it\u201d" } ?: "") + " (${exposedCustom?.baseUrl ?: "not set"})"
-            else -> "App² AI (Combined: all connected providers)"
-        }
-        val route = runCatching { manager.registry.route(providerId, model).provider }.getOrNull()
-        val destination = route?.name
-        val routeCustom = route?.id?.let(manager::customEndpoint)
-        val openRouterCost = if (paid) "OpenRouter models use your OpenRouter quota and can spend OpenRouter credits, because paid models are enabled."
-            else "OpenRouter models use your OpenRouter quota; only free models are enabled."
-        val cost = when {
-            manager.exposure == "chatgpt" -> "Requests consume your ChatGPT plan usage."
-            manager.exposure == "openrouter" -> openRouterCost
-            manager.exposure == "gemini" -> "Requests use your Google AI Studio quota or billing."
-            manager.exposure == "claude" -> "Requests use your Claude Console credits."
-            com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(manager.exposure) ->
-                "Requests use whatever quota or billing your custom endpoint applies."
-            else -> "ChatGPT models consume your ChatGPT plan usage. $openRouterCost Gemini models use your Google AI Studio quota or billing. Claude models use your Claude Console credits. Custom endpoint requests use that service's own billing."
-        }
-        return buildString {
-            append("$name will send the prompt text and instructions it supplies to $provider, using the account connected in App² Settings → AI.")
-            if (destination != null && manager.exposure == "combined") append(" This request goes to $destination" +
-                (if (providerId == "combined" && routeCustom != null) " (${routeCustom.baseUrl})" else "") + ".")
-            append("\n\n$cost")
-            append("\n\nThis permission covers future AI requests from this app. Running requests can be cancelled from their notification. You can revoke it in the library: app menu → Permissions.")
         }
     }
 
@@ -257,6 +218,75 @@ class AiWebMessageBridge(
         """{"code":${quote(code)},"message":${quote(message)}}"""
 
     private fun quote(value: String): String = com.google.gson.Gson().toJson(value)
+
+    companion object {
+        fun offerAiPermissionIfNeeded(
+            activity: ComponentActivity,
+            appId: String,
+            manager: AppAiManager,
+            onDone: () -> Unit = {}
+        ) {
+            val exposed = manager.registry.exposed()
+            if (!exposed.connected || SubappGrants.isGranted(activity, appId, SubappCapability.AI) ||
+                activity.isFinishing || activity.isDestroyed ||
+                !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            ) {
+                onDone()
+                return
+            }
+            askAiPermissionDialog(activity, appId, manager, exposed.id, "") { onDone() }
+        }
+
+        private fun askAiPermissionDialog(
+            activity: ComponentActivity,
+            appId: String,
+            manager: AppAiManager,
+            providerId: String,
+            model: String,
+            onResult: (Boolean) -> Unit
+        ) {
+            val name = SubappGrants.displayName(activity, appId)
+            SubappGrants.ask(activity, activity.getString(R.string.permission_ai_title, name), aiDisclosure(name, manager, providerId, model)) { allowed ->
+                if (allowed) SubappGrants.setGranted(activity, appId, SubappCapability.AI, true)
+                onResult(allowed)
+            }
+        }
+
+        private fun aiDisclosure(name: String, manager: AppAiManager, providerId: String, model: String): String {
+            val paid = manager.allowPaidModels
+            val exposedCustom = manager.customEndpoint(manager.exposure)
+            val provider = when {
+                manager.exposure == "chatgpt" -> "ChatGPT"
+                manager.exposure == "openrouter" -> "OpenRouter"
+                manager.exposure == "gemini" -> "Gemini (Google AI Studio)"
+                manager.exposure == "claude" -> "Claude (Claude API)"
+                com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(manager.exposure) ->
+                    "your custom AI endpoint" + (exposedCustom?.alias?.let { " \u201c$it\u201d" } ?: "") + " (${exposedCustom?.baseUrl ?: "not set"})"
+                else -> "App² AI (Combined: all connected providers)"
+            }
+            val route = runCatching { manager.registry.route(providerId, model).provider }.getOrNull()
+            val destination = route?.name
+            val routeCustom = route?.id?.let(manager::customEndpoint)
+            val openRouterCost = if (paid) "OpenRouter models use your OpenRouter quota and can spend OpenRouter credits, because paid models are enabled."
+                else "OpenRouter models use your OpenRouter quota; only free models are enabled."
+            val cost = when {
+                manager.exposure == "chatgpt" -> "Requests consume your ChatGPT plan usage."
+                manager.exposure == "openrouter" -> openRouterCost
+                manager.exposure == "gemini" -> "Requests use your Google AI Studio quota or billing."
+                manager.exposure == "claude" -> "Requests use your Claude Console credits."
+                com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(manager.exposure) ->
+                    "Requests use whatever quota or billing your custom endpoint applies."
+                else -> "ChatGPT models consume your ChatGPT plan usage. $openRouterCost Gemini models use your Google AI Studio quota or billing. Claude models use your Claude Console credits. Custom endpoint requests use that service's own billing."
+            }
+            return buildString {
+                append("$name will send the prompt text and instructions it supplies to $provider, using the account connected in App² Settings → AI.")
+                if (destination != null && manager.exposure == "combined") append(" This request goes to $destination" +
+                    (if (providerId == "combined" && routeCustom != null) " (${routeCustom.baseUrl})" else "") + ".")
+                append("\n\n$cost")
+                append("\n\nThis permission covers future AI requests from this app. Running requests can be cancelled from their notification. You can revoke it in the library: app menu → Permissions.")
+            }
+        }
+    }
 }
 
 internal object AiOriginPolicy {

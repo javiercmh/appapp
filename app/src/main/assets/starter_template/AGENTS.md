@@ -212,12 +212,15 @@ Design for that:
 ## 8. House rules
 
 The `js/bridge.js` wrapper exposes asynchronous AI methods: `ai.providers()`, `ai.models(providerId)`,
-`ai.start()`, `ai.result(id)`, `ai.wait(id)`, `ai.cancel(id)` and `ai.acknowledge(id)`. The host owns
-ChatGPT login, OpenRouter API keys, provider routing, model requests and completed response text. Manage accounts exclusively in the library’s Settings → AI;
-subapps receive model choices and completed response text only. When AI is not set up, offer a
-**Set up AI** button that calls `ai.openSettings()` (only when `ai.settingsSupported()` is true; see
-`PACKAGING.md`) instead of describing how to reach the setting. AI requests require the bound app
-origin and may continue while the app is in the background.
+`ai.start({ providerId, model, instructions, input, reasoningEffort })`, `ai.result(id)`, `ai.wait(id)`,
+`ai.cancel(id)` and `ai.acknowledge(id)`, alongside integrated host settings (`hostSettings`) and
+updates (`updates`). The host owns provider credentials, routing, model requests, notification
+settings, permission grants, and completed response text. Subapps expose host-managed AI
+providers, theme sync, notifications, cross-platform JSON data backup, permissions, and update
+review inside their own Settings UI through `hostSettings` and `updates`, with `ai.openSettings()` as
+the fallback on compatibility level 11 hosts; manage global fallback AI exposure in the App² library's
+Settings → AI when needed. Subapps receive model choices and completed response text only. AI requests
+require the bound app origin and may continue while the app is in the background.
 
 - Keep `index.html` and `manifest.json` at the package root. If `main` points elsewhere, keep it
   valid and keep the root entry file for packaging compatibility.
@@ -233,6 +236,7 @@ origin and may continue while the app is in the background.
 before using a capability:
 
 - [Subapp AI guide](PACKAGING.md#subapp-ai-guide): providers, models, requests, operation sessions, failures
+- [Integrated host settings](PACKAGING.md#integrated-host-settings): `hostSettings` for theme sync, AI providers, notifications, JSON data backup, and permissions
 - [Permissions and offline mode](PACKAGING.md#permissions-and-offline-mode): AI, notifications and Internet grants
 - [Scheduled notifications](PACKAGING.md#scheduled-notifications)
 - [Sharing](PACKAGING.md#sharing): share story text or UTF-8 files through Android’s Sharesheet.

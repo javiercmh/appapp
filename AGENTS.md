@@ -64,17 +64,15 @@ the library.
 
 The starter template ships its own `AGENTS.md` (how to build an app for App²) and `PACKAGING.md` (the runtime contract from the web app's point of view: bridge API, platform limits, packaging rules; see section 8). **When the JavaScript bridge changes, update `PACKAGING.md`, and the starter `AGENTS.md` only where its guidance changes.**
 
-The library’s Settings → AI section exclusively owns AI provider setup. ChatGPT and OpenRouter connections are independent. Settings selects which provider subapps see: ChatGPT (the default), OpenRouter, or Combined. Subapps can
+The library’s Settings → AI section manages shared AI provider setup (`chatgpt`, `openrouter`, `gemini`, `claude`, and custom endpoints), while each running subapp also exposes integrated host settings via `window.AppSettings` (`SettingsWebMessageBridge`) and `window.AppUpdates` (`UpdateWebMessageBridge`). Subapps can
 use the origin-limited `window.AppAI` asynchronous channel through `js/bridge.js`; credentials and
 request headers remain native and are never written into a subapp workspace.
 
 The starter wrapper exports `ai.providers()`, `ai.models(providerId)`, `ai.start({ providerId, model,
 instructions, input, reasoningEffort })`, `ai.result(id)`, `ai.wait(id)`, `ai.cancel(id)` and
-`ai.acknowledge(id)`, plus `ai.settingsSupported()` and `ai.openSettings()`, which shows the Settings → AI card
-(`AiSettingsScreen`, the shared `settings_ai_section` layout) over the calling subapp through
-`RuntimeHost.openAiSettings`; when that screen closes with the exposed provider connected and no AI grant, the
-bridge asks for the grant at once. It dispatches `app2:ai:connection` and `app2:ai:status` events. Native inference
-uses ChatGPT Responses streaming or OpenRouter non-streaming Chat Completions and returns text only after a completed response. Results remain
+`ai.acknowledge(id)`, `ai.settingsSupported()` / `ai.openSettings()`, `hostSettings` (`status`, `syncTheme`,
+`openProvider`, `openNotifications`, `openBackup`, `openPermissions`), and `updates` (`available`, `status`, `open`). Focused native host dialogs dispatch `app2:settings`, `chimera:settings`, `app2:notifperm`, `app2:alarmperm`, and `app2:updates` on close; when provider setup finishes with no AI grant yet, `AiWebMessageBridge.offerAiPermissionIfNeeded` asks for the grant at once. Native inference
+uses ChatGPT Responses streaming, Gemini, Claude, OpenRouter, or OpenAI-compatible custom endpoints and returns text only after a completed response. Results remain
 available for retrying a subapp save until acknowledgement or task closure.
 
 ### File-Based Persistence Standard (JSON in `data/`)
@@ -110,7 +108,7 @@ Each app's `WebView` loads `https://<id>.app.local/index.html`. Requests for tha
    - **Single-Step Import**: Use the top-bar `+ Import` pill to open one Import bottom sheet covering ZIP import, public GitHub repo/folder import, and starting from the Starter Demo template.
    - **Discover Card Density**: Main Discover list cards show icon, name, category only, short summary, primary action, and capability chips; keep author attribution (`by <author>`), repository link, and specs in the Discover detail bottom sheet. Render catalog sync status as a quiet unboxed caption under the Discover subtitle.
    - **Quiet Reorder Hint**: On **Your apps**, show the drag-to-reorder hint (`Long press an app to reorder`) as a subtle list footer only when 2 or more apps are installed — never as header subtext.
-   - **Grouped Settings**: Organize App² Settings into grouped sections (`AI`, `APPS & DATA`, `PERMISSIONS`, `ABOUT`). Collapse Notifications to a single status row when both notifications and exact alarms are granted, expanding the controls only when action is needed. Present Back up and Restore side-by-side with the last-backup timestamp.
+   - **Grouped Settings**: Organize App² Library Settings into host/orchestration sections (`AI` collapsed by default for shared provider credentials, `APPS & DATA` for multi-app `Subapp backup` & global `Version history` retention, conditional `PERMISSIONS` hidden when OS notifications and exact alarms are allowed, and `ABOUT` with `Check updates` + opt-in `Check for updates automatically`). Inside each subapp, `SubappRuntimeActivity` uses `Theme.AppApp.Runtime` (`DayNight`, syncing to `light`/`dark`/`system` via `hostSettings.syncTheme`) so focused provider dialogs, notification settings (`SubappNotificationsDialog`), data-only JSON backup (`SubappDataBackupLauncher`), permission grants (`SubappPermissionsDialog`), and update review (`UpdateController`) render directly in the subapp's theme.
 
 ---
 

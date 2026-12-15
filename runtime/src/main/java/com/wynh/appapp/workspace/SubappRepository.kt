@@ -107,6 +107,7 @@ class SubappRepository(private val context: Context) {
             com.wynh.appapp.saveas.SaveAsStagingRoot.of(context).deleteApp(id)
             com.wynh.appapp.updates.SubappUpdateIndicators.of(context).clear(id)
             com.wynh.appapp.updates.UpdatePreloads.of(context).clear(id)
+            com.wynh.appapp.settings.AppSettingsManager(context).clearSubappAutoCheckState(id)
             writeIndex(list().map { it.id }.filterNot { it == id })
         }
         return@synchronized deleted

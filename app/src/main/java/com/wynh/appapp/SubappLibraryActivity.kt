@@ -242,6 +242,7 @@ class SubappLibraryActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        delegate.localNightMode = androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
         super.onCreate(savedInstanceState)
         repository = SubappRepository(this)
         pendingExportId = savedInstanceState?.getString("export_app_id")
@@ -624,11 +625,13 @@ class SubappLibraryActivity : AppCompatActivity() {
                     val latest = withContext(Dispatchers.IO) { checker.hostRelease(BuildConfig.BUILD_TYPE == "dev") }
                     hostNewer = latest?.isNewer(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), BuildConfig.BUILD_TYPE == "dev") == true
                     if (hostNewer && latest != null) {
+                        settingsManager.setCachedHostUpdate(latest)
                         hostUpdateRelease = latest
                         binding.hostUpdateBannerText.text = latest.devBuild?.let { getString(R.string.updates_banner_host_dev, it) }
                             ?: getString(R.string.updates_banner_host, latest.version)
                         binding.hostUpdateBanner.visibility = View.VISIBLE
                     } else {
+                        settingsManager.setCachedHostUpdate(null)
                         hostUpdateRelease = null
                         binding.hostUpdateBanner.visibility = View.GONE
                     }
@@ -833,6 +836,7 @@ class SubappLibraryActivity : AppCompatActivity() {
         librarySettingsDialog = dialog
         dialog.findViewById<View>(R.id.settings_check_host).setOnClickListener { showUpdates() }
 
+        val permissionsSection = dialog.findViewById<View>(R.id.settings_section_permissions)
         val notificationsRow = dialog.findViewById<View>(R.id.settings_notifications_row)
         val tvNotifications = dialog.findViewById<TextView>(R.id.settings_tv_notification_status)
         val notificationsChevron = dialog.findViewById<View>(R.id.settings_notifications_chevron)
@@ -850,6 +854,7 @@ class SubappLibraryActivity : AppCompatActivity() {
             val notifAllowed = notificationsAllowed()
             val exactAllowed = NativeStorageBridge.canScheduleExact(this)
             val allAllowed = notifAllowed && exactAllowed
+            permissionsSection?.visibility = if (allAllowed) View.GONE else View.VISIBLE
             notificationsChevron?.visibility = if (allAllowed) View.VISIBLE else View.GONE
             notificationsActions?.visibility = if (allAllowed) View.GONE else View.VISIBLE
             notificationsRow?.isClickable = allAllowed
@@ -911,6 +916,10 @@ class SubappLibraryActivity : AppCompatActivity() {
         dialog.findViewById<View>(R.id.settings_card_about)?.let { card ->
             dialog.findViewById<TextView>(R.id.settings_tv_app_version)?.text = settingsManager.getAppVersion()
             dialog.findViewById<TextView>(R.id.settings_tv_webview_version)?.text = settingsManager.getWebViewEngineVersion()
+        }
+        dialog.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.settings_switch_auto_updates)?.apply {
+            isChecked = settingsManager.autoCheckUpdates
+            setOnCheckedChangeListener { _, checked -> settingsManager.autoCheckUpdates = checked }
         }
         dialog.findViewById<View>(R.id.settings_btn_privacy_policy)?.setOnClickListener {
             try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.settings_privacy_policy_url)))) }
@@ -1110,36 +1119,12 @@ class SubappLibraryActivity : AppCompatActivity() {
 
     /** Lets the user grant or revoke each capability of one subapp. */
     private fun showPermissions(record: com.wynh.appapp.workspace.SubappRecord, name: String) {
-        val aiReady = (application as? com.wynh.appapp.ai.AppAiApplication)
-            ?.ai?.registry?.providers?.any { it.connected() } == true
-        val permissions = listOf(
-            Triple(com.wynh.appapp.grants.SubappCapability.NETWORK, R.string.library_permission_internet_title,
-                R.string.library_permission_internet_summary),
-            Triple(com.wynh.appapp.grants.SubappCapability.AI, R.string.library_permission_ai_title,
-                if (aiReady) R.string.library_permission_ai_summary else R.string.library_permission_ai_setup),
-            Triple(com.wynh.appapp.grants.SubappCapability.NOTIFICATIONS, R.string.library_permission_notifications_title,
-                if (notificationsAllowed()) R.string.library_permission_notifications_summary else R.string.library_permission_notifications_setup),
+        SubappPermissionsDialog.show(
+            activity = this,
+            record = record,
+            name = name,
+            notificationsAllowed = notificationsAllowed()
         )
-        val granted = com.wynh.appapp.grants.SubappGrants.store(this).granted(record.id)
-        val content = layoutInflater.inflate(R.layout.dialog_list_content, null)
-        val rows = content.findViewById<android.widget.LinearLayout>(R.id.dialog_list)
-        val switches = permissions.associate { (capability, title, summary) ->
-            val row = com.wynh.appapp.databinding.ItemPermissionBinding.inflate(layoutInflater, rows, true)
-            row.permissionSwitch.setText(title)
-            row.permissionSwitch.isChecked = capability in granted
-            row.permissionSummary.setText(summary)
-            capability to row.permissionSwitch
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.library_permissions_title, name))
-            .setView(content)
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.library_permissions_done) { _, _ ->
-                switches.forEach { (capability, control) ->
-                    com.wynh.appapp.grants.SubappGrants.setGranted(this, record.id, capability, control.isChecked)
-                }
-            }
-            .show()
     }
 
     private fun finishReorder(commit: Boolean) {

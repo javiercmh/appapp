@@ -8,14 +8,28 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
+    <!-- DayNight theme for SubappRuntimeActivity so native host dialogs follow the active subapp theme. -->
+    <style name="Theme.AppApp.Runtime" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorOnPrimary">@color/on_primary</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="colorSurfaceContainerHigh">@color/surface</item>
+        <item name="colorSurfaceContainer">@color/surface_variant</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/on_surface_muted</item>
+        <item name="colorOutline">@color/border_color</item>
+    </style>
+
     <!-- Fullscreen Dialog Theme that matches parent dimensions 100% without floating margins -->
-    <style name="Theme.AppApp.FullScreenDialog" parent="Theme.RuntimeWebCompiler">
+    <style name="Theme.AppApp.FullScreenDialog" parent="Theme.AppApp.Runtime">
         <item name="android:windowIsFloating">false</item>
         <item name="android:windowBackground">@color/background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
-        <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <style name="Widget.AppApp.BottomNavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">

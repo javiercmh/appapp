@@ -93,6 +93,10 @@ data class UpdatePackage(
     }
 }
 
+/** Thrown when a subapp package requires a higher host compatibility level than this host supports. */
+class IncompatibleHostException(val required: Long, val supported: Long) :
+    IllegalArgumentException(incompatibleHostMessage(required, supported))
+
 /** Shown when a package needs a newer host compatibility level than this App² supports. */
 internal fun incompatibleHostMessage(required: Long, supported: Long) =
     "This update requires App² compatibility level $required, but this App² supports level $supported. Update App² first, then try again."

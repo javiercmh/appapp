@@ -39,10 +39,10 @@ neither fails the update. Older App² versions ignore the field, so it needs no 
 
 `minimumHostVersionCode` is a wire-format name kept for compatibility; its value is
 a **host compatibility level**, not an APK version code. The host compares it with
-`HostCompatibility.LEVEL` (currently `11`, a constant of the `:runtime` module and
+`HostCompatibility.LEVEL` (currently `12`, a constant of the `:runtime` module and
 therefore identical in release, Dev and debug builds). The check is strict:
-a package requiring a higher level than the host supports (for example `12` on a
-level-`11` host) is rejected after reading the manifest, before downloading package assets, with a message naming
+a package requiring a higher level than the host supports (for example `13` on a
+level-`12` host) is rejected after reading the manifest, before downloading package assets, with a message naming
 both levels and advising the user to update App². Packages requiring a lower or equal
 level (LingoMage's `4`) install. Dev builds use the run number as `versionCode`, so
 that counter no longer affects update compatibility. Raise the level only when the
@@ -97,7 +97,7 @@ available; the app's `popstate` handler can then close an in-app reader and retu
 to its shelf. With no WebView history, Back exits the task normally. LingoMage
 keeps its existing history and `popstate` behavior, and release `1.2.7` must set
 `app2Update.minimumHostVersionCode` to `8`, a compatibility level introduced with
-App² `1.5.1` (the current host supports level `11`).
+App² `1.5.1` (the current host supports level `12`).
 
 ## Recovery
 
@@ -139,7 +139,7 @@ Versions compare as dotted numbers with an optional pre-release suffix:
 
 App² first asks GitHub for the branch's newest commit. When that is the installed
 commit (or one a full check already found identical), it reports **App is up to
-date** without downloading. App² never checks for updates on its own. Otherwise it
+date** without downloading. By default App² checks only on request; users can opt into **Check for updates automatically** (rate-limited to once every 12 hours per app and for App²) in Settings or inside any update dialog. Otherwise it
 reads only the new `manifest.json` and asks GitHub to compare the installed commit
 with the new one (one request returning both the commits and the changed files).
 The review is built from that, before any package file is downloaded: **What's new**
@@ -192,13 +192,16 @@ behind by an interrupted check or update are removed when App² next starts.
 
 ```js
 import { updates } from './bridge.js';
-if (updates.available) await updates.open();
+if (updates.available) {
+  const status = await updates.status(); // null on level <= 11 hosts or unsupported builders
+  await updates.open();
+}
 ```
 
-The Promise resolves `true` when native review opens, not when installation
-completes. It rejects on an unavailable channel or timeout. Only the owning HTTPS
-origin and main frame can open review. Callers cannot supply download endpoints
-or silently install. Browsers and development mocks report unavailable.
+The `open()` Promise resolves `true` when native review opens, not when installation
+completes; native review also accepts `action: 'status'` returning `{supported: true, version, availableVersion, hostAvailableVersion, autoCheck, linked, source}` and dispatches `app2:updates` when closed. It rejects on an unavailable channel or timeout. Only the owning HTTPS
+origin and main frame can inspect or open review. Callers cannot supply download endpoints
+or silently install. Browsers, development mocks, and Chimera standalone hosts report unavailable.
 
 
 ## Runtime coordination

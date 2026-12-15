@@ -8,6 +8,36 @@ import androidx.appcompat.app.AppCompatActivity
 import com.wynh.appapp.ai.AppAiManager
 import com.wynh.appapp.workspace.SubappRecord
 
+/** Public provider metadata exposed to integrated subapp Settings (no credentials or account IDs). */
+data class HostProviderStatus(
+    val id: String,
+    val name: String,
+    val connected: Boolean,
+    val enabled: Boolean = connected,
+    val kind: String? = null,
+    val canAdd: Boolean = false
+)
+
+/** Capabilities and device controls available from a subapp's own Settings screen. */
+data class HostSettingsCapabilities(
+    val providers: List<HostProviderStatus>,
+    val active: String?,
+    val aiGranted: Boolean,
+    val notifications: Boolean,
+    val backup: Boolean,
+    val permissions: Boolean
+)
+
+/** Locally cached update status for a subapp (read without making network requests). */
+data class SubappUpdateStatus(
+    val version: String?,
+    val availableVersion: String?,
+    val hostAvailableVersion: String?,
+    val autoCheck: Boolean,
+    val linked: Boolean,
+    val source: String?
+)
+
 /**
  * What the shared runtime needs from the app that embeds it (App², or a standalone app built
  * from one subapp). The embedding app's `Application` implements it; runtime code reaches it
@@ -36,6 +66,14 @@ interface RuntimeHost {
     /** Opens the native update review for [record]; only called when [supportsSubappUpdates]. */
     fun openUpdateReview(activity: AppCompatActivity, record: SubappRecord) {}
 
+    /** Opens the native update review for [record] and runs [onClosed] once the user finishes or cancels. */
+    fun openUpdateReview(activity: AppCompatActivity, record: SubappRecord, onClosed: () -> Unit) {
+        openUpdateReview(activity, record)
+    }
+
+    /** Locally cached update summary for [record], or null when updates are unsupported. */
+    fun updateStatus(context: Context, record: SubappRecord): SubappUpdateStatus? = null
+
     /** Whether pages may open the host's AI provider settings with `ai.openSettings()`. */
     val supportsAiSettings: Boolean get() = false
 
@@ -44,6 +82,27 @@ interface RuntimeHost {
      * [onClosed] runs once on the main thread when the user leaves that screen.
      */
     fun openAiSettings(activity: ComponentActivity, onClosed: () -> Unit) {}
+
+    /** Whether pages receive the unified `window.AppSettings` integrated-settings channel. */
+    val supportsIntegratedSettings: Boolean get() = false
+
+    /** Public status for `window.AppSettings` `action: "status"`. */
+    fun settingsCapabilities(context: Context, record: SubappRecord): HostSettingsCapabilities? = null
+
+    /** Opens focused native AI provider settings over [activity] for [providerId]. */
+    fun openProviderSettings(activity: AppCompatActivity, record: SubappRecord, providerId: String, onClosed: () -> Unit) {}
+
+    /** Opens native notification and exact-alarm settings for [record] over [activity]. */
+    fun openNotificationSettings(activity: AppCompatActivity, record: SubappRecord, onClosed: () -> Unit) {}
+
+    /** Opens native data-only JSON backup & restore for [record] over [activity]. */
+    fun openBackupSettings(activity: AppCompatActivity, record: SubappRecord, onClosed: () -> Unit) {}
+
+    /** Opens native capability permissions for [record] over [activity]. */
+    fun openPermissionsSettings(activity: AppCompatActivity, record: SubappRecord, onClosed: () -> Unit) {}
+
+    /** Syncs native dialog / system bar theme with the subapp's `"light"` / `"dark"` appearance. */
+    fun onSubappThemeChanged(activity: AppCompatActivity, theme: String, followSystem: Boolean) {}
 }
 
 /** The embedding app's host, or null in a process without one (for example plain unit tests). */

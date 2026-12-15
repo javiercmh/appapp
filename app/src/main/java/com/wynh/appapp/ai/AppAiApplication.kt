@@ -4,13 +4,27 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import com.wynh.appapp.BuildConfig
-import com.wynh.appapp.R
-import com.wynh.appapp.SubappRuntimeActivity
 import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationManagerCompat
+import com.wynh.appapp.BuildConfig
+import com.wynh.appapp.R
+import com.wynh.appapp.SubappNotificationsDialog
+import com.wynh.appapp.SubappPermissionsDialog
+import com.wynh.appapp.SubappRuntimeActivity
+import com.wynh.appapp.ai.network.ClaudeInferenceRepository
+import com.wynh.appapp.ai.network.CustomEndpoint
+import com.wynh.appapp.grants.SubappCapability
+import com.wynh.appapp.grants.SubappGrants
+import com.wynh.appapp.host.HostProviderStatus
+import com.wynh.appapp.host.HostSettingsCapabilities
 import com.wynh.appapp.host.RuntimeHost
+import com.wynh.appapp.host.SubappUpdateStatus
+import com.wynh.appapp.settings.AppSettingsManager
+import com.wynh.appapp.updates.SubappUpdateIndicators
 import com.wynh.appapp.updates.UpdateController
+import com.wynh.appapp.updates.WorkspaceUpdater
+import com.wynh.appapp.workspace.SubappDataBackup
 import com.wynh.appapp.workspace.SubappRecord
 
 class AppAiApplication : Application(), RuntimeHost {
@@ -26,11 +40,152 @@ class AppAiApplication : Application(), RuntimeHost {
 
     override val supportsSubappUpdates: Boolean get() = true
 
-    override fun openUpdateReview(activity: AppCompatActivity, record: SubappRecord) = UpdateController(activity, record).open()
+    override fun openUpdateReview(activity: AppCompatActivity, record: SubappRecord) =
+        openUpdateReview(activity, record) {}
+
+    private fun uiContextOf(activity: AppCompatActivity): Context =
+        (activity as? SubappRuntimeActivity)?.uiContext() ?: activity
+
+    override fun openUpdateReview(activity: AppCompatActivity, record: SubappRecord, onClosed: () -> Unit) =
+        UpdateController(activity, record, uiContext = uiContextOf(activity), onClosed = onClosed).open()
+
+    override fun updateStatus(context: Context, record: SubappRecord): SubappUpdateStatus {
+        val updater = WorkspaceUpdater(record.directory)
+        val installed = updater.installed()
+        val available = SubappUpdateIndicators.of(context).available(record)
+        val settings = AppSettingsManager(context)
+        val devBuild = BuildConfig.BUILD_TYPE == "dev"
+        val hostAvailable = settings.cachedHostUpdate()?.takeIf {
+            runCatching { it.isNewer(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), devBuild) }.getOrDefault(false)
+        }?.version
+        return SubappUpdateStatus(
+            version = updater.currentVersion(),
+            availableVersion = available?.version,
+            hostAvailableVersion = hostAvailable,
+            autoCheck = settings.autoCheckUpdates,
+            linked = installed != null,
+            source = installed?.source?.display
+        )
+    }
 
     override val supportsAiSettings: Boolean get() = true
 
-    override fun openAiSettings(activity: ComponentActivity, onClosed: () -> Unit) = AiSettingsScreen.show(activity, onClosed)
+    override fun openAiSettings(activity: ComponentActivity, onClosed: () -> Unit) =
+        AiSettingsScreen.show(activity, onClosed)
+
+    override val supportsIntegratedSettings: Boolean get() = true
+
+    override fun settingsCapabilities(context: Context, record: SubappRecord): HostSettingsCapabilities {
+        val builtIn = listOf(
+            "chatgpt" to "ChatGPT",
+            "openrouter" to "OpenRouter",
+            "gemini" to "Gemini",
+            ClaudeInferenceRepository.ID to ClaudeInferenceRepository.NAME
+        ).map { (id, name) ->
+            val connected = ai.registry.providers.firstOrNull { it.id == id }?.connected() == true
+            HostProviderStatus(
+                id = id,
+                name = name,
+                connected = connected,
+                enabled = connected && ai.isProviderEnabledForSubapps(id)
+            )
+        }
+        val customSaved = ai.customEndpoints.map { endpoint ->
+            val id = endpoint.providerId
+            HostProviderStatus(
+                id = id,
+                name = ai.customDisplayName(endpoint),
+                connected = true,
+                enabled = ai.isProviderEnabledForSubapps(id),
+                kind = "custom"
+            )
+        }
+        val customAdd = if (ai.customEndpoints.size < CustomEndpoint.MAX_ENDPOINTS) {
+            val addId = if (ai.customEndpoint(CustomEndpoint.LEGACY_ID) == null) CustomEndpoint.LEGACY_ID else AiSettingsController.CUSTOM_ADD_ID
+            listOf(
+                HostProviderStatus(
+                    id = addId,
+                    name = CustomEndpoint.DEFAULT_NAME,
+                    connected = false,
+                    enabled = false,
+                    kind = "custom",
+                    canAdd = true
+                )
+            )
+        } else emptyList()
+
+        return HostSettingsCapabilities(
+            providers = builtIn + customSaved + customAdd,
+            active = ai.exposure,
+            aiGranted = SubappGrants.isGranted(context, record.id, SubappCapability.AI),
+            notifications = true,
+            backup = SubappDataBackup.hasSeedJsonFiles(record.workspaceDir),
+            permissions = true
+        )
+    }
+
+    override fun openProviderSettings(
+        activity: AppCompatActivity,
+        record: SubappRecord,
+        providerId: String,
+        onClosed: () -> Unit
+    ) {
+        AiSettingsController.showProviderDialog(activity, providerId, uiContext = uiContextOf(activity)) {
+            AiWebMessageBridge.offerAiPermissionIfNeeded(activity, record.id, ai) {
+                onClosed()
+            }
+        }
+    }
+
+    override fun openNotificationSettings(
+        activity: AppCompatActivity,
+        record: SubappRecord,
+        onClosed: () -> Unit
+    ) {
+        val runtime = activity as? SubappRuntimeActivity
+        SubappNotificationsDialog.show(
+            activity = activity,
+            record = record,
+            onRequestNotificationPermission = { runtime?.requestNotificationPermissionFromDialog() },
+            onPermissionCallbackRegistrar = { callback -> runtime?.onPermissionUpdate = callback },
+            uiContext = uiContextOf(activity),
+            onClosed = onClosed
+        )
+    }
+
+    override fun openBackupSettings(
+        activity: AppCompatActivity,
+        record: SubappRecord,
+        onClosed: () -> Unit
+    ) {
+        (activity as? SubappRuntimeActivity)?.let {
+            it.dataBackupLauncher.show(record, uiContext = it.uiContext(), onClosed = onClosed)
+        } ?: onClosed()
+    }
+
+    override fun openPermissionsSettings(
+        activity: AppCompatActivity,
+        record: SubappRecord,
+        onClosed: () -> Unit
+    ) {
+        val runtime = activity as? SubappRuntimeActivity
+        val name = SubappGrants.displayName(activity, record.id)
+        val notificationsAllowed = NotificationManagerCompat.from(activity).areNotificationsEnabled()
+        SubappPermissionsDialog.show(
+            activity = activity,
+            record = record,
+            name = name,
+            notificationsAllowed = notificationsAllowed,
+            fromRuntime = runtime != null,
+            onNetworkChanged = runtime?.let { { it.reloadSubapp() } },
+            uiContext = uiContextOf(activity),
+            onClosed = onClosed
+        )
+    }
+
+    override fun onSubappThemeChanged(activity: AppCompatActivity, theme: String, followSystem: Boolean) {
+        (activity as? SubappRuntimeActivity)?.applySubappTheme(theme, followSystem)
+    }
 
     override fun onCreate() {
         super.onCreate()

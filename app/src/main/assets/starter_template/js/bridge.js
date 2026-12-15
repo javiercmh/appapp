@@ -354,6 +354,11 @@ export function requestNotificationPermission() {
   return false;
 }
 
+export function openNotificationSettings() {
+  if (N && typeof N.openNotificationSettings === 'function') return N.openNotificationSettings();
+  return false;
+}
+
 export const canScheduleWhileClosed = !!(N && typeof N.scheduleNotification === 'function');
 
 export function canScheduleExactly() {
@@ -394,19 +399,82 @@ if (UPDATES) UPDATES.onmessage = event => {
   if (!pending) return;
   clearTimeout(pending.timer);
   updateRequests.delete(result.id);
-  pending.resolve(Boolean(result.opened));
+  pending.resolve(pending.action === 'status' ? (result.value ?? null) : Boolean(result.opened));
 };
+function updateCommand(action) {
+  if (!UPDATES) return Promise.reject(new Error('App updates require a supported App² host.'));
+  const id = `update-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { updateRequests.delete(id); reject(new Error('Update request timed out.')); }, 10000);
+    updateRequests.set(id, { action, resolve, timer });
+    try { UPDATES.postMessage(JSON.stringify({ id, action })); }
+    catch (error) { clearTimeout(timer); updateRequests.delete(id); reject(error); }
+  });
+}
 export const updates = {
   available: Boolean(UPDATES),
-  open() {
-    if (!UPDATES) return Promise.reject(new Error('App updates require a supported App² host.'));
-    const id = `update-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { updateRequests.delete(id); reject(new Error('Update review did not open.')); }, 10000);
-      updateRequests.set(id, { resolve, timer });
-      try { UPDATES.postMessage(JSON.stringify({ id, action: 'open' })); }
-      catch (error) { clearTimeout(timer); updateRequests.delete(id); reject(error); }
-    });
+  // App² hosts before compatibility level 12 expose window.AppUpdates without window.AppSettings
+  // and do not answer action: 'status'; resolve null at once instead of waiting for a timeout.
+  status: () => {
+    if (!UPDATES || !window.AppSettings) return Promise.resolve(null);
+    return updateCommand('status');
+  },
+  open: () => updateCommand('open')
+};
+
+// Integrated host settings (theme sync, AI providers, notifications, data backup, and permissions).
+const SETTINGS = window.AppSettings || null;
+const settingsRequests = new Map();
+if (SETTINGS) SETTINGS.onmessage = event => {
+  const raw = event.data;
+  let result;
+  try { result = JSON.parse(raw); } catch { result = null; }
+  if (result && typeof result === 'object' && result.id) {
+    const pending = settingsRequests.get(result.id);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    settingsRequests.delete(result.id);
+    if (result.error) {
+      const error = new Error(result.error.message || 'Settings request failed.');
+      error.code = result.error.code || 'unavailable';
+      pending.reject(error);
+    } else {
+      pending.resolve(result.value);
+    }
+    return;
+  }
+  const firstEntry = settingsRequests.entries().next();
+  if (!firstEntry.done) {
+    const [id, pending] = firstEntry.value;
+    clearTimeout(pending.timer);
+    settingsRequests.delete(id);
+    if (raw === 'unavailable') pending.reject(Object.assign(new Error('Settings are unavailable.'), { code: 'unavailable' }));
+    else pending.resolve(true);
+  }
+};
+function settingsCommand(action, options) {
+  if (!SETTINGS) return Promise.reject(Object.assign(new Error('Host settings require a supported host.'), { code: 'unavailable' }));
+  const id = `settings-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      settingsRequests.delete(id);
+      reject(Object.assign(new Error('Settings request timed out.'), { code: 'timeout' }));
+    }, 10000);
+    settingsRequests.set(id, { resolve, reject, timer });
+    try { SETTINGS.postMessage(JSON.stringify(options ? { id, action, options } : { id, action })); }
+    catch (error) { clearTimeout(timer); settingsRequests.delete(id); reject(error); }
+  });
+}
+export const hostSettings = {
+  available: Boolean(SETTINGS),
+  status: () => settingsCommand('status'),
+  openProvider: (provider, theme) => settingsCommand('provider', theme ? { provider, ...theme } : { provider }),
+  openNotifications: (theme) => settingsCommand('notifications', theme),
+  openBackup: (theme) => settingsCommand('backup', theme),
+  openPermissions: (theme) => settingsCommand('permissions', theme),
+  syncTheme: (theme, followSystem = false) => {
+    if (!SETTINGS) return Promise.resolve(false);
+    return settingsCommand('theme', { theme, followSystem: Boolean(followSystem) }).catch(() => false);
   }
 };
 

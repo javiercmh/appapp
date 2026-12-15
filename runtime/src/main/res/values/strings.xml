@@ -11,4 +11,15 @@
     <string name="runtime_stopped_title">App stopped</string>
     <string name="workspace_failed">Operation failed</string>
     <string name="workspace_working">Working…</string>
+    <string name="data_backup_title">Backup &amp; restore</string>
+    <string name="data_backup_message">The JSON backup contains personal data. Keep it private. It excludes app code, media, credentials and permissions.</string>
+    <string name="data_backup_export">Export data</string>
+    <string name="data_backup_restore">Restore data</string>
+    <string name="data_backup_replace_title">Replace saved data?</string>
+    <string name="data_backup_replace_message">This replaces matching data files and reloads the app. Finish any AI request and export a copy first.</string>
+    <string name="data_backup_replace_confirm">Replace data</string>
+    <string name="data_backup_exported">Data exported</string>
+    <string name="data_backup_restored">Data restored</string>
+    <string name="data_backup_ai_active">Finish and save or cancel the AI request before restoring data.</string>
+    <string name="data_backup_failed">Could not complete the backup operation. Check the file and available storage.</string>
 </resources>

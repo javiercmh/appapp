@@ -59,7 +59,7 @@
       </div>
       <p id="ai-status" class="muted" role="status">Checking AI availability…</p>
       <button id="ai-setup" class="btn btn-primary btn-block" hidden>Set up AI</button>
-      <p id="ai-usage" class="muted">Generate only when you are ready: this uses your provider quota or credits. Manage the connection in the App² library → Settings → AI.</p>
+      <p id="ai-usage" class="muted">Generate only when you are ready: this uses your provider quota or credits. Manage connections in the Settings tab.</p>
       <button id="ai-generate" class="btn btn-primary btn-block" disabled>Generate example</button>
       <button id="ai-cancel" class="btn btn-ghost btn-block" hidden>Cancel generation</button>
       <button id="ai-retry-save" class="btn btn-ghost btn-block" hidden>Retry saving</button>
@@ -128,7 +128,7 @@
     <div class="card">
       <h2>AI from a subapp</h2>
       <ol class="steps">
-        <li>Connect an AI provider in the App² library’s <strong>Settings → AI</strong>.</li>
+        <li>Connect an AI provider in the Settings tab (or via <code>hostSettings</code> / <code>ai.openSettings()</code>).</li>
         <li>Discover providers and models through <code>ai.providers()</code> and <code>ai.models(provider.id)</code>.</li>
         <li>Choose a model and one of its supported reasoning levels. Provider default omits the effort setting.</li>
         <li>Call <code>ai.start()</code>, then wait for the completed text.</li>
@@ -197,6 +197,58 @@ await speech.stop();</pre>
     </div>
   </section>
 
+  <!-- ==================== SETTINGS ==================== -->
+  <section id="pane-settings" class="pane">
+    <header class="topbar"><h1>Settings</h1></header>
+
+    <div class="card">
+      <h2>Appearance</h2>
+      <div id="theme-selector" class="seg" role="group" aria-label="Theme">
+        <button type="button" class="seg-btn" data-theme-mode="dark">Dark</button>
+        <button type="button" class="seg-btn" data-theme-mode="light">Light</button>
+        <button type="button" class="seg-btn" data-theme-mode="system">System</button>
+      </div>
+      <p class="muted">Syncs the native dialogs and system bars with the app's active theme via <code>hostSettings.syncTheme()</code>.</p>
+    </div>
+
+    <div class="card" id="settings-ai-card">
+      <h2>AI services</h2>
+      <div id="settings-ai-providers" class="settings-list"></div>
+      <button type="button" id="settings-ai-fallback" class="btn btn-primary btn-block" hidden>Set up AI</button>
+      <p id="settings-ai-status" class="muted">Checking connected AI services…</p>
+    </div>
+
+    <div class="card" id="settings-device-card">
+      <h2>Device &amp; permissions</h2>
+      <div class="settings-list">
+        <button type="button" id="settings-btn-notifications" class="settings-row" hidden>
+          <span>Notification permissions</span>
+          <span id="settings-notif-badge" class="settings-badge">Check</span>
+        </button>
+        <button type="button" id="settings-btn-backup" class="settings-row" hidden>
+          <span>Backup &amp; restore data</span>
+          <span class="settings-badge">JSON</span>
+        </button>
+        <button type="button" id="settings-btn-permissions" class="settings-row" hidden>
+          <span>App permissions</span>
+          <span class="settings-badge">Internet · AI · Alerts</span>
+        </button>
+      </div>
+      <p id="settings-device-status" class="muted" hidden>Host controls are unavailable in a plain browser preview.</p>
+    </div>
+
+    <div class="card" id="settings-updates-card" hidden>
+      <h2>App updates</h2>
+      <button type="button" id="settings-btn-updates" class="settings-row">
+        <span id="settings-updates-label">Check for updates</span>
+        <span class="settings-row-meta">
+          <span id="settings-updates-badge" class="settings-badge update" hidden>Update available</span>
+        </span>
+      </button>
+      <p id="settings-updates-note" class="muted">Opens native App² update review without leaving this app.</p>
+    </div>
+  </section>
+
   <!-- ==================== CHROME ==================== -->
   <div id="tip" class="tip" hidden>
     <div class="tip-header">
@@ -222,6 +274,7 @@ await speech.stop();</pre>
   <nav class="tabbar">
     <button class="tab active" data-pane="demo"><span>✨</span>Demo</button>
     <button class="tab" data-pane="guide"><span>📖</span>Guide</button>
+    <button class="tab" data-pane="settings"><span>⚙️</span>Settings</button>
   </nav>
 
   <script type="module" src="js/app.js"></script>

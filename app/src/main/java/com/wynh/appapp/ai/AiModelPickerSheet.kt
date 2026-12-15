@@ -38,9 +38,16 @@ import kotlinx.coroutines.launch
 object AiModelPickerSheet {
     private const val SHEET_HEIGHT = 0.88
 
-    fun show(activity: ComponentActivity, ai: AppAiManager, providerId: String, providerName: String, onSaved: () -> Unit = {}) {
-        val sheet = BottomSheetDialog(activity, R.style.ThemeOverlay_AppApp_BottomSheetDialog)
-        val view = activity.layoutInflater.inflate(R.layout.dialog_ai_model_picker, null)
+    fun show(
+        activity: ComponentActivity,
+        ai: AppAiManager,
+        providerId: String,
+        providerName: String,
+        uiContext: android.content.Context = activity,
+        onSaved: () -> Unit = {}
+    ) {
+        val sheet = BottomSheetDialog(uiContext, R.style.ThemeOverlay_AppApp_BottomSheetDialog)
+        val view = android.view.LayoutInflater.from(uiContext).inflate(R.layout.dialog_ai_model_picker, null)
         sheet.setContentView(view)
 
         val reset = view.findViewById<MaterialButton>(R.id.model_picker_reset)
@@ -60,7 +67,7 @@ object AiModelPickerSheet {
         var query = ""
         var loaded = false
         var loadJob: Job? = null
-        val layout = LinearLayoutManager(activity)
+        val layout = LinearLayoutManager(uiContext)
         lateinit var touchHelper: ItemTouchHelper
         lateinit var adapter: Adapter
 
@@ -169,7 +176,7 @@ object AiModelPickerSheet {
         })
         list.layoutManager = layout
         list.adapter = adapter
-        list.addItemDecoration(PickedCard(activity, adapter))
+        list.addItemDecoration(PickedCard(uiContext, adapter))
         touchHelper.attachToRecyclerView(list)
 
         fun load() {
@@ -254,9 +261,9 @@ object AiModelPickerSheet {
     }
 
     /** Draws one rounded card behind all picked models. */
-    private class PickedCard(activity: ComponentActivity, private val adapter: Adapter) : RecyclerView.ItemDecoration() {
-        private val radius = 14 * activity.resources.displayMetrics.density
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(activity, R.color.surface_trust) }
+    private class PickedCard(uiContext: android.content.Context, private val adapter: Adapter) : RecyclerView.ItemDecoration() {
+        private val radius = 14 * uiContext.resources.displayMetrics.density
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(uiContext, R.color.surface_trust) }
 
         override fun onDraw(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
             val picked = (0 until parent.childCount).map(parent::getChildAt)

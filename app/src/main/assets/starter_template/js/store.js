@@ -5,6 +5,7 @@ import * as bridge from './bridge.js';
 
 const FILE = 'data/entries.json';
 const ACCENT_KEY = 'demo.accent';
+const THEME_KEY = 'demo.theme';
 const TIP_KEY = 'demo.tip.v3';
 
 // Long edge in pixels. A raw camera photo is several megabytes; bridge calls are synchronous
@@ -102,6 +103,17 @@ export function accent() {
 
 export function setAccent(hex) {
   bridge.savePref(ACCENT_KEY, hex);
+}
+
+export function theme() {
+  const value = bridge.loadPref(THEME_KEY, 'dark');
+  return value === 'light' || value === 'system' ? value : 'dark';
+}
+
+export function setTheme(mode) {
+  const next = mode === 'light' || mode === 'system' ? mode : 'dark';
+  bridge.savePref(THEME_KEY, next);
+  return next;
 }
 
 export function tipDismissed() {

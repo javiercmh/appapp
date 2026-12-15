@@ -56,6 +56,7 @@ class SettingsUpdateController(
                 try {
                     val latest = withContext(Dispatchers.IO) { checker.hostRelease(BuildConfig.BUILD_TYPE == "dev") }
                     val newer = latest?.isNewer(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), BuildConfig.BUILD_TYPE == "dev") == true
+                    com.wynh.appapp.settings.AppSettingsManager(activity).setCachedHostUpdate(if (newer) latest else null)
                     host.text = if (latest == null) activity.getString(R.string.updates_no_release)
                         else activity.getString(if (newer) R.string.updates_host_new else R.string.updates_host_current, latest.version)
                     if (newer) {

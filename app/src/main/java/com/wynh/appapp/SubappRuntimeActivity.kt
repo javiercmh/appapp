@@ -1,25 +1,36 @@
 package com.wynh.appapp
 
-import android.annotation.SuppressLint
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.webkit.WebChromeClient
+import android.view.ContextThemeWrapper
 import android.webkit.WebSettings
 import android.webkit.WebView
-import android.widget.FrameLayout
-import androidx.appcompat.app.AppCompatActivity
+import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import com.wynh.appapp.bridge.NativeStorageBridge
+import com.wynh.appapp.grants.SubappCapability
+import com.wynh.appapp.grants.SubappGrants
 import com.wynh.appapp.runtime.SubappWebViews
 import com.wynh.appapp.runtime.SystemBarAppearance
+import com.wynh.appapp.updates.SubappAutoUpdateChecker
+import com.wynh.appapp.workspace.SubappDataBackupLauncher
+import com.wynh.appapp.workspace.SubappRecord
 import com.wynh.appapp.workspace.SubappRepository
+import com.wynh.appapp.workspace.WorkspaceActionController
 import com.wynh.appapp.workspace.WorkspaceManager
 
 /** Standalone document task bound to the app ID encoded in its launch URI. */
@@ -27,8 +38,15 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
     private var runtimeSession: com.wynh.appapp.runtime.RuntimeSession? = null
     private var webView: WebView? = null
     private var activeId: String? = null
+    private var activeRecord: SubappRecord? = null
+    private var autoUpdateChecker: SubappAutoUpdateChecker? = null
     private var historyBackPending = false
     private var didInitialResume = false
+    private var explicitThemeOverride = false
+    private var activeDarkUi = true
+    private var lastLightSystemBars = false
+    internal val dataBackupLauncher = SubappDataBackupLauncher(this)
+    internal var onPermissionUpdate: (() -> Unit)? = null
     internal val shareLauncher = com.wynh.appapp.share.ShareLauncher(this)
     internal val saveLauncher = com.wynh.appapp.saveas.SaveAsLauncher(this)
     private val runtimeChooser = com.wynh.appapp.runtime.RuntimeFileChooser(this) { message ->
@@ -36,10 +54,19 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
             com.wynh.appapp.workspace.WorkspaceLog.append(applicationContext, java.io.File(filesDir, "subapps/$id/workspace"), message)
         } }
     }
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        onPermissionUpdate?.invoke()
+        val id = activeId ?: return@registerForActivityResult
+        val totalGranted = granted && SubappGrants.isGranted(this, id, SubappCapability.NOTIFICATIONS)
+        webView?.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('app2:notifperm',{detail:{granted:$totalGranted}}));",
+            null
+        )
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        delegate.localNightMode = AppCompatDelegate.MODE_NIGHT_YES
         enableEdgeToEdge(
             statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -51,7 +78,18 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
             }
         })
         NativeStorageBridge.ensureNotificationChannel(this)
-        com.wynh.appapp.runtime.WorkspaceOperationUi.bind(this)
+        com.wynh.appapp.runtime.WorkspaceOperationUi.bind(this) { completion ->
+            if (completion.kind == WorkspaceActionController.Kind.UPDATED ||
+                completion.kind == WorkspaceActionController.Kind.RESTORED
+            ) {
+                val id = activeId ?: return@bind
+                val rec = SubappRepository(this).resolve(id) ?: return@bind
+                activeRecord = rec
+                updateTaskAppearance(WorkspaceManager(this, workspaceDir = rec.workspaceDir))
+                autoUpdateChecker?.renderBanner(rec)
+                webView?.evaluateJavascript("window.dispatchEvent(new Event('app2:updates'));", null)
+            }
+        }
         render(intent.data)
     }
 
@@ -67,7 +105,9 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
         if (record == null) {
             runtimeSession?.close(); runtimeSession = null
             webView?.destroy(); webView = null
+            autoUpdateChecker?.clear(); autoUpdateChecker = null
             activeId?.let { SubappSessionRegistry.unregister(it, this) }
+            activeRecord = null
             applySystemBarAppearance(false)
             val content = layoutInflater.inflate(R.layout.activity_unavailable_subapp, null)
             setContentView(content)
@@ -89,22 +129,37 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
         }
         if (activeId == record.id && webView != null) return
         historyBackPending = false
+        explicitThemeOverride = false
         activeId?.let { SubappSessionRegistry.unregister(it, this) }
         runtimeSession?.close()
         webView?.destroy()
+        autoUpdateChecker?.clear()
         activeId = record.id
+        activeRecord = record
         val manager = WorkspaceManager(this, workspaceDir = record.workspaceDir)
         updateTaskAppearance(manager)
         SubappSessionRegistry.register(record.id, this)
-        val root = FrameLayout(this)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val checker = SubappAutoUpdateChecker(
+            activity = this,
+            root = root,
+            uiContextProvider = { uiContext() },
+            onVisibilityChanged = { ViewCompat.requestApplyInsets(root) },
+            notifyPageUpdates = {
+                webView?.post { webView?.evaluateJavascript("window.dispatchEvent(new Event('app2:updates'));", null) }
+            }
+        )
+        autoUpdateChecker = checker
         val web = SelectionAwareWebView(this)
         webView = web
-        root.addView(web, FrameLayout.LayoutParams(-1, -1))
+        root.addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
             val density = resources.displayMetrics.density
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            web.evaluateJavascript(insetsScript(insets.top / density, insets.right / density, insets.bottom / density,
+            checker.updateInsets(insets.left, insets.top, insets.right)
+            val webTopPx = if (checker.isBannerVisible) 0 else insets.top
+            web.evaluateJavascript(insetsScript(webTopPx / density, insets.right / density, insets.bottom / density,
                 insets.left / density, windowInsets.isVisible(WindowInsetsCompat.Type.ime())), null)
             windowInsets
         }
@@ -113,11 +168,7 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
             this, record.id, record.workspaceDir,
             // Refusals and failures reach app.log; routine success lines would churn it on every save.
             onLogListener = { if (NativeStorageBridge.isProblemLine(it)) log(it) },
-            onRequestNotificationPermission = {
-                if (android.os.Build.VERSION.SDK_INT >= 33) runOnUiThread {
-                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            },
+            onRequestNotificationPermission = { requestNotificationPermissionFromDialog() },
             onSetSelectionMenuSuppressed = { suppressed ->
                 runOnUiThread { web.selectionMenuSuppressed = suppressed }
             }
@@ -126,10 +177,19 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
             WebSettings.LOAD_DEFAULT, ready = { view -> installWebHistoryTracking(view); ViewCompat.requestApplyInsets(root) })
         applySystemBarAppearance(false)
         SystemBarAppearance.install(web, SubappWebViews.origin(record.id)) { light ->
-            if (webView === web) applySystemBarAppearance(light)
+            if (webView === web) {
+                if (!explicitThemeOverride) {
+                    activeDarkUi = !light
+                    val mode = if (light) AppCompatDelegate.MODE_NIGHT_NO else AppCompatDelegate.MODE_NIGHT_YES
+                    if (delegate.localNightMode != mode) delegate.localNightMode = mode
+                    checker.applyTheme()
+                }
+                applySystemBarAppearance(light)
+            }
         }
         web.loadUrl(SubappWebViews.entryUrl(record.id, manager))
         NativeStorageBridge.reschedulePersistedAlarms(this, record.id)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) checker.onStart(record)
     }
 
     /** Android WebView does not consistently include History API entries in canGoBack(). */
@@ -157,6 +217,7 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
     override fun onStart() {
         super.onStart()
         (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.setTaskVisible(taskId, true)
+        activeRecord?.let { autoUpdateChecker?.onStart(it) }
     }
 
     override fun onStop() {
@@ -168,6 +229,8 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
         runtimeSession?.resume()
         super.onResume()
         (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.auth?.setForeground(true)
+        onPermissionUpdate?.invoke()
+        activeRecord?.let { autoUpdateChecker?.renderBanner(it) }
         if (didInitialResume) {
             val id = activeId ?: return
             val data = intent.data
@@ -179,6 +242,53 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
         didInitialResume = true
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (delegate.localNightMode == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM) {
+            val osDark = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            activeDarkUi = osDark
+            applySystemBarAppearance(!osDark)
+        } else {
+            applySystemBarAppearance(lastLightSystemBars)
+        }
+        autoUpdateChecker?.applyTheme()
+    }
+
+    internal fun uiContext(themeResId: Int = R.style.Theme_AppApp_Runtime): Context {
+        val override = Configuration(resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                if (activeDarkUi) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        }
+        return ContextThemeWrapper(this, themeResId).apply {
+            applyOverrideConfiguration(override)
+        }
+    }
+
+    internal fun requestNotificationPermissionFromDialog() {
+        if (Build.VERSION.SDK_INT >= 33) runOnUiThread {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    internal fun reloadSubapp() {
+        runOnUiThread { webView?.reload() }
+    }
+
+    internal fun applySubappTheme(theme: String, followSystem: Boolean) {
+        runOnUiThread {
+            explicitThemeOverride = true
+            activeDarkUi = theme != "light"
+            val mode = when {
+                followSystem -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+                theme == "light" -> AppCompatDelegate.MODE_NIGHT_NO
+                else -> AppCompatDelegate.MODE_NIGHT_YES
+            }
+            if (delegate.localNightMode != mode) delegate.localNightMode = mode
+            applySystemBarAppearance(theme == "light")
+            autoUpdateChecker?.applyTheme()
+        }
+    }
+
     override fun onPause() {
         runtimeSession?.pause()
         (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.auth?.setForeground(false)
@@ -186,6 +296,7 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
     }
 
     private fun applySystemBarAppearance(light: Boolean) {
+        lastLightSystemBars = light
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = light
             isAppearanceLightNavigationBars = light

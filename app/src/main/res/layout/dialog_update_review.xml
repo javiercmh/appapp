@@ -55,10 +55,44 @@
                 android:layout_height="wrap_content"
                 android:paddingHorizontal="20dp"
                 android:paddingTop="8dp"
-                android:paddingBottom="20dp"
+                android:paddingBottom="16dp"
                 android:textColor="@color/on_surface_muted"
                 android:textSize="13sp"
                 android:visibility="gone" />
+
+            <!-- Optional native opt-in for automatic update checks when opening subapps. -->
+            <LinearLayout
+                android:id="@+id/update_review_auto_check_group"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="20dp"
+                android:paddingBottom="16dp"
+                android:visibility="gone">
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginBottom="12dp"
+                    android:alpha="0.5"
+                    android:background="@color/border_color" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/update_review_auto_check"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/settings_auto_updates_title"
+                    android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
+                    android:textColor="@color/on_surface" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_auto_updates_summary"
+                    android:textColor="@color/on_surface_muted"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 

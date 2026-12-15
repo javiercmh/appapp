@@ -344,4 +344,21 @@
     <string name="backup_last_backed_up">Last backed up %1$s</string>
     <string name="backup_export_short">Back up</string>
     <string name="backup_restore_short">Restore</string>
+    <string name="settings_auto_updates_title">Check for updates automatically</string>
+    <string name="settings_auto_updates_summary">Checks this app and App² periodically when you open an app.</string>
+    <string name="subapp_notifications_title">Notifications</string>
+    <string name="subapp_notifications_allow_app">Allow notifications for %1$s</string>
+    <string name="subapp_notifications_device_label">Device permissions</string>
+    <string name="subapp_notifications_system_label">Android notifications</string>
+    <string name="subapp_notifications_hint">Apps can post alerts and reminders only when both app access and Android permissions are enabled.</string>
+    <string name="subapp_permissions_network_reload_note">Internet access changes take effect after reloading the app.</string>
+    <string name="subapp_permissions_reload_title">Reload app?</string>
+    <string name="subapp_permissions_reload_message">Internet access changed. Reload the app now to apply it.</string>
+    <string name="subapp_permissions_reload_action">Reload</string>
+    <string name="subapp_permissions_later">Later</string>
+    <string name="subapp_update_banner_both">Updates available (%1$s &amp; App²)</string>
+    <string name="subapp_update_banner_chooser_title">Choose an update to review</string>
+    <string name="subapp_update_check_host">Check App² updates</string>
+    <string name="subapp_update_host_up_to_date">App² is up to date</string>
+    <string name="subapp_update_host_failed">Couldn’t check for App² updates</string>
 </resources>

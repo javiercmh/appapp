@@ -10,8 +10,10 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wynh.appapp.workspace.WorkspaceHistoryManager
 import com.wynh.appapp.workspace.WorkspaceManager
 import com.wynh.appapp.workspace.SubappRecord
+import com.wynh.appapp.BuildConfig
 import com.wynh.appapp.SubappSessionRegistry
 import com.wynh.appapp.ai.AppAiApplication
+import com.wynh.appapp.settings.AppSettingsManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -23,11 +25,24 @@ import java.io.File
 class UpdateController(
     private val activity: AppCompatActivity, private val record: SubappRecord,
     private val downloader: GitHubUpdateDownloader = GitHubUpdateDownloader(activity.cacheDir),
+    private val uiContext: android.content.Context = activity,
+    private val onClosed: () -> Unit = {},
 ) {
     private val updater = WorkspaceUpdater(record.directory)
     private val ai get() = (activity.application as AppAiApplication).ai
     private val hostCompatibilityLevel = com.wynh.appapp.host.HostCompatibility.LEVEL.toLong()
-    private fun error(e: Exception) { if (!activity.isFinishing) MaterialAlertDialogBuilder(activity).setTitle("Update unavailable").setMessage(e.message ?: "Update failed").setPositiveButton("Close", null).show() }
+    private var activeDialogs = 0
+    private var closedNotified = false
+    private fun finishFlow() {
+        if (!closedNotified && activeDialogs == 0) {
+            closedNotified = true
+            onClosed()
+        }
+    }
+    private fun error(e: Exception) {
+        if (activity.isFinishing) { finishFlow(); return }
+        showUpdateDialog("Update unavailable", e.message ?: "Update failed", primary = Action("Close") { it.dismiss() }, dismissLabel = null)
+    }
 
     fun open() {
         if (ai.hasRequest(record.id)) { error(IllegalStateException("Finish and save or cancel the AI request before updating.")); return }
@@ -47,14 +62,14 @@ class UpdateController(
 
     /** Asks for a repository and branch, then checks that source. */
     private fun chooseSource(title: String, message: String, initial: GitHubSource?) {
-        val repo = TextInputEditText(activity).apply { setSingleLine(); setText(initial?.let { "${it.owner}/${it.repository}" } ?: "") }
-        val branch = TextInputEditText(activity).apply { setSingleLine(); setText(initial?.branch ?: "main") }
+        val repo = TextInputEditText(uiContext).apply { setSingleLine(); setText(initial?.let { "${it.owner}/${it.repository}" } ?: "") }
+        val branch = TextInputEditText(uiContext).apply { setSingleLine(); setText(initial?.branch ?: "main") }
         val padding = (24 * activity.resources.displayMetrics.density).toInt()
-        val repoLayout = TextInputLayout(activity).apply {
+        val repoLayout = TextInputLayout(uiContext).apply {
             hint = "Repository (owner/repository)"
             addView(repo)
         }
-        val branchLayout = TextInputLayout(activity).apply {
+        val branchLayout = TextInputLayout(uiContext).apply {
             hint = "Branch"
             addView(branch)
             endIconMode = TextInputLayout.END_ICON_CUSTOM
@@ -64,7 +79,7 @@ class UpdateController(
         }
         repo.doAfterTextChanged { repoLayout.error = null }
         branch.doAfterTextChanged { branchLayout.error = null }
-        val form = LinearLayout(activity).apply {
+        val form = LinearLayout(uiContext).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(padding * 5 / 6, 0, padding * 5 / 6, padding / 2)
             addView(repoLayout)
@@ -100,7 +115,7 @@ class UpdateController(
             names.onFailure { layout.error = it.message ?: "Could not load branches" }.onSuccess { list ->
                 if (list.isEmpty()) { layout.error = "No branches found"; return@onSuccess }
                 val current = list.indexOf(branch.text.toString().trim())
-                MaterialAlertDialogBuilder(activity).setTitle("Branches of ${target.owner}/${target.repository}")
+                MaterialAlertDialogBuilder(uiContext).setTitle("Branches of ${target.owner}/${target.repository}")
                     .setSingleChoiceItems(list.toTypedArray(), current) { dialog, which -> branch.setText(list[which]); dialog.dismiss() }
                     .setNegativeButton("Cancel", null).show()
             }
@@ -115,8 +130,8 @@ class UpdateController(
         var job: kotlinx.coroutines.Job? = null
         var finished = false
         val padding = (20 * activity.resources.displayMetrics.density).toInt()
-        val indicator = com.google.android.material.progressindicator.LinearProgressIndicator(activity).apply { isIndeterminate = true }
-        val frame = android.widget.FrameLayout(activity).apply { setPadding(padding, 0, padding, padding / 2); addView(indicator) }
+        val indicator = com.google.android.material.progressindicator.LinearProgressIndicator(uiContext).apply { isIndeterminate = true }
+        val frame = android.widget.FrameLayout(uiContext).apply { setPadding(padding, 0, padding, padding / 2); addView(indicator) }
         // Cancel, Back or tapping outside all stop waiting; dismissing after the check finishes does not.
         val progress = showUpdateDialog("Checking for updates…", source.display, primary = null, content = frame,
             onDismissed = { if (!finished) job?.cancel() })
@@ -129,12 +144,25 @@ class UpdateController(
                 val installed = updater.installed()
                 if (installed != null && installed.source == source && updater.currentVersion() == installed.version &&
                     (latest == installed.commit || latest == availability.knownUnchanged(record.id, source))) {
-                    SubappUpdateIndicators.of(activity).clear(record.id)
+                    indicators.clear(record.id)
                     close()
                     showUpToDate(installed.version, source) {}
                     return@launch
                 }
-                reviewCommit(source, latest) { kotlinx.coroutines.currentCoroutineContext().ensureActive(); close() }
+                val cachedDetails = if (installed != null) {
+                    indicators.available(record)
+                        ?.takeIf { it.source == source && it.commit == latest }
+                        ?.let { indicators.details(record.id, it, installed.commit) }
+                } else null
+                if (cachedDetails != null) {
+                    withContext(Dispatchers.IO) { downloader.checkHost(cachedDetails.pkg, hostCompatibilityLevel) }
+                    val update = (prepare(source, latest, cachedDetails.pkg, known = cachedDetails) as? Offer.Ready)?.update
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    close()
+                    if (update != null) showReview(update) else showUpToDate(cachedDetails.pkg.version, source) {}
+                } else {
+                    reviewCommit(source, latest) { kotlinx.coroutines.currentCoroutineContext().ensureActive(); close() }
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 close(); throw e
             } catch (e: Exception) { close(); checkFailed(source, e) }
@@ -182,7 +210,7 @@ class UpdateController(
                                 allowDownload: Boolean = true, fromCheck: Boolean = false): Offer {
         val installed = updater.installed()
         val sameRepository = installed != null && installed.source.owner == source.owner && installed.source.repository == source.repository
-        val comparison = if (known != null) known.comparison else if (sameRepository) runCatching { withContext(Dispatchers.IO) { downloader.compare(source, installed!!.commit, commit) } }
+        val comparison = if (known != null) known.comparison else if (sameRepository) runCatching { withContext(Dispatchers.IO) { downloader.compare(source, installed.commit, commit) } }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull() else null
         val note = if (installed == null) null else UpdateReviewCopy.historyNote(comparison, otherRepository = !sameRepository)
         suspend fun planned(plan: () -> UpdatePlan?) = withContext(Dispatchers.IO) {
@@ -230,17 +258,59 @@ class UpdateController(
     private val availability get() = UpdateAvailability.of(activity)
 
     private fun showUpToDate(version: String, source: GitHubSource, onDismissed: () -> Unit) = showUpdateDialog("App is up to date",
-        "Version $version\n${source.display}\n\nThere are no publisher changes to install. Your local edits and saved data are kept.\n\nTo restore an earlier version, open Backup & Restore → Versions.",
+        "Version $version\n${source.display}\n\nThere are no publisher changes to install. Your local edits and saved data are kept.\n\nTo restore an earlier version, open App² → Backup & Restore → Versions.",
         primary = Action("Done") { it.dismiss() },
         secondary = Action("Change source") { it.dismiss(); changeSource(source) },
-        dismissLabel = null, onDismissed = onDismissed)
+        dismissLabel = null, showAutoCheck = true, onDismissed = onDismissed)
 
     private fun checkFailed(source: GitHubSource, e: Exception) {
-        if (activity.isFinishing) return
+        if (activity.isFinishing) { finishFlow(); return }
+        if (e is IncompatibleHostException) {
+            showUpdateDialog("Update App² first", UpdateReviewCopy.checkFailure(e, source),
+                primary = Action(activity.getString(com.wynh.appapp.R.string.subapp_update_check_host)) {
+                    it.dismiss()
+                    checkHostUpdates()
+                },
+                secondary = Action("Change source") { it.dismiss(); changeSource(source) },
+                dismissLabel = "Close")
+            return
+        }
         showUpdateDialog("Couldn't check for updates", UpdateReviewCopy.checkFailure(e, source),
             primary = Action("Try again") { it.dismiss(); check(source) },
             secondary = Action("Change source") { it.dismiss(); changeSource(source) },
             dismissLabel = "Close")
+    }
+
+    private fun checkHostUpdates() {
+        val indicator = com.google.android.material.progressindicator.LinearProgressIndicator(uiContext).apply { isIndeterminate = true }
+        val padding = (20 * activity.resources.displayMetrics.density).toInt()
+        val frame = android.widget.FrameLayout(uiContext).apply { setPadding(padding, 0, padding, padding / 2); addView(indicator) }
+        var finished = false
+        var job: kotlinx.coroutines.Job? = null
+        val progress = showUpdateDialog("Checking App² updates…", "github.com/javiercmh/appapp", primary = null, content = frame,
+            onDismissed = { if (!finished) job?.cancel() })
+        fun close() { finished = true; progress.dismiss() }
+        val devBuild = BuildConfig.BUILD_TYPE == "dev"
+        val checker = VersionUpdateChecker()
+        job = activity.lifecycleScope.launch {
+            try {
+                val release = withContext(Dispatchers.IO) { checker.hostRelease(devBuild) }
+                val availableRelease = release?.takeIf { it.isNewer(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), devBuild) }
+                val settings = AppSettingsManager(activity)
+                settings.setCachedHostUpdate(availableRelease)
+                close()
+                if (availableRelease != null) {
+                    HostUpdateSheet(activity, availableRelease, checker, uiContext = uiContext).show()
+                } else {
+                    android.widget.Toast.makeText(activity, com.wynh.appapp.R.string.subapp_update_host_up_to_date, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                close(); throw e
+            } catch (_: Exception) {
+                close()
+                android.widget.Toast.makeText(activity, com.wynh.appapp.R.string.subapp_update_host_failed, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     /**
@@ -304,7 +374,7 @@ class UpdateController(
             editedWarning(preview)?.let { append("\n$it\n") }
         }.trimEnd()
         // The fine print follows the changed files, so expanding the list opens right below What's new.
-        val footer = "A recovery backup will be saved in Backup & Restore → Versions." +
+        val footer = "A recovery backup will be saved in App² → Backup & Restore → Versions." +
             if (mismatch == null) "\n\n" + UpdateReviewCopy.permissionSummary(granted) else ""
         var accepted = false
         showUpdateDialog("Review app update", text, content = changedFilesView(preview), footer = footer,
@@ -315,7 +385,21 @@ class UpdateController(
             },
             // Only an app that already follows a source can switch it from here.
             secondary = if (preview.adoption) null else Action("Change source") { it.dismiss(); changeSource(update.source) },
-            onDismissed = { if (!accepted) update.staged?.deleteRecursively() })
+            showAutoCheck = true,
+            onDismissed = {
+                if (!accepted) {
+                    update.staged?.deleteRecursively()
+                    val installed = updater.installed()
+                    if (!update.preview.adoption && installed != null && update.source == installed.source &&
+                        indicators.available(record)?.commit != update.commit &&
+                        update.commit.matches(Regex("[a-f0-9]{40}"))) {
+                        val details = update.comparison?.let {
+                            UpdateDetails(update.source, installed.commit, update.commit, update.pkg, it)
+                        }
+                        indicators.record(record.id, VersionUpdateChecker.PublishedVersion(update.source, update.commit, update.pkg.version), details)
+                    }
+                }
+            })
     }
 
     /**
@@ -323,14 +407,14 @@ class UpdateController(
      * coloured markers, and scrolls them into view; null when none.
      */
     private fun changedFilesView(preview: UpdatePreview): android.view.View? {
-        fun color(id: Int) = androidx.core.content.ContextCompat.getColor(activity, id)
+        fun color(id: Int) = androidx.core.content.ContextCompat.getColor(uiContext, id)
         val entries = preview.added.map { Triple("+", it, com.wynh.appapp.R.color.accent_green) } +
             preview.changed.map { Triple("~", it, com.wynh.appapp.R.color.accent_blue) } +
             preview.removed.map { Triple("−", it, com.wynh.appapp.R.color.accent_red) }
         if (entries.isEmpty()) return null
         val density = activity.resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
-        val list = android.widget.TextView(activity).apply {
+        val list = android.widget.TextView(uiContext).apply {
             text = android.text.SpannableStringBuilder().apply {
                 entries.sortedBy { it.second }.forEachIndexed { index, (mark, path, markColor) ->
                     if (index > 0) append("\n")
@@ -352,18 +436,18 @@ class UpdateController(
             visibility = android.view.View.GONE
         }
         val label = { open: Boolean -> "${if (open) "Hide" else "Show"} changed files (${entries.size})" }
-        val toggle = android.widget.TextView(activity).apply {
+        val toggle = android.widget.TextView(uiContext).apply {
             text = label(false)
             textSize = 14f
             minHeight = dp(48)
             gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
             isClickable = true; isFocusable = true
-            val ripple = android.util.TypedValue().also { activity.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }
+            val ripple = android.util.TypedValue().also { uiContext.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }
             setBackgroundResource(ripple.resourceId)
             setTextColor(color(com.wynh.appapp.R.color.primary))
             setPadding(dp(20), 0, dp(20), 0)
         }
-        val container = LinearLayout(activity).apply {
+        val container = LinearLayout(uiContext).apply {
             orientation = LinearLayout.VERTICAL
             addView(toggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -377,7 +461,7 @@ class UpdateController(
             if (open) list.post {
                 var parent = container.parent
                 while (parent != null && parent !is androidx.core.widget.NestedScrollView) parent = parent.parent
-                val scroll = parent as? androidx.core.widget.NestedScrollView ?: return@post
+                val scroll = parent ?: return@post
                 val rect = android.graphics.Rect().also { container.getDrawingRect(it) }
                 scroll.offsetDescendantRectToMyCoords(container, rect)
                 val bottomAligned = rect.bottom - scroll.height
@@ -397,8 +481,9 @@ class UpdateController(
      */
     internal fun showUpdateDialog(title: String, message: CharSequence, primary: Action?, secondary: Action? = null,
                                  dismissLabel: String? = activity.getString(android.R.string.cancel),
-                                 content: android.view.View? = null, footer: CharSequence? = null, onDismissed: () -> Unit = {}): android.app.Dialog {
-        val dialog = android.app.Dialog(activity, com.google.android.material.R.style.ThemeOverlay_Material3_MaterialAlertDialog)
+                                 content: android.view.View? = null, footer: CharSequence? = null,
+                                 showAutoCheck: Boolean = false, onDismissed: () -> Unit = {}): android.app.Dialog {
+        val dialog = android.app.Dialog(uiContext, com.google.android.material.R.style.ThemeOverlay_Material3_MaterialAlertDialog)
         dialog.setContentView(com.wynh.appapp.R.layout.dialog_update_review)
         dialog.window?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
         dialog.findViewById<android.widget.TextView>(com.wynh.appapp.R.id.update_review_title).text = title
@@ -411,6 +496,14 @@ class UpdateController(
             }
         }
         if (footer != null) dialog.findViewById<android.widget.TextView>(com.wynh.appapp.R.id.update_review_footer).apply { text = footer; visibility = android.view.View.VISIBLE }
+        if (showAutoCheck) {
+            val settings = AppSettingsManager(activity)
+            dialog.findViewById<android.view.View>(com.wynh.appapp.R.id.update_review_auto_check_group)?.visibility = android.view.View.VISIBLE
+            dialog.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(com.wynh.appapp.R.id.update_review_auto_check)?.apply {
+                isChecked = settings.autoCheckUpdates
+                setOnCheckedChangeListener { _, checked -> settings.autoCheckUpdates = checked }
+            }
+        }
         dialog.findViewById<android.widget.Button>(com.wynh.appapp.R.id.update_review_confirm).apply {
             if (primary == null) visibility = android.view.View.GONE
             else { text = primary.label; setOnClickListener { primary.run(dialog) } }
@@ -422,7 +515,12 @@ class UpdateController(
             if (dismissLabel == null) visibility = android.view.View.GONE
             else { text = dismissLabel; setOnClickListener { dialog.dismiss() } }
         }
-        dialog.setOnDismissListener { onDismissed() }
+        activeDialogs++
+        dialog.setOnDismissListener {
+            onDismissed()
+            activeDialogs = maxOf(0, activeDialogs - 1)
+            finishFlow()
+        }
         dialog.show()
         return dialog
     }

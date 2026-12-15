@@ -442,3 +442,155 @@ export function initTip() {
   $('btn-show-tip').onclick = () => { store.resetTip(); showTip(); };
   if (!store.tipDismissed()) showTip();
 }
+
+// --- Settings tab ---
+
+const colorSchemeQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
+
+function resolveThemeValue(mode) {
+  if (mode === 'light' || mode === 'dark') return mode;
+  return colorSchemeQuery?.matches ? 'dark' : 'light';
+}
+
+export function currentThemePayload() {
+  const mode = store.theme();
+  return { theme: resolveThemeValue(mode), followSystem: mode === 'system' };
+}
+
+export function applyTheme(mode = store.theme()) {
+  const resolved = resolveThemeValue(mode);
+  document.documentElement.dataset.theme = resolved;
+  document.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+    const active = btn.dataset.themeMode === mode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  bridge.hostSettings.syncTheme(resolved, mode === 'system');
+}
+
+export async function refreshHostSettings() {
+  const aiList = $('settings-ai-providers');
+  const aiFallback = $('settings-ai-fallback');
+  const aiStatus = $('settings-ai-status');
+  const notifBtn = $('settings-btn-notifications');
+  const notifBadge = $('settings-notif-badge');
+  const backupBtn = $('settings-btn-backup');
+  const permBtn = $('settings-btn-permissions');
+  const deviceStatus = $('settings-device-status');
+  const updatesCard = $('settings-updates-card');
+  const updatesLabel = $('settings-updates-label');
+  const updatesBadge = $('settings-updates-badge');
+  const updatesNote = $('settings-updates-note');
+
+  if (bridge.hostSettings.available) {
+    try {
+      const status = await bridge.hostSettings.status();
+      if (deviceStatus) deviceStatus.hidden = true;
+
+      if (aiList) {
+        aiList.textContent = '';
+        for (const p of status.providers || []) {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'settings-row';
+          const name = document.createElement('span');
+          name.textContent = p.canAdd && !p.connected ? `Add ${p.name}` : p.name;
+          const badge = document.createElement('span');
+          const activeChoice = status.active === p.id || (status.active === 'combined' && p.enabled);
+          badge.className = `settings-badge${p.enabled ? ' active' : ''}`;
+          badge.textContent = activeChoice && p.enabled
+            ? 'Active'
+            : p.enabled ? 'Enabled' : p.connected ? 'Hidden' : 'Set up';
+          row.append(name, badge);
+          row.onclick = () => bridge.hostSettings.openProvider(p.id, currentThemePayload()).catch((err) => toast(err.message));
+          aiList.appendChild(row);
+        }
+      }
+      if (aiFallback) aiFallback.hidden = true;
+      if (aiStatus) {
+        const hasEnabled = (status.providers || []).some((p) => p.enabled);
+        aiStatus.textContent = hasEnabled
+          ? (status.aiGranted ? 'Connected providers are available to this app.' : 'Connected providers will ask for per-app AI access when used.')
+          : 'Choose a provider above to connect or enable it for this app.';
+      }
+
+      if (notifBtn) {
+        notifBtn.hidden = !status.notifications;
+        notifBtn.onclick = () => bridge.hostSettings.openNotifications(currentThemePayload()).catch((err) => toast(err.message));
+      }
+      if (notifBadge) {
+        const ok = bridge.hasNotificationPermission() && (!bridge.canScheduleWhileClosed || bridge.canScheduleExactly());
+        notifBadge.textContent = ok ? 'Ready' : 'Action needed';
+        notifBadge.className = `settings-badge${ok ? ' active' : ''}`;
+      }
+      if (backupBtn) {
+        backupBtn.hidden = !status.backup;
+        backupBtn.onclick = () => bridge.hostSettings.openBackup(currentThemePayload()).catch((err) => toast(err.message));
+      }
+      if (permBtn) {
+        permBtn.hidden = !status.permissions;
+        permBtn.onclick = () => bridge.hostSettings.openPermissions(currentThemePayload()).catch((err) => toast(err.message));
+      }
+    } catch (err) {
+      if (aiStatus) aiStatus.textContent = err.message || 'Host settings could not be loaded.';
+    }
+  } else {
+    if (aiList) aiList.textContent = '';
+    const canFallbackAi = await bridge.ai.settingsSupported?.().catch(() => false);
+    if (aiFallback) {
+      aiFallback.hidden = !canFallbackAi;
+      aiFallback.onclick = () => bridge.ai.openSettings().catch((err) => toast(err.message));
+    }
+    if (aiStatus) {
+      aiStatus.textContent = canFallbackAi
+        ? 'Open host AI settings above to manage connections.'
+        : 'Host AI settings are unavailable in browser previews.';
+    }
+    if (notifBtn) {
+      const canOpenNotifs = bridge.isNative;
+      notifBtn.hidden = !canOpenNotifs;
+      notifBtn.onclick = () => bridge.openNotificationSettings();
+    }
+    if (backupBtn) backupBtn.hidden = true;
+    if (permBtn) permBtn.hidden = true;
+    if (deviceStatus) deviceStatus.hidden = bridge.isNative;
+  }
+
+  if (updatesCard) {
+    updatesCard.hidden = !bridge.updates.available;
+    if (bridge.updates.available) {
+      const uStatus = await bridge.updates.status().catch(() => null);
+      if (updatesLabel) {
+        updatesLabel.textContent = uStatus?.version ? `Version ${uStatus.version}` : 'Check for updates';
+      }
+      const hasUpdate = Boolean(uStatus?.availableVersion || uStatus?.hostAvailableVersion);
+      if (updatesBadge) {
+        updatesBadge.hidden = !hasUpdate;
+        updatesBadge.textContent = uStatus?.availableVersion
+          ? `Update ${uStatus.availableVersion}`
+          : 'App² update';
+      }
+      if (updatesNote) {
+        updatesNote.textContent = uStatus?.linked && uStatus.source
+          ? `Update source: ${uStatus.source}`
+          : 'Opens native App² update review or source linking.';
+      }
+      const btn = $('settings-btn-updates');
+      if (btn) btn.onclick = () => bridge.updates.open().catch((err) => toast(err.message));
+    }
+  }
+}
+
+export function initSettings() {
+  document.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+    btn.onclick = () => {
+      const mode = store.setTheme(btn.dataset.themeMode);
+      applyTheme(mode);
+    };
+  });
+  colorSchemeQuery?.addEventListener('change', () => {
+    if (store.theme() === 'system') applyTheme('system');
+  });
+  applyTheme(store.theme());
+  refreshHostSettings();
+}

@@ -78,12 +78,17 @@ class GitHubUpdateDownloaderTest {
     }
     @Test fun lingoMageRequirement4IsSupportedByCurrentHostLevel() {
         val level = HostCompatibility.LEVEL.toLong()
-        assertEquals(11L, level)
+        assertEquals(12L, level)
         assertEquals(commit, downloaderFor(4).download(source, level).commit)
         assertEquals(commit, downloaderFor(11).download(source, level).commit)
+        assertEquals(commit, downloaderFor(12).download(source, level).commit)
     }
     @Test fun unsupportedHostLevelIsRejectedBeforeStaging() {
-        assertThrows(IllegalArgumentException::class.java) { downloaderFor(12).download(source, 11) }
+        val error = assertThrows(IncompatibleHostException::class.java) {
+            downloaderFor(13).download(source, 12)
+        }
+        assertEquals(13L, error.required)
+        assertEquals(12L, error.supported)
         assertTrue(temp.root.listFiles()!!.isEmpty())
     }
     @Test fun rejectsRedirectsOversizedFilesAndUnsupportedHost() {
