@@ -600,7 +600,7 @@ export async function refreshHostSettings() {
           ? 'No services added'
           : enabledNames.length
             ? `${enabledNames.join(', ')} · available`
-            : `${connectedNames.join(', ')} · hidden from apps`;
+            : `${connectedNames.join(', ')} · hidden from this app`;
       }
       if (aiHeader) aiHeader.disabled = false;
       paintAiShell(connectedRows.length);

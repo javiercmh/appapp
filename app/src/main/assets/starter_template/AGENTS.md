@@ -218,8 +218,9 @@ updates (`updates`). The host owns provider credentials, routing, model requests
 settings, permission grants, and completed response text. Subapps expose host-managed AI
 providers, theme sync, notifications, cross-platform JSON data backup, permissions, and update
 review inside their own Settings UI through `hostSettings` and `updates`, with `ai.openSettings()` as
-the fallback on compatibility level 11 hosts; manage global fallback AI exposure in the App² library's
-Settings → AI when needed. Subapps receive model choices and completed response text only. AI requests
+the fallback on compatibility level 11 hosts, and each subapp's library menu → AI services also opens
+that subapp's own AI configuration. AI services are strictly isolated per subapp; subapps never
+see or use another subapp's connections, and receive model choices and completed response text only. AI requests
 require the bound app origin and may continue while the app is in the background.
 
 - Keep `index.html` and `manifest.json` at the package root. If `main` points elsewhere, keep it

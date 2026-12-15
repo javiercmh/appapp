@@ -36,6 +36,7 @@ class EncryptedApiKeyStore(
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key()); cipher.updateAAD(aad)
             val bytes = byteArrayOf(1) + cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            file.baseFile.parentFile?.mkdirs()
             val stream = file.startWrite()
             try { stream.write(bytes); file.finishWrite(stream) }
             catch (e: Exception) { file.failWrite(stream); throw e }
@@ -43,7 +44,7 @@ class EncryptedApiKeyStore(
     }
     @Synchronized fun reset() {
         file.delete()
-        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(keyAlias)
+        runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(keyAlias) }
     }
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -61,7 +62,7 @@ class EncryptedApiKeyStore(
         val GEMINI_AAD = "AppApp Gemini key v1".toByteArray()
         const val CLAUDE_ALIAS = "appapp.claude.key.v1"
         val CLAUDE_AAD = "AppApp Claude key v1".toByteArray()
-        private const val ALIAS = "appapp.openrouter.key.v1"
-        private val AAD = "AppApp OpenRouter key v1".toByteArray()
+        internal const val ALIAS = "appapp.openrouter.key.v1"
+        internal val AAD = "AppApp OpenRouter key v1".toByteArray()
     }
 }

@@ -46,7 +46,7 @@ class AiProviderRegistry(
     fun provider(id: String): AiProvider = providers.firstOrNull { it.id == id }
         ?: throw ApiFailure(ApiFailure.Kind.PROVIDER, "Unsupported provider.")
     private fun requireExposed(id: String) {
-        if (id != exposure) throw ApiFailure(ApiFailure.Kind.PROVIDER, "This provider is not available to subapps. Review App² Settings → AI.")
+        if (id != exposure) throw ApiFailure(ApiFailure.Kind.PROVIDER, "This provider is not available to this app. Review this app's AI settings.")
     }
     private fun filterModels(p: AiProvider, raw: List<ModelChoice>): List<ModelChoice> {
         val allowed = allowedModels(p.id)?.takeIf { it.isNotEmpty() } ?: return raw
@@ -55,7 +55,7 @@ class AiProviderRegistry(
         if (filtered.isEmpty() && raw.isNotEmpty()) {
             throw ApiFailure(
                 ApiFailure.Kind.INVALID_REQUEST,
-                "None of the selected models for ${p.name} are currently available. Review App² Settings → AI."
+                "None of the selected models for ${p.name} are currently available. Review this app's AI settings."
             )
         }
         return filtered
@@ -70,7 +70,7 @@ class AiProviderRegistry(
             }.also { _ -> requireExposed(id); requireConnected(p) }
         }
         val connected = providers.filter { it.connected() && providerEnabled(it.id) }
-        if (connected.isEmpty()) throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Enable an AI provider in App² Settings → AI.")
+        if (connected.isEmpty()) throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Enable an AI service in this app's settings.")
         // A provider failure remains visible; never silently hide its catalog.
         val models = connected.flatMap { p -> filterModels(p, p.inference.models()).map { model ->
             model.copy(
@@ -83,7 +83,7 @@ class AiProviderRegistry(
         requireExposed(id)
         connected.forEach { p ->
             requireConnected(p)
-            if (!providerEnabled(p.id)) throw ApiFailure(ApiFailure.Kind.PROVIDER, "This provider is not available to subapps. Review App² Settings → AI.")
+            if (!providerEnabled(p.id)) throw ApiFailure(ApiFailure.Kind.PROVIDER, "This provider is not available to this app. Review this app's AI settings.")
         }
         return models
     }
@@ -93,7 +93,7 @@ class AiProviderRegistry(
             val parts = model.split(':', limit = 3)
             if (parts.size != 3 || parts[0] != "v1") invalidModel()
             val p = provider(parts[1])
-            if (!providerEnabled(p.id)) throw ApiFailure(ApiFailure.Kind.PROVIDER, "This provider is not available to subapps. Review App² Settings → AI.")
+            if (!providerEnabled(p.id)) throw ApiFailure(ApiFailure.Kind.PROVIDER, "This provider is not available to this app. Review this app's AI settings.")
             val decoded = runCatching { String(Base64.getUrlDecoder().decode(parts[2]), Charsets.UTF_8) }.getOrElse { invalidModel() }
             if (decoded.isBlank() || combinedId(p.id, decoded) != model) invalidModel()
             ModelRoute(p, decoded)
@@ -104,7 +104,7 @@ class AiProviderRegistry(
         return route
     }
     private fun requireConnected(p: AiProvider) {
-        if (!p.connected()) throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Connect ${p.name} in App² Settings → AI.")
+        if (!p.connected()) throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Connect ${p.name} in this app's AI settings.")
     }
     companion object {
         val modes = listOf("chatgpt", "openrouter", "gemini", "claude", "custom", "combined")

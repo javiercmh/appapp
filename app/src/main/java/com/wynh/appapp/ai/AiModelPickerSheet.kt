@@ -40,7 +40,7 @@ object AiModelPickerSheet {
 
     fun show(
         activity: ComponentActivity,
-        ai: AppAiManager,
+        ai: SubappAiScope,
         providerId: String,
         providerName: String,
         uiContext: android.content.Context = activity,
@@ -77,9 +77,9 @@ object AiModelPickerSheet {
             val pickedSlugs = picked.mapTo(mutableSetOf()) { it.slug }
             val q = query.trim()
             val searching = q.isNotEmpty()
-            // With nothing picked, subapps see every model and the catalog stands alone.
+            // With nothing picked, this app sees every model and the catalog stands alone.
             if (!searching && picked.isNotEmpty()) {
-                add(Row.Label("Shown in subapps"))
+                add(Row.Label("Shown in this app"))
                 picked.forEach { add(Row.Picked(it)) }
                 add(Row.Label("All models"))
             }

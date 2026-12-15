@@ -397,7 +397,7 @@ class SubappLibraryActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.auth?.setForeground(true)
+        (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.setForeground(this, true)
         if (rowsReady) refreshRows()
         refreshSettingsPermissions?.invoke()
     }
@@ -436,7 +436,7 @@ class SubappLibraryActivity : AppCompatActivity() {
 
     override fun onPause() {
         finishReorder(commit = false)
-        (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.auth?.setForeground(false)
+        (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.setForeground(this, false)
         super.onPause()
     }
 
@@ -895,9 +895,7 @@ class SubappLibraryActivity : AppCompatActivity() {
             else openAppNotificationSettings()
         }
         refreshSettingsPermissions = { refreshNotificationsSection(); refreshBackupSummary() }
-        var aiSettingsJob: kotlinx.coroutines.Job? = null
         dialog.setOnDismissListener {
-            aiSettingsJob?.cancel()
             refreshSettingsPermissions = null
             librarySettingsDialog = null
         }
@@ -967,7 +965,6 @@ class SubappLibraryActivity : AppCompatActivity() {
             insets
         }
         ViewCompat.requestApplyInsets(settingsRoot)
-        aiSettingsJob = com.wynh.appapp.ai.AiSettingsController.bind(this, dialog)
     }
 
     private fun progressBody(detail: String): View =
@@ -1108,6 +1105,14 @@ class SubappLibraryActivity : AppCompatActivity() {
                     popup.dismiss()
                     if (!AppIdentityManager(this@SubappLibraryActivity, record).requestInstall())
                         Toast.makeText(this@SubappLibraryActivity, R.string.shortcut_request_failed, Toast.LENGTH_LONG).show()
+                }
+                content.findViewById<View>(R.id.ai_services_app).setOnClickListener {
+                    popup.dismiss()
+                    com.wynh.appapp.ai.AiSettingsScreen.show(
+                        this@SubappLibraryActivity,
+                        record.id,
+                        title = getString(R.string.ai_settings_title_for, name)
+                    )
                 }
                 content.findViewById<View>(R.id.permissions_app).setOnClickListener { popup.dismiss(); showPermissions(record, name) }
                 content.findViewById<View>(R.id.backup_app).setOnClickListener { popup.dismiss(); showAppBackup(record, name) }

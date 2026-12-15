@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The AI services card: Settings → AI in the library, and the AI sheet a subapp opens with ai.openSettings(). Bound by AiSettingsController. -->
+<!-- Per-subapp AI services card shown over a subapp or from its library menu. Bound by AiSettingsController. -->
 <merge xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -139,7 +139,7 @@
                             android:id="@+id/settings_switch_chatgpt_enabled"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:contentDescription="Make ChatGPT available to subapps"
+                            android:contentDescription="Make ChatGPT available to this app"
                             android:visibility="gone" />
 
                         <ImageButton
@@ -158,7 +158,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:accessibilityLiveRegion="polite"
-                        android:text="Connect your account to use AI in your apps."
+                        android:text="Connect your account to use AI in this app."
                         android:textColor="@color/on_surface_muted"
                         android:textSize="13sp" />
 
@@ -279,7 +279,7 @@
                             android:id="@+id/settings_switch_openrouter_enabled"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:contentDescription="Make OpenRouter available to subapps" />
+                            android:contentDescription="Make OpenRouter available to this app" />
 
                         <ImageButton
                             android:id="@+id/settings_btn_openrouter_more"
@@ -421,7 +421,7 @@
                             android:id="@+id/settings_switch_gemini_enabled"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:contentDescription="Make Gemini available to subapps" />
+                            android:contentDescription="Make Gemini available to this app" />
 
                         <ImageButton
                             android:id="@+id/settings_btn_gemini_more"
@@ -492,7 +492,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Uses Google AI Studio's OpenAI-compatible API. Prompts from your apps are sent to Google, which applies its own quota, billing and privacy terms."
+                        android:text="Uses Google AI Studio's OpenAI-compatible API. Prompts from this app are sent to Google, which applies its own quota, billing and privacy terms."
                         android:textColor="@color/on_surface_muted"
                         android:textSize="12sp" />
 
@@ -555,7 +555,7 @@
                             android:id="@+id/settings_switch_claude_enabled"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:contentDescription="Make Claude available to subapps" />
+                            android:contentDescription="Make Claude available to this app" />
 
                         <ImageButton
                             android:id="@+id/settings_btn_claude_more"
@@ -626,7 +626,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Uses the Claude API. Prompts from your apps are sent to Anthropic, which applies its own billing and privacy terms."
+                        android:text="Uses the Claude API. Prompts from this app are sent to Anthropic, which applies its own billing and privacy terms."
                         android:textColor="@color/on_surface_muted"
                         android:textSize="12sp" />
 

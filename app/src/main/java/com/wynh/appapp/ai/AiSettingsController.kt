@@ -33,8 +33,8 @@ import java.util.WeakHashMap
 object AiSettingsController {
     const val CUSTOM_ADD_ID = "custom:new"
 
-    /** Whether the AI card is expanded; kept for the process so reopening Settings keeps the choice. */
-    private var expanded = false
+    /** Whether the AI card is expanded per subapp; kept for the process so reopening Settings keeps the choice. */
+    private val expandedByApp = HashMap<String, Boolean>()
     private val openFocused = WeakHashMap<ComponentActivity, Dialog>()
 
     /** One service row in the AI card. A service is listed only once it is added (or being added). */
@@ -49,24 +49,29 @@ object AiSettingsController {
     )
 
     /**
-     * Binds the AI card in [dialog]. [expand] opens it and, with no service added yet, goes straight to the
-     * service picker (used when a subapp asked for this screen); call it after [dialog] is shown so the
-     * picker appears above it.
+     * Binds the AI card in [dialog] for [appId]. [expand] opens it and, with no service added yet,
+     * goes straight to the service picker; call it after [dialog] is shown so the picker appears above it.
      */
-    fun bind(activity: ComponentActivity, dialog: Dialog, expand: Boolean = false): Job? {
-        val ai = (activity.application as AppAiApplication).ai
-        if (expand) expanded = true
+    fun bind(
+        activity: ComponentActivity,
+        dialog: Dialog,
+        appId: String,
+        expand: Boolean = false,
+        uiContext: android.content.Context = activity
+    ): Job? {
+        val ai = (activity.application as AppAiApplication).ai.forApp(appId)
+        if (expand) expandedByApp[appId] = true
         dialog.findViewById<TextView>(R.id.settings_tv_ai_status) ?: return null
         val pending = mutableSetOf<String>()
-        val chatGpt = bindChatGpt(activity, dialog, pending)
+        val chatGpt = bindChatGpt(activity, ai, dialog, pending, uiContext = uiContext)
         val services = listOf(
             chatGpt,
-            bindOpenRouter(activity, dialog),
-            bindGemini(activity, dialog),
-            bindClaude(activity, dialog),
-            bindCustomEndpoints(activity, dialog)
+            bindOpenRouter(activity, ai, dialog, uiContext = uiContext),
+            bindGemini(activity, ai, dialog, uiContext = uiContext),
+            bindClaude(activity, ai, dialog, uiContext = uiContext),
+            bindCustomEndpoints(activity, ai, dialog, uiContext = uiContext)
         )
-        val renderShell = bindShell(activity, dialog, services, pending, openPicker = expand)
+        val renderShell = bindShell(activity, ai, dialog, services, pending, openPicker = expand, uiContext = uiContext)
         return activity.lifecycleScope.launch {
             ai.connectionChanges.collect {
                 services.forEach { it.render() }
@@ -76,18 +81,19 @@ object AiSettingsController {
     }
 
     /**
-     * Opens focused settings for a single [providerId] over a subapp. Unconnected API-key providers
+     * Opens focused settings for a single [providerId] of [appId] over a subapp. Unconnected API-key providers
      * and adding another custom endpoint jump straight into their verify-and-save form.
      */
     fun showProviderDialog(
         activity: ComponentActivity,
+        appId: String,
         providerId: String,
         uiContext: android.content.Context = activity,
         onClosed: () -> Unit
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         if (openFocused[activity]?.isShowing == true) return
-        val ai = (activity.application as AppAiApplication).ai
+        val ai = (activity.application as AppAiApplication).ai.forApp(appId)
         val notifyClosed = { activity.window.decorView.post(onClosed) }
 
         if (providerId == CUSTOM_ADD_ID || (providerId == CustomEndpoint.LEGACY_ID && ai.customEndpoint(CustomEndpoint.LEGACY_ID) == null)) {
@@ -140,11 +146,11 @@ object AiSettingsController {
 
         val onRemoved: () -> Unit = { if (dialog.isShowing) dialog.dismiss() }
         val service = when (groupKey) {
-            "chatgpt" -> bindChatGpt(activity, dialog, mutableSetOf(), uiContext = uiContext)
-            "openrouter" -> bindOpenRouter(activity, dialog, onRemoved, uiContext = uiContext)
-            "gemini" -> bindGemini(activity, dialog, onRemoved, uiContext = uiContext)
-            "claude" -> bindClaude(activity, dialog, onRemoved, uiContext = uiContext)
-            else -> bindCustomEndpoints(activity, dialog, onlyEndpointId = providerId, onRemoved = onRemoved, uiContext = uiContext)
+            "chatgpt" -> bindChatGpt(activity, ai, dialog, mutableSetOf(), uiContext = uiContext)
+            "openrouter" -> bindOpenRouter(activity, ai, dialog, onRemoved, uiContext = uiContext)
+            "gemini" -> bindGemini(activity, ai, dialog, onRemoved, uiContext = uiContext)
+            "claude" -> bindClaude(activity, ai, dialog, onRemoved, uiContext = uiContext)
+            else -> bindCustomEndpoints(activity, ai, dialog, onlyEndpointId = providerId, onRemoved = onRemoved, uiContext = uiContext)
         }
         hideTrailingDivider(service.group)
 
@@ -194,11 +200,11 @@ object AiSettingsController {
 
     private fun bindChatGpt(
         activity: ComponentActivity,
+        ai: SubappAiScope,
         dialog: Dialog,
         pending: MutableSet<String>,
         uiContext: android.content.Context = activity
     ): Service {
-        val ai = (activity.application as AppAiApplication).ai
         val status = dialog.findViewById<TextView>(R.id.settings_tv_ai_status)
         val connection = dialog.findViewById<TextView>(R.id.settings_tv_ai_connection)
         val primary = dialog.findViewById<MaterialButton>(R.id.settings_btn_ai_signin)
@@ -220,7 +226,7 @@ object AiSettingsController {
                 checking -> "Checking connection…"
                 state.phase != AuthPhase.IDLE -> "Connecting…"
                 connected && enabled -> "Connected"
-                connected -> "Hidden from apps"
+                connected -> "Hidden from this app"
                 active?.signedIn == true -> "Access unavailable"
                 active != null -> "Sign-in required"
                 else -> "Not connected"
@@ -232,7 +238,7 @@ object AiSettingsController {
                 connected -> active.label
                 active?.signedIn == true -> "Signed in, but ChatGPT plan usage is not enabled."
                 active != null -> "Sign in again to reconnect ${active.label}."
-                else -> "Connect your account to use AI in your apps."
+                else -> "Connect your account to use AI in this app."
             }
             primary.visibility = if (connected) View.GONE else View.VISIBLE
             primary.text = when {
@@ -296,7 +302,7 @@ object AiSettingsController {
         fun recoverCredentials() {
             MaterialAlertDialogBuilder(uiContext)
                 .setTitle("Reset saved ChatGPT sign-in?")
-                .setMessage("This clears AppApp’s saved ChatGPT accounts and tokens from this device. It does not revoke access at ChatGPT.")
+                .setMessage("This clears this app’s saved ChatGPT sign-in from this device. It does not revoke access at ChatGPT.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Reset credentials") { _, _ -> activity.lifecycleScope.launch {
                     ai.cancelProvider("chatgpt")
@@ -342,7 +348,7 @@ object AiSettingsController {
 
     private fun openGeminiEntry(
         activity: ComponentActivity,
-        ai: AppAiManager,
+        ai: SubappAiScope,
         uiContext: android.content.Context = activity,
         onSaved: (String) -> Unit,
         onClosed: () -> Unit
@@ -365,11 +371,11 @@ object AiSettingsController {
 
     private fun bindGemini(
         activity: ComponentActivity,
+        ai: SubappAiScope,
         dialog: Dialog,
         onRemoved: (() -> Unit)? = null,
         uiContext: android.content.Context = activity
     ): Service {
-        val ai = (activity.application as AppAiApplication).ai
         val status = dialog.findViewById<TextView>(R.id.settings_tv_gemini_status)
         val modelsRow = dialog.findViewById<View>(R.id.settings_row_gemini_models)
         val modelsSummary = dialog.findViewById<TextView>(R.id.settings_tv_gemini_models_summary)
@@ -393,7 +399,7 @@ object AiSettingsController {
                 busy -> "Checking connection…"
                 ai.geminiRestoring -> "Connecting…"
                 ai.geminiConnected && enabled -> "Connected"
-                ai.geminiConnected -> "Hidden from apps"
+                ai.geminiConnected -> "Hidden from this app"
                 else -> "Not connected"
             }
             connection.setTextColor(ContextCompat.getColor(uiContext,
@@ -447,7 +453,7 @@ object AiSettingsController {
 
     private fun openClaudeEntry(
         activity: ComponentActivity,
-        ai: AppAiManager,
+        ai: SubappAiScope,
         uiContext: android.content.Context = activity,
         onSaved: (String) -> Unit,
         onClosed: () -> Unit
@@ -470,11 +476,11 @@ object AiSettingsController {
 
     private fun bindClaude(
         activity: ComponentActivity,
+        ai: SubappAiScope,
         dialog: Dialog,
         onRemoved: (() -> Unit)? = null,
         uiContext: android.content.Context = activity
     ): Service {
-        val ai = (activity.application as AppAiApplication).ai
         val status = dialog.findViewById<TextView>(R.id.settings_tv_claude_status)
         val modelsRow = dialog.findViewById<View>(R.id.settings_row_claude_models)
         val modelsSummary = dialog.findViewById<TextView>(R.id.settings_tv_claude_models_summary)
@@ -498,7 +504,7 @@ object AiSettingsController {
                 busy -> "Checking connection…"
                 ai.claudeRestoring -> "Connecting…"
                 ai.claudeConnected && enabled -> "Connected"
-                ai.claudeConnected -> "Hidden from apps"
+                ai.claudeConnected -> "Hidden from this app"
                 else -> "Not connected"
             }
             connection.setTextColor(ContextCompat.getColor(uiContext,
@@ -552,7 +558,7 @@ object AiSettingsController {
 
     private fun openCustomEntry(
         activity: ComponentActivity,
-        ai: AppAiManager,
+        ai: SubappAiScope,
         existing: CustomEndpoint?,
         uiContext: android.content.Context = activity,
         onSaved: (id: String, message: String) -> Unit,
@@ -607,12 +613,12 @@ object AiSettingsController {
 
     private fun bindCustomEndpoints(
         activity: ComponentActivity,
+        ai: SubappAiScope,
         dialog: Dialog,
         onlyEndpointId: String? = null,
         onRemoved: (() -> Unit)? = null,
         uiContext: android.content.Context = activity
     ): Service {
-        val ai = (activity.application as AppAiApplication).ai
         val container = dialog.findViewById<android.widget.LinearLayout>(R.id.settings_group_custom)
         val busyIds = mutableSetOf<String>()
         val feedbackById = mutableMapOf<String, String>()
@@ -681,7 +687,7 @@ object AiSettingsController {
                     connection.text = when {
                         isBusy -> "Checking connection…"
                         enabled -> "Connected"
-                        else -> "Hidden from apps"
+                        else -> "Hidden from this app"
                     }
                     connection.setTextColor(ContextCompat.getColor(uiContext,
                         if (!isBusy && enabled) R.color.accent_green else R.color.on_surface_muted))
@@ -736,7 +742,7 @@ object AiSettingsController {
 
     private fun openOpenRouterEntry(
         activity: ComponentActivity,
-        ai: AppAiManager,
+        ai: SubappAiScope,
         uiContext: android.content.Context = activity,
         onSaved: (String) -> Unit,
         onClosed: () -> Unit
@@ -759,11 +765,11 @@ object AiSettingsController {
 
     private fun bindOpenRouter(
         activity: ComponentActivity,
+        ai: SubappAiScope,
         dialog: Dialog,
         onRemoved: (() -> Unit)? = null,
         uiContext: android.content.Context = activity
     ): Service {
-        val ai = (activity.application as AppAiApplication).ai
         val status = dialog.findViewById<TextView>(R.id.settings_tv_openrouter_status)
         val modelsRow = dialog.findViewById<View>(R.id.settings_row_openrouter_models)
         val modelsSummary = dialog.findViewById<TextView>(R.id.settings_tv_openrouter_models_summary)
@@ -788,7 +794,7 @@ object AiSettingsController {
                 busy -> "Checking connection…"
                 ai.openRouterRestoring -> "Connecting…"
                 ai.openRouterConnected && enabled -> "Connected"
-                ai.openRouterConnected -> "Hidden from apps"
+                ai.openRouterConnected -> "Hidden from this app"
                 else -> "Not connected"
             }
             connection.setTextColor(ContextCompat.getColor(uiContext,
@@ -1002,13 +1008,13 @@ object AiSettingsController {
     /** Collapsible card shell: summary header, the list of added services and the "Add AI service" menu. */
     private fun bindShell(
         activity: ComponentActivity,
+        ai: SubappAiScope,
         dialog: Dialog,
         services: List<Service>,
         pending: MutableSet<String>,
         openPicker: Boolean = false,
         uiContext: android.content.Context = activity
     ): () -> Unit {
-        val ai = (activity.application as AppAiApplication).ai
         val header = dialog.findViewById<View>(R.id.settings_ai_header)
         val summary = dialog.findViewById<TextView>(R.id.settings_tv_ai_summary)
         val chevron = dialog.findViewById<ImageView>(R.id.settings_iv_ai_chevron)
@@ -1020,7 +1026,7 @@ object AiSettingsController {
             add.visibility = if (services.any { it.canAddMore() }) View.VISIBLE else View.GONE
             add.text = "Add another service"
             // With nothing added there is nothing to expand: the header shows "+" and opens the Add menu.
-            val open = expanded && shown.isNotEmpty()
+            val open = expandedByApp[ai.appId] == true && shown.isNotEmpty()
             body.visibility = if (open) View.VISIBLE else View.GONE
             chevron.setImageResource(when {
                 shown.isEmpty() -> R.drawable.ic_add
@@ -1039,8 +1045,8 @@ object AiSettingsController {
                 restoring -> "Checking saved services…"
                 shown.isEmpty() -> "No services added"
                 connected.isEmpty() -> "${waiting.joinToString()} · not connected yet"
-                enabled.isEmpty() -> "${connected.joinToString()} · hidden from apps"
-                else -> "${enabled.joinToString()} · available to your apps"
+                enabled.isEmpty() -> "${connected.joinToString()} · hidden from this app"
+                else -> "${enabled.joinToString()} · available to this app"
             } + if (connected.isNotEmpty() && waiting.isNotEmpty()) "\n${waiting.joinToString()} needs attention" else ""
             header.contentDescription = "AI services, ${summary.text}. " + when {
                 shown.isEmpty() -> "Add a service"
@@ -1072,7 +1078,7 @@ object AiSettingsController {
                 row.root.setOnClickListener {
                     picker.dismiss()
                     pending += service.id
-                    expanded = true
+                    expandedByApp[ai.appId] = true
                     render()
                     service.start()
                 }
@@ -1081,7 +1087,7 @@ object AiSettingsController {
         }
         header.setOnClickListener {
             if (services.none { it.added() }) showProviderPicker()
-            else { expanded = !expanded; render() }
+            else { expandedByApp[ai.appId] = !(expandedByApp[ai.appId] == true); render() }
         }
         add.setOnClickListener { showProviderPicker() }
         if (openPicker && services.none { it.added() }) showProviderPicker()

@@ -78,10 +78,10 @@ interface RuntimeHost {
     val supportsAiSettings: Boolean get() = false
 
     /**
-     * Shows the host's AI provider settings over [activity]; only called when [supportsAiSettings].
+     * Shows the host's AI provider settings for [appId] over [activity]; only called when [supportsAiSettings].
      * [onClosed] runs once on the main thread when the user leaves that screen.
      */
-    fun openAiSettings(activity: ComponentActivity, onClosed: () -> Unit) {}
+    fun openAiSettings(activity: ComponentActivity, appId: String, onClosed: () -> Unit) {}
 
     /** Whether pages receive the unified `window.AppSettings` integrated-settings channel. */
     val supportsIntegratedSettings: Boolean get() = false

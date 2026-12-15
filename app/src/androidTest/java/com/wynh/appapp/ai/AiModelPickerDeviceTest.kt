@@ -32,22 +32,25 @@ class AiModelPickerDeviceTest : AiDeviceFixture() {
     private val slugs = ("gemini-4-neon gemini-4-hydrogen gemma-4-26b-a4b-it gemma-4-31b-it gemini-flash-latest " +
         "gemini-flash-lite-latest gemini-pro-latest gemini-2.5-pro gemini-2.5-flash gemini-2.5-flash-lite " +
         "gemini-2.0-flash gemini-2.0-flash-lite gemma-3-27b-it gemma-3-12b-it gemma-3-4b-it aqa").split(" ")
+    private lateinit var appId: String
+    private val appScope get() = manager.forApp(appId)
     private var original: List<String>? = null
 
     @Before fun installCatalog() {
-        original = manager.allowedModels("chatgpt")
-        manager.setAllowedModels("chatgpt", null)
+        appId = newApp("Picker App")
+        original = appScope.allowedModels("chatgpt")
+        appScope.setAllowedModels("chatgpt", null)
         useProvider(object : InferenceRepository by fake {
             override suspend fun models() = slugs.map { ModelChoice(it, it) }
         })
     }
 
-    @After fun restoreSelection() = manager.setAllowedModels("chatgpt", original)
+    @After fun restoreSelection() = appScope.setAllowedModels("chatgpt", original)
 
     private fun tap(description: String) = onView(withContentDescription(description)).perform(click())
 
     private fun withPicker(block: () -> Unit) = ActivityScenario.launch(SubappLibraryActivity::class.java).use { scenario ->
-        scenario.onActivity { AiModelPickerSheet.show(it, manager, "chatgpt", "Gemini") }
+        scenario.onActivity { AiModelPickerSheet.show(it, appScope, "chatgpt", "Gemini") }
         instrumentation.waitForIdleSync()
         SystemClock.sleep(600)
         block()
@@ -62,7 +65,7 @@ class AiModelPickerDeviceTest : AiDeviceFixture() {
     }
 
     @Test fun familyAddsAllItsModelsAndKeepsThemListed() = withPicker {
-        onView(withText("Shown in subapps")).check(doesNotExist())
+        onView(withText("Shown in this app")).check(doesNotExist())
         shot("empty")
         onView(withText("Gemma 4")).perform(click())
         onView(withText("gemma-4-31b-it")).perform(click())
@@ -72,7 +75,7 @@ class AiModelPickerDeviceTest : AiDeviceFixture() {
         onView(withContentDescription("Remove gemini-4-neon")).check(matches(isDisplayed()))
         onView(withContentDescription("Added")).check(matches(isDisplayed()))
         onView(withId(R.id.model_picker_save)).perform(click())
-        assertEquals(listOf("gemma-4-31b-it", "gemini-4-neon", "gemini-4-hydrogen"), manager.allowedModels("chatgpt"))
+        assertEquals(listOf("gemma-4-31b-it", "gemini-4-neon", "gemini-4-hydrogen"), appScope.allowedModels("chatgpt"))
     }
 
     @Test fun draggingReordersPickedModels() = withPicker {
@@ -85,7 +88,7 @@ class AiModelPickerDeviceTest : AiDeviceFixture() {
         SystemClock.sleep(600)
         shot("dragged")
         onView(withId(R.id.model_picker_save)).perform(click())
-        assertEquals(listOf("gemini-4-hydrogen", "gemini-4-neon"), manager.allowedModels("chatgpt"))
+        assertEquals(listOf("gemini-4-hydrogen", "gemini-4-neon"), appScope.allowedModels("chatgpt"))
     }
 
     @Test fun fullFamilyRemovesAllItsModels() = withPicker {
@@ -93,7 +96,7 @@ class AiModelPickerDeviceTest : AiDeviceFixture() {
         tap("Add all Gemma 4")
         tap("Remove all Gemini 4")
         onView(withId(R.id.model_picker_save)).perform(click())
-        assertEquals(listOf("gemma-4-26b-a4b-it", "gemma-4-31b-it"), manager.allowedModels("chatgpt"))
+        assertEquals(listOf("gemma-4-26b-a4b-it", "gemma-4-31b-it"), appScope.allowedModels("chatgpt"))
     }
 
     @Test fun familyAddsOnlySearchMatches() = withPicker {
@@ -102,6 +105,6 @@ class AiModelPickerDeviceTest : AiDeviceFixture() {
         tap("Add all Gemini 2.5")
         onView(withId(R.id.model_picker_search)).perform(closeSoftKeyboard())
         onView(withId(R.id.model_picker_save)).perform(click())
-        assertEquals(listOf("gemini-2.5-flash-lite"), manager.allowedModels("chatgpt"))
+        assertEquals(listOf("gemini-2.5-flash-lite"), appScope.allowedModels("chatgpt"))
     }
 }

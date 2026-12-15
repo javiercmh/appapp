@@ -15,7 +15,8 @@ import javax.crypto.spec.GCMParameterSpec
 class EncryptedCredentialStore(
     context: Context,
     private val keyAlias: String = ALIAS,
-    fileName: String = "appapp-chatgpt-credentials.enc"
+    fileName: String = "appapp-chatgpt-credentials.enc",
+    private val aad: ByteArray = AAD
 ) : CredentialStore {
     private val file = AtomicFile(java.io.File(context.noBackupFilesDir, fileName))
     private val gson = Gson()
@@ -23,14 +24,14 @@ class EncryptedCredentialStore(
     @Synchronized
     override fun read(): CredentialSnapshot {
         if (!file.baseFile.exists()) {
-            return CredentialSnapshot("urn:uuid:${UUID.randomUUID()}").also(::write)
+            return CredentialSnapshot("urn:uuid:${UUID.randomUUID()}")
         }
         try {
             val bytes = file.readFully()
             require(bytes.size in 30..1_048_576 && bytes[0].toInt() == 1)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(1, 13)))
-            cipher.updateAAD(AAD)
+            cipher.updateAAD(aad)
             val plain = cipher.doFinal(bytes.copyOfRange(13, bytes.size)).toString(Charsets.UTF_8)
             val result = gson.fromJson(plain, CredentialSnapshot::class.java)
             require(result.hostId.startsWith("urn:uuid:") && result.registrations.map { it.clientId }.distinct().size == result.registrations.size)
@@ -46,8 +47,9 @@ class EncryptedCredentialStore(
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key())
-            cipher.updateAAD(AAD)
+            cipher.updateAAD(aad)
             val encrypted = byteArrayOf(1) + cipher.iv + cipher.doFinal(gson.toJson(snapshot).toByteArray())
+            file.baseFile.parentFile?.mkdirs()
             val stream = file.startWrite()
             try { stream.write(encrypted); file.finishWrite(stream) } catch (e: Exception) { file.failWrite(stream); throw e }
         } catch (_: Exception) { throw AuthFailure("Credentials could not be saved securely. Please try sign-in again.") }
@@ -56,8 +58,10 @@ class EncryptedCredentialStore(
     @Synchronized
     override fun reset() {
         file.delete()
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        store.deleteEntry(keyAlias)
+        runCatching {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            store.deleteEntry(keyAlias)
+        }
     }
 
     private fun key(): SecretKey {
@@ -72,7 +76,7 @@ class EncryptedCredentialStore(
     }
 
     companion object {
-        private const val ALIAS = "appapp.chatgpt.credentials.v1"
-        private val AAD = "AppApp credentials v1".toByteArray()
+        internal const val ALIAS = "appapp.chatgpt.credentials.v1"
+        internal val AAD = "AppApp credentials v1".toByteArray()
     }
 }

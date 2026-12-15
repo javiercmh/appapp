@@ -55,26 +55,33 @@ class AiRequestNotificationDeviceTest {
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private val fake = Fake()
     private lateinit var repository: SubappRepository
-    private lateinit var originalRegistry: AiProviderRegistry
+    private val testRegistries = ConcurrentHashMap<String, AiProviderRegistry>()
     private val created = mutableListOf<String>()
-
-    private fun setRegistry(value: AiProviderRegistry) =
-        AppAiManager::class.java.getDeclaredField("registry").apply { isAccessible = true }.set(manager, value)
 
     @get:org.junit.Rule val testName = org.junit.rules.TestName()
 
     @Before fun install() {
         if (!testName.methodName.startsWith("backgroundedRequest"))
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
-        originalRegistry = manager.registry
-        setRegistry(AiProviderRegistry(listOf(AiProvider("chatgpt", "Fake", fake) { true }), "chatgpt"))
+        testRegistries.clear()
+        manager.testRegistryFactory = { appId, scope ->
+            testRegistries.computeIfAbsent(appId) {
+                AiProviderRegistry(
+                    listOf(AiProvider("chatgpt", "Fake", fake) { true }),
+                    "chatgpt",
+                    allowedModels = scope::allowedModels,
+                    providerEnabled = scope::isProviderEnabledForSubapps
+                )
+            }
+        }
         repository = SubappRepository(context).also { it.ensureMigrated() }
     }
 
     @After fun restore() {
         instrumentation.runOnMainSync { manager.cancelAll() }
+        manager.testRegistryFactory = null
+        testRegistries.clear()
         created.forEach { runCatching { repository.delete(it) } }
-        setRegistry(originalRegistry)
     }
 
     private fun newApp(name: String): String {

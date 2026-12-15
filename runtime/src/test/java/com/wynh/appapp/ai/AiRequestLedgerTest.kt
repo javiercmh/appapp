@@ -14,7 +14,7 @@ class AiRequestLedgerTest {
         ledger.begin("other", AiRequestOwner("b", 2, "chatgpt", other))
         ledger.begin("complete", AiRequestOwner("c", 3, "openrouter", complete))
         ledger.finish(AiRequestResult("complete", text = "saved later", done = true)); complete.complete()
-        ledger.cancelProvider("openrouter")
+        ledger.cancelProvider("a", "openrouter")
         assertTrue(running.isCancelled); assertTrue(other.isActive)
         assertEquals("saved later", ledger.results["complete"]?.text)
         assertEquals("authentication", ledger.results["running"]?.errorCode)
@@ -33,7 +33,7 @@ class AiRequestLedgerTest {
         val queued = launch(start = CoroutineStart.LAZY) { lock.withLock { fail("Cancelled queued work must not run") } }
         ledger.begin("queued", AiRequestOwner("b", 2, "openrouter", Job())); ledger.bind("queued", queued); queued.start()
         yield(); assertEquals(2, ledger.activeRequestCount())
-        ledger.cancelProvider("openrouter"); queued.join()
+        ledger.cancelProvider("b", "openrouter"); queued.join()
         assertEquals(1, ledger.activeRequestCount())
         release.complete(Unit); first.join()
         lock.withLock { }
@@ -81,5 +81,20 @@ class AiRequestLedgerTest {
         ledger.cancel("id")
         val next = Job(); ledger.bind("id", next)
         assertTrue(next.isCancelled)
+    }
+
+    @Test fun `cancelling provider in one app leaves same provider running in other apps`() {
+        val ledger = AiRequestLedger()
+        val appA = Job(); val appB = Job(); val appADone = Job()
+        ledger.begin("a-run", AiRequestOwner("a", 1, "openrouter", appA))
+        ledger.begin("a-done", AiRequestOwner("a", 1, "openrouter", appADone))
+        ledger.finish(AiRequestResult("a-done", text = "keep", done = true)); appADone.complete()
+        ledger.begin("b-run", AiRequestOwner("b", 2, "openrouter", appB))
+        ledger.cancelProvider("a", "openrouter")
+        assertTrue(appA.isCancelled)
+        assertEquals("authentication", ledger.results["a-run"]?.errorCode)
+        assertEquals("keep", ledger.results["a-done"]?.text)
+        assertTrue(appB.isActive)
+        assertEquals(false, ledger.results["b-run"]?.done)
     }
 }

@@ -52,8 +52,8 @@ internal class AiRequestLedger {
     @Synchronized fun acknowledge(id: String) {
         if (results[id]?.done == true) { results.remove(id); owners.remove(id) }
     }
-    @Synchronized fun cancelProvider(providerId: String) {
-        owners.filter { (id, owner) -> owner.providerId == providerId && results[id]?.done == false }.forEach { (id, owner) ->
+    @Synchronized fun cancelProvider(appId: String, providerId: String) {
+        owners.filter { (id, owner) -> owner.appId == appId && owner.providerId == providerId && results[id]?.done == false }.forEach { (id, owner) ->
             owner.job.cancel()
             results[id] = AiRequestResult(id, error = "Provider connection changed. Start a new request when ready.", errorCode = "authentication", done = true)
         }

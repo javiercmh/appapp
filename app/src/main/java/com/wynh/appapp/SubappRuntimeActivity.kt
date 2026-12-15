@@ -228,7 +228,7 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
     override fun onResume() {
         runtimeSession?.resume()
         super.onResume()
-        (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.auth?.setForeground(true)
+        (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.setForeground(this, true)
         onPermissionUpdate?.invoke()
         activeRecord?.let { autoUpdateChecker?.renderBanner(it) }
         if (didInitialResume) {
@@ -291,7 +291,7 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
 
     override fun onPause() {
         runtimeSession?.pause()
-        (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.auth?.setForeground(false)
+        (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.setForeground(this, false)
         super.onPause()
     }
 

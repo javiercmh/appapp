@@ -150,7 +150,7 @@
     <string name="library_starter_demo_desc">A sample app for exploring App².</string>
     <string name="library_permissions">Permissions</string>
     <string name="library_permissions_title">Permissions for %1$s</string>
-    <string name="library_permission_ai">AI requests (prompts are sent to the AI provider selected in Settings → AI)</string>
+    <string name="library_permission_ai">AI requests (prompts are sent to this app’s configured AI services)</string>
     <string name="library_permission_notifications">Notifications and scheduled reminders</string>
     <string name="library_permission_network">Internet (contact other websites; apps without it can only use their own files; applies the next time the app opens)</string>
     <string name="library_import_offline_note">Imported apps run offline. Allow Internet in the app menu → Permissions if it needs it.</string>
@@ -315,8 +315,8 @@
     <string name="library_permission_ai_title">AI services</string>
     <string name="library_permission_notifications_title">Notifications</string>
     <string name="library_permission_internet_summary">Allow this app to connect online.</string>
-    <string name="library_permission_ai_summary">Allow this app to use the AI services set up in Settings.</string>
-    <string name="library_permission_ai_setup">Connect an AI service in Settings first.</string>
+    <string name="library_permission_ai_summary">Allow this app to use its configured AI services.</string>
+    <string name="library_permission_ai_setup">Connect an AI service for this app first.</string>
     <string name="library_permission_notifications_summary">Allow this app to show notifications.</string>
     <string name="library_permission_notifications_setup">Allow App² notifications in Settings first.</string>
     <string name="library_close_sheet">Close</string>
@@ -334,7 +334,9 @@
     <string name="library_back_to_import">Back to import options</string>
     <string name="library_first_app">Add your first app</string>
     <string name="settings_group_ai">AI</string>
-    <string name="ai_settings_sheet_note">These AI services are shared by all your apps. Go back when you are done: the app picks up the change. Other settings are in the App² library.</string>
+    <string name="library_ai_services">AI services</string>
+    <string name="ai_settings_title_for">%1$s · AI services</string>
+    <string name="ai_settings_sheet_note">These AI services are only used by this app. Other apps cannot see or use them. Go back when you are done: the app picks up the change.</string>
     <string name="settings_group_apps_data">Apps &amp; data</string>
     <string name="settings_group_permissions">Permissions</string>
     <string name="settings_group_about">About</string>

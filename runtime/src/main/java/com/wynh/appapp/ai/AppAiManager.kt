@@ -1,180 +1,48 @@
 package com.wynh.appapp.ai
 
-import androidx.annotation.VisibleForTesting
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import com.wynh.appapp.ai.network.ApiFailure
+import android.util.AtomicFile
 import android.webkit.WebView
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
-import com.wynh.appapp.ai.auth.AuthRepository
-import com.wynh.appapp.ai.auth.EncryptedApiKeyStore
-import com.wynh.appapp.ai.network.ClaudeInferenceRepository
-import com.wynh.appapp.ai.network.CustomEndpoint
-import com.wynh.appapp.ai.network.CustomEndpointInferenceRepository
-import com.wynh.appapp.ai.network.GeminiInferenceRepository
-import com.wynh.appapp.ai.network.OpenRouterInferenceRepository
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.withContext
-import com.wynh.appapp.ai.auth.EncryptedCredentialStore
-import com.wynh.appapp.ai.auth.IdTokenValidator
-import com.wynh.appapp.ai.auth.OpenAiOAuthApi
+import com.google.gson.Gson
+import com.wynh.appapp.ai.network.ApiFailure
 import com.wynh.appapp.ai.network.HttpGateway
-import com.wynh.appapp.ai.network.OpenAiInferenceRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import java.util.UUID
+import java.io.File
 import java.lang.ref.WeakReference
+import java.security.KeyStore
+import java.util.Collections
+import java.util.UUID
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
-/** Process-wide provider routing, connection and native request owner. */
-class AppAiManager(context: Context) {
+/** Process-wide native request/session owner, foreground handshake coordinator, and per-subapp AI scope registry. */
+class AppAiManager(context: Context, private val legacySingleAppId: String? = null) {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val http = HttpGateway()
+
     /** The largest answer this host accepts, in UTF-16 units; derived from the heap, at least [HttpGateway.MIN_OUTPUT_UNITS]. */
     val maxOutputUnits: Int get() = http.maxOutputUnits
-    val auth = AuthRepository(EncryptedCredentialStore(app), OpenAiOAuthApi(http), IdTokenValidator(), scope)
-    val inference = OpenAiInferenceRepository(http, auth)
-    private val preferences = app.getSharedPreferences("appapp_ai", Context.MODE_PRIVATE)
-    private val keyStore = EncryptedApiKeyStore(app)
-    @Volatile private var openRouterKey: String? = null
-    var openRouterMessage: String? = null
-        private set
-    var openRouterRestoring = true
-        private set
-    val openRouterConnected: Boolean get() = openRouterKey != null
-    val allowPaidModels: Boolean get() = preferences.getBoolean("openrouter_allow_paid", false)
-    val openRouter = OpenRouterInferenceRepository(http, { openRouterKey }, { allowPaidModels })
-    private val geminiStore = EncryptedApiKeyStore(app, EncryptedApiKeyStore.GEMINI_ALIAS, "appapp-gemini-key.enc",
-        "Gemini key", EncryptedApiKeyStore.GEMINI_AAD)
-    @Volatile private var geminiKey: String? = null
-    var geminiMessage: String? = null
-        private set
-    var geminiRestoring = true
-        private set
-    val geminiConnected: Boolean get() = geminiKey != null
-    val gemini = GeminiInferenceRepository(http) { geminiKey }
-    private val claudeStore = EncryptedApiKeyStore(app, EncryptedApiKeyStore.CLAUDE_ALIAS, "appapp-claude-key.enc",
-        "Claude key", EncryptedApiKeyStore.CLAUDE_AAD)
-    @Volatile private var claudeKey: String? = null
-    var claudeMessage: String? = null
-        private set
-    var claudeRestoring = true
-        private set
-    val claudeConnected: Boolean get() = claudeKey != null
-    val claude = ClaudeInferenceRepository(http) { claudeKey }
-    private val customStore = EncryptedApiKeyStore(app, EncryptedApiKeyStore.CUSTOM_ALIAS, "appapp-custom-endpoint.enc",
-        "custom endpoints", EncryptedApiKeyStore.CUSTOM_AAD)
-    @Volatile private var customEndpointsList: List<CustomEndpoint> = emptyList()
-    var customMessage: String? = null
-        private set
-    var customRestoring = true
-        private set
-    val customEndpoints: List<CustomEndpoint> get() = customEndpointsList
-    fun customEndpoint(id: String): CustomEndpoint? = customEndpointsList.firstOrNull { it.providerId == id }
-    val customConnected: Boolean get() = customEndpointsList.isNotEmpty()
-    private val customRepos = ConcurrentHashMap<String, CustomEndpointInferenceRepository>()
-    private fun customRepo(id: String) = customRepos.getOrPut(id) { CustomEndpointInferenceRepository(http) { customEndpoint(id) } }
-    /** Display label for a custom endpoint; appends the host when two saved endpoints share a name. */
-    fun customDisplayName(endpoint: CustomEndpoint): String {
-        val base = endpoint.displayName
-        val duplicate = customEndpointsList.count { it.displayName == base } > 1
-        return if (duplicate) "$base (${CustomEndpoint.hostOf(endpoint.baseUrl) ?: endpoint.providerId})" else base
-    }
-    private val builtInProviders = listOf(
-        AiProvider("chatgpt", "ChatGPT", inference) { auth.state.value.let { state -> state.accounts.firstOrNull { it.clientId == state.activeClientId }?.canInfer == true } },
-        AiProvider("openrouter", "OpenRouter", openRouter) { openRouterConnected },
-        AiProvider("gemini", "Gemini", gemini) { geminiConnected },
-        AiProvider(ClaudeInferenceRepository.ID, ClaudeInferenceRepository.NAME, claude) { claudeConnected }
-    )
-    private val disconnectedCustomPlaceholder = AiProvider(CustomEndpoint.LEGACY_ID, CustomEndpoint.DEFAULT_NAME, customRepo(CustomEndpoint.LEGACY_ID)) { false }
-    val registry = AiProviderRegistry({
-        val customs = customEndpointsList.map { ep ->
-            AiProvider(ep.providerId, { customEndpoint(ep.providerId)?.let(::customDisplayName) ?: ep.displayName },
-                customRepo(ep.providerId)) { customEndpoint(ep.providerId) != null }
-        }.ifEmpty { listOf(disconnectedCustomPlaceholder) }
-        builtInProviders + customs
-    }, preferences.getString("exposure", "chatgpt")?.takeIf(AiProviderRegistry::isValidExposure) ?: "chatgpt",
-        ::allowedModels, ::isProviderEnabledForSubapps)
-    val exposure: String get() = registry.exposure
 
-    /** Whether [providerId] is enabled for subapps. Defaults to matching the prior exposure setting on upgrade. */
-    fun isProviderEnabledForSubapps(providerId: String): Boolean {
-        val key = providerEnabledKey(providerId)
-        if (preferences.contains(key)) return preferences.getBoolean(key, true)
-        val current = preferences.getString("exposure", "chatgpt") ?: "chatgpt"
-        return current == "combined" || current == providerId
-    }
+    private val scopes = ConcurrentHashMap<String, SubappAiScope>()
 
-    /** Toggles whether [providerId] is exposed to subapps and automatically updates single vs Combined exposure. */
-    fun setProviderEnabledForSubapps(providerId: String, enabled: Boolean) {
-        val editor = preferences.edit()
-        // Materialize current defaults for connected providers before changing one so others keep their state.
-        for (p in registry.providers) {
-            if (p.connected() && !preferences.contains(providerEnabledKey(p.id))) {
-                editor.putBoolean(providerEnabledKey(p.id), isProviderEnabledForSubapps(p.id))
-            }
-        }
-        editor.putBoolean(providerEnabledKey(providerId), enabled).apply()
-        syncExposureFromToggles()
-    }
+    @VisibleForTesting(otherwise = VisibleForTesting.PACKAGE_PRIVATE)
+    @Volatile var testRegistryFactory: ((String, SubappAiScope) -> AiProviderRegistry?)? = null
 
-    /** Computes exposure from enabled connected providers: 1 -> that provider, 0 or 2+ -> combined. */
-    private fun syncExposureFromToggles() {
-        val active = registry.providers.filter { it.connected() && isProviderEnabledForSubapps(it.id) }
-        val target = if (active.size == 1) active.single().id else "combined"
-        if (target != exposure) setExposure(target) else broadcastConnection()
-    }
-
-    private fun providerEnabledKey(providerId: String) = "provider_enabled_$providerId"
-
-    /** Selected model slugs in user-chosen order for [providerId], or null when all models of that provider are exposed. */
-    fun allowedModels(providerId: String): List<String>? {
-        val raw = preferences.getString(allowedModelsOrderKey(providerId), null)
-        if (raw != null) {
-            val parsed = runCatching {
-                com.google.gson.JsonParser.parseString(raw).asJsonArray
-                    .mapNotNull { it.takeIf { el -> el.isJsonPrimitive }?.asString?.trim()?.takeIf(String::isNotEmpty) }
-                    .distinct()
-            }.getOrNull()
-            return parsed?.takeIf { it.isNotEmpty() }
-        }
-        return preferences.getStringSet(allowedModelsKey(providerId), null)?.takeIf { it.isNotEmpty() }?.toList()
-    }
-
-    /** Updates the per-provider ordered model allowlist (null or empty resets to all models) and notifies subapps. */
-    fun setAllowedModels(providerId: String, slugs: List<String>?) {
-        val cleaned = slugs?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct()
-        val editor = preferences.edit().remove(allowedModelsKey(providerId))
-        if (cleaned.isNullOrEmpty()) editor.remove(allowedModelsOrderKey(providerId))
-        else editor.putString(allowedModelsOrderKey(providerId), com.google.gson.Gson().toJson(cleaned))
-        editor.apply()
-        broadcastConnection()
-    }
-
-    /** Fetches the full unfiltered model list of [providerId] for the Settings model picker. */
-    suspend fun providerModels(providerId: String) = registry.provider(providerId).inference.models()
-
-    private fun allowedModelsKey(providerId: String) = "allowed_models_$providerId"
-    private fun allowedModelsOrderKey(providerId: String) = "allowed_models_order_$providerId"
-    /** Serializes only the Settings model check; generation requests from different subapps run concurrently. */
-    private val checkLock = Mutex()
-    private val connectionRevision = MutableStateFlow(0L)
-    val connectionChanges = connectionRevision.asStateFlow()
+    private val foregroundOwners = Collections.newSetFromMap(WeakHashMap<Any, Boolean>())
+    @Volatile private var isForeground = false
 
     private val notificationIds = java.util.concurrent.atomic.AtomicInteger()
     private val ledger = AiRequestLedger()
@@ -184,230 +52,69 @@ class AppAiManager(context: Context) {
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val leases = AiLeaseTable(android.os.SystemClock::elapsedRealtime)
 
-    init {
-        scope.launch { auth.state.collect { broadcastConnection() } }
-        scope.launch {
-            try { openRouterKey = withContext(Dispatchers.IO) { keyStore.read() } }
-            catch (e: Exception) { openRouterMessage = e.message }
-            finally { openRouterRestoring = false; broadcastConnection() }
-        }
-        scope.launch {
-            try { geminiKey = withContext(Dispatchers.IO) { geminiStore.read() } }
-            catch (e: Exception) { geminiMessage = e.message }
-            finally { geminiRestoring = false; broadcastConnection() }
-        }
-        scope.launch {
-            try { claudeKey = withContext(Dispatchers.IO) { claudeStore.read() } }
-            catch (e: Exception) { claudeMessage = e.message }
-            finally { claudeRestoring = false; broadcastConnection() }
-        }
-        scope.launch {
-            try {
-                customEndpointsList = withContext(Dispatchers.IO) { customStore.read() }?.let {
-                    CustomEndpoint.parseStoredList(it)
-                }.orEmpty()
-            } catch (e: Exception) { customMessage = (e as? com.wynh.appapp.ai.auth.AuthFailure)?.userMessage ?: "Saved custom endpoints could not be read." }
-            finally { customRestoring = false; broadcastConnection() }
+    /** Returns the isolated AI credential and configuration scope owned exclusively by [appId]. */
+    fun forApp(appId: String): SubappAiScope {
+        val id = SubappAiStorageSpec.normalizeAppId(appId)
+        return scopes.computeIfAbsent(id) {
+            SubappAiScope(
+                app = app,
+                appId = id,
+                http = http,
+                parentScope = scope,
+                legacySingleApp = (id == legacySingleAppId),
+                initialForeground = isForeground,
+                onConnectionChanged = { provider -> broadcastConnection(id, provider) },
+                onCancelProvider = { providerId -> cancelProvider(id, providerId) },
+                registryOverrideProvider = { s -> testRegistryFactory?.invoke(id, s) }
+            )
         }
     }
 
-    private fun connectionMessage(provider: ExposedProvider): String =
-        com.google.gson.Gson().toJson(mapOf("event" to "connection", "data" to mapOf("providerId" to provider.id, "connected" to provider.connected)))
+    /** Tracks resumed UI owners so any active per-app OAuth exchange knows when the host is in foreground. */
+    fun setForeground(owner: Any, active: Boolean) {
+        val activeNow = synchronized(foregroundOwners) {
+            if (active) foregroundOwners.add(owner) else foregroundOwners.remove(owner)
+            foregroundOwners.isNotEmpty()
+        }
+        isForeground = activeNow
+        scopes.values.forEach { it.auth.setForeground(activeNow) }
+    }
 
-    private fun broadcastConnection(provider: ExposedProvider = registry.exposed()) {
-        connectionRevision.update { it + 1 }
+    private fun connectionMessage(provider: ExposedProvider): String =
+        Gson().toJson(mapOf("event" to "connection", "data" to mapOf("providerId" to provider.id, "connected" to provider.connected)))
+
+    private fun broadcastConnection(appId: String, provider: ExposedProvider) {
+        val views = webViews[appId] ?: return
         val message = connectionMessage(provider)
-        webViews.forEach { (_, views) -> synchronized(views) {
+        synchronized(views) {
             views.removeAll { ref ->
                 val view = ref.first.get() ?: return@removeAll true
                 event(view, ref.second, message)
                 false
             }
-        } }
-    }
-
-    fun setExposure(value: String) {
-        if (value == exposure) return
-        val previous = registry.exposed()
-        registry.setExposure(value)
-        preferences.edit().putString("exposure", value).apply()
-        broadcastConnection(previous.copy(connected = false))
-        broadcastConnection()
-    }
-
-    fun setAllowPaid(value: Boolean) {
-        preferences.edit().putBoolean("openrouter_allow_paid", value).apply()
-        broadcastConnection()
-    }
-
-    suspend fun saveOpenRouterKey(value: String) {
-        val candidate = value.trim()
-        if (candidate.isBlank() || candidate.length > 8192 || candidate.any { it.code !in 33..126 })
-            throw com.wynh.appapp.ai.network.ApiFailure(com.wynh.appapp.ai.network.ApiFailure.Kind.INVALID_REQUEST, "Enter a valid OpenRouter API key.")
-        openRouter.verifyKey(candidate)
-        withContext(Dispatchers.IO) { keyStore.write(candidate) }
-        cancelProvider("openrouter")
-        openRouterKey = candidate
-        openRouterMessage = "Key verified. Available to subapps."
-        preferences.edit().putBoolean(providerEnabledKey("openrouter"), true).apply()
-        syncExposureFromToggles()
-    }
-
-    /** Re-verifies the saved OpenRouter key without generating text. */
-    suspend fun checkOpenRouter() {
-        val key = openRouterKey ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add an OpenRouter key first.")
-        openRouter.verifyKey(key)
-    }
-
-    suspend fun removeOpenRouterKey() {
-        withContext(Dispatchers.IO) { keyStore.reset() }
-        cancelProvider("openrouter")
-        openRouterKey = null
-        openRouterMessage = "Saved key removed. It has not been revoked at OpenRouter."
-        preferences.edit().remove(providerEnabledKey("openrouter")).apply()
-        syncExposureFromToggles()
-    }
-
-    suspend fun saveGeminiKey(value: String): Int {
-        val candidate = value.trim()
-        if (!GeminiInferenceRepository.validKey(candidate))
-            throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Enter a valid Gemini API key.")
-        val count = gemini.verifyKey(candidate)
-        withContext(Dispatchers.IO) { geminiStore.write(candidate) }
-        cancelProvider("gemini")
-        geminiKey = candidate
-        geminiMessage = "Key verified. Available to subapps."
-        preferences.edit().putBoolean(providerEnabledKey("gemini"), true).apply()
-        syncExposureFromToggles()
-        return count
-    }
-
-    /** Re-verifies the saved Gemini key by listing models without generating text. */
-    suspend fun checkGemini(): Int {
-        val key = geminiKey ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a Gemini API key first.")
-        return gemini.verifyKey(key)
-    }
-
-    suspend fun removeGeminiKey() {
-        withContext(Dispatchers.IO) { geminiStore.reset() }
-        cancelProvider("gemini")
-        geminiKey = null
-        geminiMessage = "Saved key removed. It has not been revoked in Google AI Studio."
-        preferences.edit().remove(providerEnabledKey("gemini")).apply()
-        syncExposureFromToggles()
-    }
-
-    suspend fun saveClaudeKey(value: String): Int {
-        val candidate = value.trim()
-        if (!ClaudeInferenceRepository.validKey(candidate))
-            throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Enter a valid Claude API key.")
-        val count = claude.verifyKey(candidate)
-        withContext(Dispatchers.IO) { claudeStore.write(candidate) }
-        cancelProvider(ClaudeInferenceRepository.ID)
-        claudeKey = candidate
-        claudeMessage = "Key verified. Available to subapps."
-        preferences.edit().putBoolean(providerEnabledKey(ClaudeInferenceRepository.ID), true).apply()
-        syncExposureFromToggles()
-        return count
-    }
-
-    /** Re-verifies the saved Claude key by listing models without generating text. */
-    suspend fun checkClaude(): Int {
-        val key = claudeKey ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a Claude API key first.")
-        return claude.verifyKey(key)
-    }
-
-    suspend fun removeClaudeKey() {
-        withContext(Dispatchers.IO) { claudeStore.reset() }
-        cancelProvider(ClaudeInferenceRepository.ID)
-        claudeKey = null
-        claudeMessage = "Saved key removed. It has not been revoked in the Claude Console."
-        preferences.edit().remove(providerEnabledKey(ClaudeInferenceRepository.ID)).apply()
-        syncExposureFromToggles()
-    }
-
-    suspend fun saveCustomEndpoint(url: String, key: String, alias: String? = null, endpointId: String? = null): Pair<String, Int> {
-        val name = CustomEndpoint.normalizeAlias(alias)
-        val base = CustomEndpoint.normalizeUrl(url) ?: throw CustomEndpoint.invalidUrl()
-        withContext(Dispatchers.IO) { CustomEndpoint.requirePrivateIfPlain(base) }
-        val existing = endpointId?.let(::customEndpoint)
-        if (endpointId == null && customEndpointsList.size >= CustomEndpoint.MAX_ENDPOINTS)
-            throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "You can save up to ${CustomEndpoint.MAX_ENDPOINTS} custom endpoints.")
-        // Editing a saved endpoint may leave the key empty to keep the current one.
-        val apiKey = key.trim().ifEmpty { existing?.apiKey.orEmpty() }
-        if (!CustomEndpoint.validKey(apiKey)) throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Enter a valid API key.")
-        val id = existing?.providerId ?: CustomEndpoint.newId(customEndpointsList.map { it.providerId }.toSet())
-        val candidate = CustomEndpoint(base, apiKey, name, id)
-        val count = verifyCustom(candidate)
-        val updated = if (existing != null) customEndpointsList.map { if (it.providerId == id) candidate else it }
-            else customEndpointsList + candidate
-        withContext(Dispatchers.IO) { customStore.write(CustomEndpoint.serializeList(updated)) }
-        cancelProvider(id)
-        customEndpointsList = updated
-        customMessage = null
-        if (existing == null) preferences.edit().putBoolean(providerEnabledKey(id), true).apply()
-        syncExposureFromToggles()
-        return id to count
-    }
-
-    /** Re-verifies a saved custom endpoint by listing its models. */
-    suspend fun checkCustomEndpoint(endpointId: String): Int {
-        val saved = customEndpoint(endpointId) ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a custom endpoint first.")
-        withContext(Dispatchers.IO) { CustomEndpoint.requirePrivateIfPlain(saved.baseUrl) }
-        return verifyCustom(saved)
-    }
-
-    /** Setup-time wording: the generic request errors talk about models, but here the URL or key is what is wrong. */
-    private suspend fun verifyCustom(candidate: CustomEndpoint): Int = try {
-        CustomEndpointInferenceRepository(http) { candidate }.verify(candidate)
-    } catch (e: ApiFailure) {
-        throw when (e.kind) {
-            ApiFailure.Kind.AUTHENTICATION -> ApiFailure(e.kind, "The service rejected this API key.")
-            ApiFailure.Kind.INVALID_REQUEST -> ApiFailure(e.kind, "No model list was found at this URL. Check the base URL; it usually ends in /v1.")
-            ApiFailure.Kind.INVALID_RESPONSE -> ApiFailure(e.kind, "This URL did not answer like an OpenAI-compatible API. Check the base URL; it usually ends in /v1.")
-            else -> e
         }
-    }
-
-    suspend fun removeCustomEndpoint(endpointId: String) {
-        val updated = customEndpointsList.filterNot { it.providerId == endpointId }
-        withContext(Dispatchers.IO) {
-            if (updated.isEmpty()) customStore.reset()
-            else customStore.write(CustomEndpoint.serializeList(updated))
-        }
-        cancelProvider(endpointId)
-        customRepos.remove(endpointId)
-        preferences.edit().remove(allowedModelsKey(endpointId)).remove(allowedModelsOrderKey(endpointId)).remove(providerEnabledKey(endpointId)).apply()
-        customEndpointsList = updated
-        customMessage = if (updated.isEmpty()) "Custom endpoint removed. The key has not been revoked at the service." else null
-        syncExposureFromToggles()
     }
 
     fun observe(appId: String, webView: WebView, origin: String) {
-        val views = webViews.getOrPut(appId) { mutableListOf() }
+        val appScope = forApp(appId)
+        val views = webViews.getOrPut(appScope.appId) { mutableListOf() }
         synchronized(views) { views.add(WeakReference(webView) to origin) }
-        event(webView, origin, connectionMessage(registry.exposed()))
+        event(webView, origin, connectionMessage(appScope.registry.exposed()))
     }
 
     fun event(webView: WebView, origin: String, message: String) {
         runCatching { WebViewCompat.postWebMessage(webView, WebMessageCompat(message), Uri.parse(origin)) }
     }
 
-    fun beginSignIn(clientId: String? = null) = auth.beginSignIn(clientId)
-
-    fun browserRequests(block: suspend (String) -> Unit) = scope.launch(Dispatchers.IO) {
-        for (url in auth.browserRequests) block(url)
-    }
-
-    suspend fun nextAuthorizationUrl(): String = withTimeout(600_000) { auth.browserRequests.receive() }
+    suspend fun exposedModels(appId: String, providerId: String) = forApp(appId).exposedModels(providerId)
 
     fun start(
         appId: String, taskId: Int, providerId: String, model: String, instructions: String, input: String, effort: String?,
         title: String? = null, body: String? = null, openIntent: Intent? = null, sessionId: String? = null
     ): String {
-        if (com.wynh.appapp.workspace.WorkspaceOperations.isBusy(java.io.File(app.filesDir, "subapps/$appId/workspace")))
+        if (com.wynh.appapp.workspace.WorkspaceOperations.isBusy(File(app.filesDir, "subapps/$appId/workspace")))
             throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "The app workspace is being changed. Try again after it finishes.")
-        val route = registry.route(providerId, model)
+        val route = forApp(appId).registry.route(providerId, model)
         // Defense in depth: the web bridge asks first, but nothing generates without the grant.
         if (!com.wynh.appapp.grants.SubappGrants.isGranted(app, appId, com.wynh.appapp.grants.SubappCapability.AI))
             throw ApiFailure(ApiFailure.Kind.PERMISSION, "AI is not allowed for this app. Allow it when asked, or in the library: app menu → Permissions.")
@@ -429,7 +136,7 @@ class AppAiManager(context: Context) {
                     throw e
                 } catch (e: Exception) {
                     val code = when (e) {
-                        is com.wynh.appapp.ai.network.ApiFailure -> e.kind.name.lowercase()
+                        is ApiFailure -> e.kind.name.lowercase()
                         is com.wynh.appapp.ai.auth.AuthFailure -> "authentication"
                         else -> "service"
                     }
@@ -482,21 +189,26 @@ class AppAiManager(context: Context) {
         cancel(key)
         return true
     }
+
     fun cancel(id: String) {
         ledger.cancel(id)
         changed()
     }
+
     fun acknowledge(id: String) { ledger.acknowledge(id) }
+
     fun cancelTask(taskId: Int) {
         releaseTask(taskId)
         jobs.filterValues { it.taskId == taskId }.keys.toList().forEach(::cancel)
     }
+
     /** Final cleanup: ends every session and cancels every request. */
     fun cancelAll() {
         leases.all().forEach { endLease(it.appId, SessionEnd.RELEASED); leases.forget(it.appId) }
         jobs.keys.toList().forEach(::cancel)
         changed()
     }
+
     /**
      * Cancels running requests of [appId] and ends its session, even when idle, but keeps completed
      * results available for saving. Used when the AI grant is revoked.
@@ -506,10 +218,34 @@ class AppAiManager(context: Context) {
         jobs.filter { (id, owner) -> owner.appId == appId && requests[id]?.done == false }.keys.toList().forEach(::cancel)
         changed()
     }
+
     fun cancelApp(appId: String) {
         endLease(appId, SessionEnd.RELEASED); leases.forget(appId)
         jobs.filterValues { it.appId == appId }.keys.toList().forEach(::cancel)
         changed()
+    }
+
+    fun cancelProvider(appId: String, providerId: String) {
+        ledger.cancelProvider(appId, providerId)
+        AiRequestService.reconcile()
+    }
+
+    /** Cancels all work for [appId] and permanently deletes its AI preferences, encrypted stores, and KeyStore keys. */
+    fun deleteApp(appId: String) {
+        val id = runCatching { SubappAiStorageSpec.normalizeAppId(appId) }.getOrNull() ?: return
+        cancelApp(id)
+        webViews.remove(id)
+        scopes.remove(id)?.close()
+        val spec = SubappAiStorageSpec.forApp(id, legacySingleApp = (id == legacySingleAppId))
+        app.getSharedPreferences(spec.prefsName, Context.MODE_PRIVATE).edit().clear().commit()
+        app.deleteSharedPreferences(spec.prefsName)
+        val aliases = listOf(spec.chatGptAlias, spec.openRouterAlias, spec.geminiAlias, spec.claudeAlias, spec.customAlias)
+        val keyStore = runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }.getOrNull()
+        aliases.forEach { alias -> runCatching { keyStore?.deleteEntry(alias) } }
+        listOf(spec.chatGptFile, spec.openRouterFile, spec.geminiFile, spec.claudeFile, spec.customFile).forEach { rel ->
+            AtomicFile(File(app.noBackupFilesDir, rel)).delete()
+        }
+        spec.directoryName?.let { dir -> File(app.noBackupFilesDir, dir).deleteRecursively() }
     }
 
     // ---- Operation sessions -------------------------------------------------------------------
@@ -521,11 +257,14 @@ class AppAiManager(context: Context) {
         /** One generation's ceiling, equal to the session cap, so a request without a session has the same bound. */
         val generationMs: Long = AiLeaseTable.MAX_MS
     )
+
     @VisibleForTesting(otherwise = VisibleForTesting.PACKAGE_PRIVATE)
     var timings = Timings()
         set(value) { field = value; leases.idleMs = value.idleMs; leases.maxMs = value.maxMs }
+
     @VisibleForTesting(otherwise = VisibleForTesting.PACKAGE_PRIVATE)
     fun interface ForegroundStarter { fun start(epoch: Long) }
+
     @VisibleForTesting(otherwise = VisibleForTesting.PACKAGE_PRIVATE)
     var foregroundStarter = ForegroundStarter { epoch ->
         ContextCompat.startForegroundService(app, Intent(app, AiRequestService::class.java).putExtra(AiRequestService.EXTRA_EPOCH, epoch))
@@ -560,9 +299,9 @@ class AppAiManager(context: Context) {
         resumed: Boolean, openIntent: Intent?, done: (String?, ApiFailure?) -> Unit
     ) {
         try {
-            if (com.wynh.appapp.workspace.WorkspaceOperations.isBusy(java.io.File(app.filesDir, "subapps/$appId/workspace")))
+            if (com.wynh.appapp.workspace.WorkspaceOperations.isBusy(File(app.filesDir, "subapps/$appId/workspace")))
                 throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "The app workspace is being changed. Try again after it finishes.")
-            registry.route(providerId, model)
+            forApp(appId).registry.route(providerId, model)
             if (!com.wynh.appapp.grants.SubappGrants.isGranted(app, appId, com.wynh.appapp.grants.SubappCapability.AI))
                 throw ApiFailure(ApiFailure.Kind.PERMISSION, "AI is not allowed for this app. Allow it when asked, or in the library: app menu → Permissions.")
             if (!resumed) throw ApiFailure(ApiFailure.Kind.BACKGROUND_SERVICE, "Background work can only be started while the app is on screen.")
@@ -723,21 +462,12 @@ class AppAiManager(context: Context) {
         jobs.filter { requests[it.key]?.done == false }.keys.toList().forEach(::cancel)
         changed()
     }
-    fun cancelProvider(providerId: String) {
-        ledger.cancelProvider(providerId)
-        AiRequestService.reconcile()
-    }
-    suspend fun signOut(): String {
-        cancelProvider("chatgpt")
-        inference.clearCatalog()
-        return auth.signOut()
-    }
 
-    suspend fun exposedModels(providerId: String) = registry.models(providerId)
-    suspend fun models() = inference.models()
-    suspend fun check(model: String) = checkLock.withLock { inference.check(model) }
-
-    fun close() { scope.cancel() }
+    fun close() {
+        scopes.values.forEach { it.close() }
+        scopes.clear()
+        scope.cancel()
+    }
 
     companion object {
         internal const val LEASE_PREFIX = "lease:"

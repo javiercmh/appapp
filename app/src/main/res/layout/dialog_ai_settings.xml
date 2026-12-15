@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Settings → AI on its own, shown over a subapp that asked for it with ai.openSettings(). -->
+<!-- Per-subapp AI services screen shown over a running subapp (`ai.openSettings()`) or from its library menu. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/settings_root"

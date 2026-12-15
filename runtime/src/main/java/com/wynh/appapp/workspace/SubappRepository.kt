@@ -98,7 +98,7 @@ class SubappRepository(private val context: Context) {
         if (deleted) {
             // Only now: a refused or failed delete leaves the app fully working. Reminders are read from
             // the preferences cleared below, so they are cancelled first.
-            context.runtimeHost?.ai?.cancelApp(id)
+            context.runtimeHost?.ai?.deleteApp(id)
             com.wynh.appapp.bridge.NativeStorageBridge.cancelAllForSubapp(context, id)
             context.getSharedPreferences("runtime_app_state_$id", Context.MODE_PRIVATE).edit().clear().commit()
             context.getSharedPreferences("runtime_scheduled_alarms_$id", Context.MODE_PRIVATE).edit().clear().commit()

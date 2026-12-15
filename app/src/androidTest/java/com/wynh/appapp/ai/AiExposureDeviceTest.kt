@@ -45,9 +45,10 @@ class AiExposureDeviceTest {
     @Test fun bridgeExposesOnlySelectedProviderAndEmitsModeChanges() {
         val context = instrumentation.targetContext
         val manager = (context.applicationContext as AppAiApplication).ai
-        val previous = manager.exposure
         val repository = SubappRepository(context); repository.ensureMigrated()
         val record = repository.createStarter()
+        val appAi = manager.forApp(record.id)
+        val previous = appAi.exposure
         try {
             File(record.workspaceDir, "index.html").writeText("""<!doctype html><main>AI Exposure Test</main>
                 <script type="module">
@@ -61,7 +62,7 @@ class AiExposureDeviceTest {
                 scenario.onActivity { page = web(it.findViewById(android.R.id.content))!! }
                 assertEquals("true", await(page, "!!window.ai"))
                 AiProviderRegistry.modes.forEach { mode ->
-                    instrumentation.runOnMainSync { manager.setExposure(mode) }
+                    instrumentation.runOnMainSync { appAi.setExposure(mode) }
                     js(page, "window.providersResult=null;ai.providers().then(r=>window.providersResult=JSON.stringify(r));")
                     val result = JsonParser.parseString(await(page, "window.providersResult")).asString
                     val providers = JsonParser.parseString(result).asJsonObject.getAsJsonArray("providers")
@@ -73,7 +74,7 @@ class AiExposureDeviceTest {
                 assertEquals("true", await(page, "events.some(e=>e.providerId==='combined')"))
             }
         } finally {
-            instrumentation.runOnMainSync { manager.setExposure(previous) }
+            instrumentation.runOnMainSync { appAi.setExposure(previous) }
             repository.delete(record.id)
         }
     }

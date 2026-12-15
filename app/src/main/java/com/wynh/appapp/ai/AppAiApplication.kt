@@ -70,38 +70,44 @@ class AppAiApplication : Application(), RuntimeHost {
 
     override val supportsAiSettings: Boolean get() = true
 
-    override fun openAiSettings(activity: ComponentActivity, onClosed: () -> Unit) =
-        AiSettingsScreen.show(activity, onClosed)
+    override fun openAiSettings(activity: ComponentActivity, appId: String, onClosed: () -> Unit) =
+        AiSettingsScreen.show(
+            activity = activity,
+            appId = appId,
+            uiContext = (activity as? AppCompatActivity)?.let(::uiContextOf) ?: activity,
+            onClosed = onClosed
+        )
 
     override val supportsIntegratedSettings: Boolean get() = true
 
     override fun settingsCapabilities(context: Context, record: SubappRecord): HostSettingsCapabilities {
+        val appAi = ai.forApp(record.id)
         val builtIn = listOf(
             "chatgpt" to "ChatGPT",
             "openrouter" to "OpenRouter",
             "gemini" to "Gemini",
             ClaudeInferenceRepository.ID to ClaudeInferenceRepository.NAME
         ).map { (id, name) ->
-            val connected = ai.registry.providers.firstOrNull { it.id == id }?.connected() == true
+            val connected = appAi.registry.providers.firstOrNull { it.id == id }?.connected() == true
             HostProviderStatus(
                 id = id,
                 name = name,
                 connected = connected,
-                enabled = connected && ai.isProviderEnabledForSubapps(id)
+                enabled = connected && appAi.isProviderEnabledForSubapps(id)
             )
         }
-        val customSaved = ai.customEndpoints.map { endpoint ->
+        val customSaved = appAi.customEndpoints.map { endpoint ->
             val id = endpoint.providerId
             HostProviderStatus(
                 id = id,
-                name = ai.customDisplayName(endpoint),
+                name = appAi.customDisplayName(endpoint),
                 connected = true,
-                enabled = ai.isProviderEnabledForSubapps(id),
+                enabled = appAi.isProviderEnabledForSubapps(id),
                 kind = "custom"
             )
         }
-        val customAdd = if (ai.customEndpoints.size < CustomEndpoint.MAX_ENDPOINTS) {
-            val addId = if (ai.customEndpoint(CustomEndpoint.LEGACY_ID) == null) CustomEndpoint.LEGACY_ID else AiSettingsController.CUSTOM_ADD_ID
+        val customAdd = if (appAi.customEndpoints.size < CustomEndpoint.MAX_ENDPOINTS) {
+            val addId = if (appAi.customEndpoint(CustomEndpoint.LEGACY_ID) == null) CustomEndpoint.LEGACY_ID else AiSettingsController.CUSTOM_ADD_ID
             listOf(
                 HostProviderStatus(
                     id = addId,
@@ -116,7 +122,7 @@ class AppAiApplication : Application(), RuntimeHost {
 
         return HostSettingsCapabilities(
             providers = builtIn + customSaved + customAdd,
-            active = ai.exposure,
+            active = appAi.exposure,
             aiGranted = SubappGrants.isGranted(context, record.id, SubappCapability.AI),
             notifications = true,
             backup = SubappDataBackup.hasSeedJsonFiles(record.workspaceDir),
@@ -130,7 +136,7 @@ class AppAiApplication : Application(), RuntimeHost {
         providerId: String,
         onClosed: () -> Unit
     ) {
-        AiSettingsController.showProviderDialog(activity, providerId, uiContext = uiContextOf(activity)) {
+        AiSettingsController.showProviderDialog(activity, record.id, providerId, uiContext = uiContextOf(activity)) {
             AiWebMessageBridge.offerAiPermissionIfNeeded(activity, record.id, ai) {
                 onClosed()
             }

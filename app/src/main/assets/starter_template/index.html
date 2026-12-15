@@ -138,7 +138,7 @@
 
 const { providers } = await ai.providers();
 const provider = providers.find(p =&gt; p.connected);
-if (!provider) throw new Error('Connect a provider in App² Settings → AI.');
+if (!provider) throw new Error('Connect a provider in Settings → AI services.');
 const { models } = await ai.models(provider.id);
 const id = await ai.start({
   providerId: provider.id,

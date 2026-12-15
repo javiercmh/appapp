@@ -2,14 +2,17 @@ package com.wynh.appapp
 
 import android.view.LayoutInflater
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wynh.appapp.ai.AppAiApplication
 import com.wynh.appapp.databinding.ItemPermissionBinding
 import com.wynh.appapp.grants.SubappCapability
 import com.wynh.appapp.grants.SubappGrants
 import com.wynh.appapp.workspace.SubappRecord
+import kotlinx.coroutines.launch
 import java.util.WeakHashMap
 
 /**
@@ -32,8 +35,8 @@ object SubappPermissionsDialog {
         if (activity.isFinishing || activity.isDestroyed) return
         if (open[activity]?.isShowing == true) return
 
-        val aiReady = (activity.application as? AppAiApplication)
-            ?.ai?.registry?.providers?.any { it.connected() } == true
+        val appAi = (activity.application as? AppAiApplication)?.ai?.forApp(record.id)
+        val aiReady = appAi?.registry?.providers?.any { it.connected() } == true
         val permissions = listOf(
             Triple(
                 SubappCapability.NETWORK,
@@ -55,11 +58,13 @@ object SubappPermissionsDialog {
         val beforeNetwork = SubappCapability.NETWORK in granted
         val content = LayoutInflater.from(uiContext).inflate(R.layout.dialog_list_content, null)
         val rows = content.findViewById<LinearLayout>(R.id.dialog_list)
+        var aiSummaryView: TextView? = null
         val switches = permissions.associate { (capability, title, summary) ->
             val row = ItemPermissionBinding.inflate(LayoutInflater.from(uiContext), rows, true)
             row.permissionSwitch.setText(title)
             row.permissionSwitch.isChecked = capability in granted
             row.permissionSummary.setText(summary)
+            if (capability == SubappCapability.AI) aiSummaryView = row.permissionSummary
             capability to row.permissionSwitch
         }
 
@@ -78,7 +83,16 @@ object SubappPermissionsDialog {
                 }
             }
             .create()
+        val aiJob = appAi?.let { scope ->
+            activity.lifecycleScope.launch {
+                scope.connectionChanges.collect {
+                    val ready = scope.registry.providers.any { it.connected() }
+                    aiSummaryView?.setText(if (ready) R.string.library_permission_ai_summary else R.string.library_permission_ai_setup)
+                }
+            }
+        }
         dialog.setOnDismissListener {
+            aiJob?.cancel()
             if (open[activity] === dialog) open.remove(activity)
             if (askReload && onNetworkChanged != null && !activity.isFinishing && !activity.isDestroyed) {
                 MaterialAlertDialogBuilder(uiContext)

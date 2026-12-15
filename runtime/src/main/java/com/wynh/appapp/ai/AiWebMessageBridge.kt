@@ -50,9 +50,9 @@ class AiWebMessageBridge(
         val id = request.get("id")?.asString ?: return
         val action = request.get("action")?.asString ?: return
         when (action) {
-            "providers" -> respond(reply, id, "result", com.google.gson.Gson().toJson(mapOf("providers" to listOf(manager.registry.exposed()))))
+            "providers" -> respond(reply, id, "result", com.google.gson.Gson().toJson(mapOf("providers" to listOf(manager.forApp(appId).registry.exposed()))))
             "models" -> activity.runOnUiThread { activity.lifecycleScope.launch { 
-                try { val models = manager.exposedModels(request.get("providerId")?.asString ?: "chatgpt"); respond(reply, id, "result", """{"models":${models.joinToString(prefix="[", postfix="]") { m ->
+                try { val models = manager.exposedModels(appId, request.get("providerId")?.asString ?: "chatgpt"); respond(reply, id, "result", """{"models":${models.joinToString(prefix="[", postfix="]") { m ->
                     val extras = buildString {
                         if (m.group != null) append(""","group":${quote(m.group)}""")
                         if (m.label != null) append(""","label":${quote(m.label)}""")
@@ -132,12 +132,12 @@ class AiWebMessageBridge(
             }
             "openSettings" -> {
                 val host = activity.runtimeHost
-                if (host?.supportsAiSettings != true) { fail(reply, id, "unsupported", "Manage the AI connection in App² Settings → AI."); return }
+                if (host?.supportsAiSettings != true) { fail(reply, id, "unsupported", "Manage AI services in this app's settings."); return }
                 // Only over a visible app, so a page in the background cannot pop a screen over another task.
                 if (!resumed() || activity.isFinishing) { fail(reply, id, "not_visible", "AI settings can only be opened while the app is on screen."); return }
                 // Replies at once (the user may stay longer than the wrapper's command wait); the
                 // permission question follows when they leave the screen.
-                host.openAiSettings(activity) { offerAiPermission() }
+                host.openAiSettings(activity, appId) { offerAiPermission() }
                 respond(reply, id, "result", "true")
             }
             else -> fail(reply, id, "invalid_request", "Unsupported AI command.")
@@ -226,7 +226,7 @@ class AiWebMessageBridge(
             manager: AppAiManager,
             onDone: () -> Unit = {}
         ) {
-            val exposed = manager.registry.exposed()
+            val exposed = manager.forApp(appId).registry.exposed()
             if (!exposed.connected || SubappGrants.isGranted(activity, appId, SubappCapability.AI) ||
                 activity.isFinishing || activity.isDestroyed ||
                 !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
@@ -246,44 +246,44 @@ class AiWebMessageBridge(
             onResult: (Boolean) -> Unit
         ) {
             val name = SubappGrants.displayName(activity, appId)
-            SubappGrants.ask(activity, activity.getString(R.string.permission_ai_title, name), aiDisclosure(name, manager, providerId, model)) { allowed ->
+            SubappGrants.ask(activity, activity.getString(R.string.permission_ai_title, name), aiDisclosure(name, manager.forApp(appId), providerId, model)) { allowed ->
                 if (allowed) SubappGrants.setGranted(activity, appId, SubappCapability.AI, true)
                 onResult(allowed)
             }
         }
 
-        private fun aiDisclosure(name: String, manager: AppAiManager, providerId: String, model: String): String {
-            val paid = manager.allowPaidModels
-            val exposedCustom = manager.customEndpoint(manager.exposure)
+        private fun aiDisclosure(name: String, appAi: SubappAiScope, providerId: String, model: String): String {
+            val paid = appAi.allowPaidModels
+            val exposedCustom = appAi.customEndpoint(appAi.exposure)
             val provider = when {
-                manager.exposure == "chatgpt" -> "ChatGPT"
-                manager.exposure == "openrouter" -> "OpenRouter"
-                manager.exposure == "gemini" -> "Gemini (Google AI Studio)"
-                manager.exposure == "claude" -> "Claude (Claude API)"
-                com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(manager.exposure) ->
+                appAi.exposure == "chatgpt" -> "ChatGPT"
+                appAi.exposure == "openrouter" -> "OpenRouter"
+                appAi.exposure == "gemini" -> "Gemini (Google AI Studio)"
+                appAi.exposure == "claude" -> "Claude (Claude API)"
+                com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(appAi.exposure) ->
                     "your custom AI endpoint" + (exposedCustom?.alias?.let { " \u201c$it\u201d" } ?: "") + " (${exposedCustom?.baseUrl ?: "not set"})"
                 else -> "App² AI (Combined: all connected providers)"
             }
-            val route = runCatching { manager.registry.route(providerId, model).provider }.getOrNull()
+            val route = runCatching { appAi.registry.route(providerId, model).provider }.getOrNull()
             val destination = route?.name
-            val routeCustom = route?.id?.let(manager::customEndpoint)
+            val routeCustom = route?.id?.let(appAi::customEndpoint)
             val openRouterCost = if (paid) "OpenRouter models use your OpenRouter quota and can spend OpenRouter credits, because paid models are enabled."
                 else "OpenRouter models use your OpenRouter quota; only free models are enabled."
             val cost = when {
-                manager.exposure == "chatgpt" -> "Requests consume your ChatGPT plan usage."
-                manager.exposure == "openrouter" -> openRouterCost
-                manager.exposure == "gemini" -> "Requests use your Google AI Studio quota or billing."
-                manager.exposure == "claude" -> "Requests use your Claude Console credits."
-                com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(manager.exposure) ->
+                appAi.exposure == "chatgpt" -> "Requests consume your ChatGPT plan usage."
+                appAi.exposure == "openrouter" -> openRouterCost
+                appAi.exposure == "gemini" -> "Requests use your Google AI Studio quota or billing."
+                appAi.exposure == "claude" -> "Requests use your Claude Console credits."
+                com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(appAi.exposure) ->
                     "Requests use whatever quota or billing your custom endpoint applies."
                 else -> "ChatGPT models consume your ChatGPT plan usage. $openRouterCost Gemini models use your Google AI Studio quota or billing. Claude models use your Claude Console credits. Custom endpoint requests use that service's own billing."
             }
             return buildString {
-                append("$name will send the prompt text and instructions it supplies to $provider, using the account connected in App² Settings → AI.")
-                if (destination != null && manager.exposure == "combined") append(" This request goes to $destination" +
+                append("$name will send the prompt text and instructions it supplies to $provider, using the AI service configured for this app.")
+                if (destination != null && appAi.exposure == "combined") append(" This request goes to $destination" +
                     (if (providerId == "combined" && routeCustom != null) " (${routeCustom.baseUrl})" else "") + ".")
                 append("\n\n$cost")
-                append("\n\nThis permission covers future AI requests from this app. Running requests can be cancelled from their notification. You can revoke it in the library: app menu → Permissions.")
+                append("\n\nThis permission covers future AI requests from this app. Running requests can be cancelled from their notification. You can revoke it in this app's permissions or in the App² library.")
             }
         }
     }

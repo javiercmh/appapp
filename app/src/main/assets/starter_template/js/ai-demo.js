@@ -97,7 +97,7 @@ export function createAiDemoSession({ ai, load, save, changed = () => {}, pause 
       state.models = provider ? (await ai.models(provider.id)).models : [];
       if (!state.pending && !state.storageError) state.message = state.connected
         ? (ai.developmentMock ? 'Ready. Development mock is offline and uses no provider quota.' : 'Ready. Generating an example uses your selected provider’s quota or credits.')
-        : 'Open Settings → AI services (or App² library → Settings → AI), then return here.';
+        : 'Open Settings → AI services to connect a provider for this app, then return here.';
     } catch (error) {
       state.connected = false;
       state.models = [];

@@ -16,6 +16,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.scrollTo
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
@@ -379,6 +380,7 @@ class IntegratedSettingsAndUpdatesDeviceTest {
         try {
             ActivityScenario.launch(SubappLibraryActivity::class.java).use {
                 onView(withId(R.id.action_settings)).perform(click())
+                onView(withId(R.id.settings_ai_header)).inRoot(isDialog()).check(doesNotExist())
                 val notifAllowed = (Build.VERSION.SDK_INT < 33 ||
                     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
                     NotificationManagerCompat.from(context).areNotificationsEnabled()

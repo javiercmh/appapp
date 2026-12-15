@@ -64,24 +64,34 @@ abstract class AiDeviceFixture {
     protected val notifications: NotificationManager = context.getSystemService(NotificationManager::class.java)
     protected val fake = Fake()
     private lateinit var repository: SubappRepository
-    private lateinit var originalRegistry: AiProviderRegistry
+    private var activeProvider: InferenceRepository = fake
+    private val testRegistries = ConcurrentHashMap<String, AiProviderRegistry>()
     private lateinit var originalStarter: AppAiManager.ForegroundStarter
     private lateinit var originalTimings: AppAiManager.Timings
     private val created = mutableListOf<String>()
 
-    /** Replaces the fake provider for this test; the original registry is restored in [restore]. */
-    protected fun useProvider(provider: InferenceRepository) =
-        setRegistry(AiProviderRegistry(listOf(AiProvider("chatgpt", "Fake", provider) { true }), "chatgpt"))
-
-    private fun setRegistry(value: AiProviderRegistry) =
-        AppAiManager::class.java.getDeclaredField("registry").apply { isAccessible = true }.set(manager, value)
+    /** Replaces the fake provider for this test; the test override is cleared in [restore]. */
+    protected fun useProvider(provider: InferenceRepository) {
+        activeProvider = provider
+        testRegistries.clear()
+    }
 
     @Before fun installFixture() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
-        originalRegistry = manager.registry
+        activeProvider = fake
+        testRegistries.clear()
         originalStarter = manager.foregroundStarter
         originalTimings = manager.timings
-        setRegistry(AiProviderRegistry(listOf(AiProvider("chatgpt", "Fake", fake) { true }), "chatgpt"))
+        manager.testRegistryFactory = { appId, scope ->
+            testRegistries.computeIfAbsent(appId) {
+                AiProviderRegistry(
+                    listOf(AiProvider("chatgpt", "Fake", activeProvider) { true }),
+                    "chatgpt",
+                    allowedModels = scope::allowedModels,
+                    providerEnabled = scope::isProviderEnabledForSubapps
+                )
+            }
+        }
         repository = SubappRepository(context).also { it.ensureMigrated() }
     }
 
@@ -93,8 +103,9 @@ abstract class AiDeviceFixture {
         val leaked = AiRequestService.isRunning()
         manager.foregroundStarter = originalStarter
         manager.timings = originalTimings
+        manager.testRegistryFactory = null
+        testRegistries.clear()
         created.forEach { runCatching { repository.delete(it) } }
-        setRegistry(originalRegistry)
         if (leaked) throw AssertionError("The request service was still running after ${testName.methodName}")
     }
 
