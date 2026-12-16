@@ -6,7 +6,15 @@ import android.content.Intent
 import android.net.Uri
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
+import android.widget.TextView
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.MaterialColors
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
@@ -45,18 +53,18 @@ object AiCredentialSheet {
         if (open[activity]?.isShowing == true) return false
         val existing = if (providerId == NEW_CUSTOM) null else ai.customEndpoint(providerId)
         val dialog = when {
-            providerId == "openrouter" -> keyEntry(activity, appName, R.string.ai_sheet_openrouter, ai.openRouterConnected,
-                "https://openrouter.ai/settings/keys") { key ->
+            providerId == "openrouter" -> keyEntry(activity, appName, R.string.ai_sheet_openrouter, "OpenRouter", ai.openRouterConnected,
+                "OpenRouter", "https://openrouter.ai/settings/keys") { key ->
                 ai.saveOpenRouterKey(key)
                 if (!ai.registry.exposed().connected) ai.setExposure("openrouter")
             }
-            providerId == "gemini" -> keyEntry(activity, appName, R.string.ai_sheet_gemini, ai.geminiConnected,
-                "https://aistudio.google.com/apikey") { key ->
+            providerId == "gemini" -> keyEntry(activity, appName, R.string.ai_sheet_gemini, "Gemini", ai.geminiConnected,
+                "AI Studio", "https://aistudio.google.com/apikey") { key ->
                 ai.saveGeminiKey(key)
                 if (!ai.registry.exposed().connected) ai.setExposure("gemini")
             }
-            providerId == ClaudeInferenceRepository.ID -> keyEntry(activity, appName, R.string.ai_sheet_claude, ai.claudeConnected,
-                "https://console.anthropic.com/settings/keys") { key ->
+            providerId == ClaudeInferenceRepository.ID -> keyEntry(activity, appName, R.string.ai_sheet_claude, "Claude", ai.claudeConnected,
+                "Claude Console", "https://platform.claude.com/settings/keys") { key ->
                 ai.saveClaudeKey(key)
                 if (!ai.registry.exposed().connected) ai.setExposure(ClaudeInferenceRepository.ID)
             }
@@ -78,42 +86,72 @@ object AiCredentialSheet {
         activity: ComponentActivity,
         appName: String,
         title: Int,
+        providerName: String,
         replacing: Boolean,
+        linkLabel: String,
         keyUrl: String,
         save: suspend (String) -> Unit
     ): AlertDialog {
-        val field = textField(activity, password = true)
-        val layout = fieldLayout(activity, activity.getString(R.string.ai_sheet_key_hint), field, password = true)
-        val form = padded(activity).apply { addView(layout) }
+        val layout = fieldLayout(activity, activity.getString(R.string.ai_sheet_key_hint_named, providerName), password = true)
+        val field = layout.input
+        val form = padded(activity).apply {
+            addView(layout)
+            addView(helperRow(activity, linkLabel, keyUrl, layout), LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = (4 * resources.displayMetrics.density).toInt()
+            })
+        }
         return verifyDialog(
             activity = activity,
             title = activity.getString(title, activity.getString(if (replacing) R.string.ai_sheet_replace else R.string.ai_sheet_add)),
             message = activity.getString(R.string.ai_sheet_key_message, appName),
             form = form,
             errorField = { layout },
-            neutral = activity.getString(R.string.ai_sheet_get_key) to {
-                runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(keyUrl))) }
-                    .onFailure { layout.error = activity.getString(R.string.ai_sheet_no_browser) }
-            },
             verify = { save(field.text?.toString().orEmpty()) },
             onClosed = { field.text?.clear() }
         )
     }
 
+    /** "Need an API key? <Link> ↗", as in App²'s own key dialogs. */
+    private fun helperRow(activity: ComponentActivity, label: String, url: String, input: TextInputLayout): View {
+        val density = activity.resources.displayMetrics.density
+        val muted = MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0)
+        val accent = MaterialColors.getColor(activity, androidx.appcompat.R.attr.colorPrimary, 0)
+        return LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = (44 * density).toInt()
+            addView(TextView(activity).apply {
+                setText(R.string.ai_sheet_need_key); textSize = 13f; setTextColor(muted)
+            })
+            addView(TextView(activity).apply {
+                text = "$label ↗"; textSize = 13f; setTypeface(typeface, Typeface.BOLD); setTextColor(accent)
+                setPadding((6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt())
+                val outValue = TypedValue()
+                if (activity.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)) setBackgroundResource(outValue.resourceId)
+                isClickable = true; isFocusable = true
+                setOnClickListener {
+                    runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        .onFailure { input.error = activity.getString(R.string.ai_sheet_no_browser) }
+                }
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (2 * density).toInt() })
+        }
+    }
+
     private fun customEntry(activity: ComponentActivity, ai: SubappAiScope, appName: String, existing: CustomEndpoint?): AlertDialog {
         val editing = existing != null
-        val nameField = textField(activity, password = false).apply { setText(existing?.displayName.orEmpty()) }
-        val urlField = textField(activity, password = false).apply { setText(existing?.baseUrl.orEmpty()) }
-        val keyField = textField(activity, password = true)
-        val urlLayout = fieldLayout(activity, activity.getString(R.string.ai_sheet_url_hint), urlField)
+        val nameLayout = fieldLayout(activity, activity.getString(R.string.ai_sheet_name_hint))
+        val nameField = nameLayout.input.apply { setText(existing?.displayName.orEmpty()) }
+        val urlLayout = fieldLayout(activity, activity.getString(R.string.ai_sheet_url_hint))
+        val urlField = urlLayout.input.apply { setText(existing?.baseUrl.orEmpty()) }
         val keyLayout = fieldLayout(
             activity,
             activity.getString(if (editing) R.string.ai_sheet_key_hint_edit else R.string.ai_sheet_key_hint),
-            keyField, password = true
+            password = true
         )
+        val keyField = keyLayout.input
         val gap = (8 * activity.resources.displayMetrics.density).toInt()
         val form = padded(activity).apply {
-            addView(fieldLayout(activity, activity.getString(R.string.ai_sheet_name_hint), nameField))
+            addView(nameLayout)
             addView(urlLayout, LinearLayout.LayoutParams(-1, -2).apply { topMargin = gap })
             addView(keyLayout, LinearLayout.LayoutParams(-1, -2).apply { topMargin = gap })
         }
@@ -138,28 +176,31 @@ object AiCredentialSheet {
 
     private fun padded(context: Context) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        setPadding(pad, pad / 2, pad, 0)
+        val density = resources.displayMetrics.density
+        setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), 0)
     }
 
-    private fun textField(context: Context, password: Boolean) = TextInputEditText(context).apply {
-        isSingleLine = true
-        inputType = InputType.TYPE_CLASS_TEXT or
-            if (password) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_VARIATION_URI
-        if (password) {
-            transformationMethod = PasswordTransformationMethod.getInstance()
-            typeface = android.graphics.Typeface.DEFAULT
+    /** An outlined field as in App²'s own dialogs; [url] sets the keyboard for an address. */
+    private fun fieldLayout(context: Context, hint: String, password: Boolean = false): TextInputLayout {
+        val layout = LayoutInflater.from(context).inflate(R.layout.ai_sheet_text_field, null) as TextInputLayout
+        layout.hint = hint
+        if (password) layout.endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
+        layout.findViewById<TextInputEditText>(R.id.ai_sheet_field_edit).apply {
+            // Single-line first: it would otherwise undo the masking that the password input type installs.
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or
+                if (password) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_VARIATION_URI
+            if (password) {
+                transformationMethod = PasswordTransformationMethod.getInstance()
+                typeface = android.graphics.Typeface.DEFAULT
+            }
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         }
-        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        return layout
     }
 
-    private fun fieldLayout(context: Context, hint: String, field: View, password: Boolean = false) =
-        TextInputLayout(context).apply {
-            this.hint = hint
-            if (password) endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
-            addView(field)
-        }
+    private val TextInputLayout.input: TextInputEditText get() = findViewById(R.id.ai_sheet_field_edit)
 
     private fun verifyDialog(
         activity: ComponentActivity,
@@ -167,21 +208,27 @@ object AiCredentialSheet {
         message: String,
         form: View,
         errorField: (Exception) -> TextInputLayout,
-        neutral: Pair<String, () -> Unit>? = null,
         verify: suspend () -> Unit,
         onClosed: () -> Unit
     ): AlertDialog {
         val builder = MaterialAlertDialogBuilder(activity).setTitle(title).setMessage(message).setView(form)
             .setNegativeButton(R.string.ai_sheet_cancel, null)
             .setPositiveButton(R.string.ai_sheet_verify, null)
-        if (neutral != null) builder.setNeutralButton(neutral.first, null)
         val entry = builder.create()
         var job: Job? = null
         var lastError: TextInputLayout? = null
         entry.setOnDismissListener { job?.cancel(); onClosed() }
         entry.setOnShowListener {
             val save = entry.getButton(AlertDialog.BUTTON_POSITIVE)
-            if (neutral != null) entry.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { neutral.second() }
+            val density = activity.resources.displayMetrics.density
+            (save as? MaterialButton)?.apply {
+                backgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(activity, androidx.appcompat.R.attr.colorPrimary, 0))
+                setTextColor(MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnPrimary, 0))
+                cornerRadius = (24 * density).toInt()
+                setPadding((18 * density).toInt(), paddingTop, (18 * density).toInt(), paddingBottom)
+            }
+            (entry.getButton(AlertDialog.BUTTON_NEGATIVE) as? MaterialButton)
+                ?.setTextColor(MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0))
             save.setOnClickListener {
                 lastError?.error = null
                 save.isEnabled = false
