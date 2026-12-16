@@ -29,14 +29,14 @@
     <string name="ai_sheet_claude">%1$s Claude key</string>
     <string name="ai_sheet_key_hint">API key</string>
     <string name="ai_sheet_key_hint_edit">API key (type it again to change the address)</string>
-    <string name="ai_sheet_key_message">%1$s asked to connect this AI service. The key is verified, then stored encrypted on this device for %1$s only. The app never sees it.</string>
+    <string name="ai_sheet_key_message">%1$s asked to connect this AI service. The key is verified, then stored encrypted on this device for %1$s only. %1$s never sees it.</string>
     <string name="ai_sheet_get_key">Get a key</string>
     <string name="ai_sheet_no_browser">Install a browser to open this page.</string>
     <string name="ai_sheet_name_hint">Display name (optional)</string>
     <string name="ai_sheet_url_hint">Base URL (https://…/v1)</string>
     <string name="ai_sheet_custom_add">Add custom endpoint</string>
     <string name="ai_sheet_custom_edit">Edit custom endpoint</string>
-    <string name="ai_sheet_custom_message">%1$s asked to connect an OpenAI-compatible service. The key is sent only to the address below, verified, then stored encrypted for %1$s only. The app never sees it.</string>
+    <string name="ai_sheet_custom_message">%1$s asked to connect an OpenAI-compatible service. The key is sent only to the address below, verified, then stored encrypted for %1$s only. %1$s never sees it.</string>
     <string name="ai_sheet_verify">Verify and save</string>
     <string name="ai_sheet_verifying">Verifying…</string>
     <string name="ai_sheet_cancel">Cancel</string>

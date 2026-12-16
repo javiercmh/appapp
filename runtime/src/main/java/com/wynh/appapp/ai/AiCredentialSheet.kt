@@ -139,7 +139,7 @@ object AiCredentialSheet {
     private fun padded(context: Context) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         val pad = (20 * resources.displayMetrics.density).toInt()
-        setPadding(pad, 0, pad, 0)
+        setPadding(pad, pad / 2, pad, 0)
     }
 
     private fun textField(context: Context, password: Boolean) = TextInputEditText(context).apply {
