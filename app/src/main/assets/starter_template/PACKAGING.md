@@ -259,8 +259,9 @@ Import `ai` from `js/bridge.js`. `ai.available` means the native channel exists,
 | Method | Resolved value |
 | --- | --- |
 | `ai.providers()` | `{providers: [{id, name, connected}]}` (one host-selected provider; connection may be false) |
-| `ai.models(providerId)` | `{models: [{id: "provider-model-id", name: "Display name", reasoningLevels: ["low", "medium", "high"], group?: "Gemini", label?: "gemini-2.5-flash"}]}` |
-| `ai.start({providerId, model, instructions, input, reasoningEffort?, title?, body?, sessionId?})` | Request ID string |
+| `ai.models(providerId)` | `{models: [{id: "provider-model-id", name: "Display name", reasoningLevels: ["low", "medium", "high"], group?: "Gemini", label?: "gemini-2.5-flash", images?: true}]}`. `images`: `true` = accepts images, `false` = text only, missing = unknown |
+| `ai.start({providerId, model, instructions, input, reasoningEffort?, title?, body?, sessionId?, images?})` | Request ID string |
+| `ai.imagesSupported()` | `true`/`false`; whether the host accepts `images` in `ai.start` (the development mock does). Rejects like `ai.sessions.supported()` |
 | `ai.sessions.supported()` | `true`/`false`; asks the host once. Rejects, and is not cached, on anything but a confirmed yes or the old-host answer `invalid_request` "Unsupported AI command." |
 | `ai.sessions.begin({providerId, model, title?, body?})` | `{sessionId}`; call from a user action while the page is visible |
 | `ai.sessions.end(sessionId)` | `true`; idempotent for your own session, `not_found` for an unknown or foreign one |
@@ -301,6 +302,23 @@ native ongoing notification/cancel action before a deliberate retry.
 | `network` | The connection failed or broke. |
 
 `instructions` and `input` accept at most 100,000 UTF-16 units each (`invalid_request`). The host's `capabilities` answer (the probe behind `ai.sessions.supported()`) also reports `maxOutputUnits`, the exact text limit on this device, and `idle: "visible"` (see operation sessions below).
+
+**Images (photos, OCR).** `ai.start` accepts `images: [{mimeType, data}]`: up to 4 images, each at most 5 MiB decoded and 10 MiB together, `mimeType` one of `image/jpeg`, `image/png`, `image/webp`, and `data` plain base64 without a `data:` prefix. The host checks count, size, base64 and that the first bytes match the declared type, and fails with `invalid_request` otherwise. Hosts that predate images ignore the field and the model would answer about a photo it never saw, so the wrapper rejects a request with images on such a host with code `unsupported`; call `await ai.imagesSupported()` first and hide the feature when it is `false`. The chosen model must support vision. `ai.models` marks each model with `images`: `true` = accepts images, `false` = text only, missing = unknown (e.g. custom endpoints, some Gemini models such as Gemma). Mark or filter models in your picker accordingly, but still handle a provider error, since `true` and a missing value are not guarantees; a provider's rejection arrives as the request's error. Images cost tokens at the provider, so downscale first. Android has no system OCR; this is how a subapp reads text from a photo with the user's connected AI service. The image is sent to that service, and the AI permission dialog says so.
+
+```js
+// <input type="file" accept="image/*" capture="environment" id="photo">
+const file = document.getElementById('photo').files[0];
+const bitmap = await createImageBitmap(file);
+const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
+const canvas = document.createElement('canvas');
+canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+const data = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+const id = await ai.start({ providerId, model,
+  instructions: 'Transcribe all text in the image exactly. Output only the text.',
+  input: '', images: [{ mimeType: 'image/jpeg', data }] });
+const text = await ai.wait(id);
+```
 
 **Operation sessions.** A multi-request operation (dependent generations separated by web work) can hold one bounded session so the host's foreground service stays up between requests. Android does not allow starting a foreground service from the background, so an `ai.start` made after the app was backgrounded, with no service running, can fail with `background_service`. `ai.sessions.begin` starts no inference. It takes the first request's real `providerId` and `model`, applies the same checks and the same first-use AI permission dialog as `ai.start`, and must be called while the page's activity is resumed (otherwise `background_service`). Pass the returned `sessionId` to every `ai.start` of the operation. A session ends after about 90 seconds on screen without a running request, after 30 minutes, at Android's own foreground-service time limit (which can come earlier), when the user cancels from its notification, when AI is revoked, and when the page is replaced or its task closes. Cancelling, revoking, the cap and the Android limit give an unfinished request of the session a terminal error (`session_cancelled`, `session_timeout`) and never touch a completed result; the notification Cancel therefore aborts the whole operation. A page release, reload or rotation (`session_ended`) leaves a running request running, so a recreated page can poll, save and acknowledge it by ID before it begins a new session; `begin` adopts a running request of the same task and never reissues or discards it. A later `ai.start` with an ended session fails with `session_cancelled`, `session_idle`, `session_timeout` or `session_ended` before any provider call; an unknown, foreign or lost session (including after process death) is `not_found`. The host remembers one ended session per subapp. The 90-second idle window runs only while the app's screen is visible (its activity is started): while the app is in the background or the screen is off, a session without a running request does not expire for being idle; it still ends at the 30-minute cap and every other end above. Each return to the app gives a full 90 seconds again.
 
@@ -461,7 +479,7 @@ then ASCII letters/digits, dots, underscores or hyphens. Use your real public Gi
 shipped file paths. Top-level `version` must be nonempty and at most 100 characters.
 
 Despite its historical name, `minimumHostVersionCode` is a **host compatibility level**, not
-Android's APK version code or a semantic release version. The current source supports level 12;
+Android's APK version code or a semantic release version. The current source supports level 13;
 set the minimum needed by the app, and still feature-detect optional channels. Do not copy an
 APK's versionCode into this field.
 

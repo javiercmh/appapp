@@ -2,6 +2,7 @@ package com.wynh.appapp.ai.network
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.wynh.appapp.ai.AiImage
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -29,7 +30,7 @@ class ClaudeInferenceRepository(
     override suspend fun check(model: String): String =
         generate(model, "Follow the user's request precisely.", "Say exactly: Hello, AppApp!")
 
-    override suspend fun generate(model: String, instructions: String, input: String, effort: String?): String {
+    override suspend fun generate(model: String, instructions: String, input: String, effort: String?, images: List<AiImage>): String {
         val selected = models().firstOrNull { it.slug == model }
             ?: throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Choose a model from the current Claude model list.")
         if (effort != null && effort !in selected.reasoningLevels)
@@ -37,7 +38,7 @@ class ClaudeInferenceRepository(
         val token = key() ?: throw notConnected()
         val fallback = model in SERVER_FALLBACK_MODELS
         val request = request("messages", token)
-            .post(body(model, instructions, input, effort, fallback).toString().toRequestBody("application/json".toMediaType()))
+            .post(body(model, instructions, input, effort, fallback, images).toString().toRequestBody("application/json".toMediaType()))
         if (fallback) request.header("anthropic-beta", FALLBACK_BETA)
         return http.output(parseText(http.completion(request.build(), errors = ::errorFor, detail = detail(token))))
     }
@@ -86,12 +87,25 @@ class ClaudeInferenceRepository(
 
         private fun notConnected() = ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a Claude API key in AI services.")
 
-        fun body(model: String, instructions: String, input: String, effort: String?, fallback: Boolean) = JsonObject().apply {
+        fun body(model: String, instructions: String, input: String, effort: String?, fallback: Boolean, images: List<AiImage> = emptyList()) = JsonObject().apply {
             addProperty("model", model)
             addProperty("max_tokens", MAX_TOKENS)
             if (instructions.isNotBlank()) addProperty("system", instructions)
             add("messages", JsonArray().apply {
-                add(JsonObject().apply { addProperty("role", "user"); addProperty("content", input) })
+                add(JsonObject().apply {
+                    addProperty("role", "user")
+                    if (images.isEmpty()) addProperty("content", input) else add("content", JsonArray().apply {
+                        images.forEach { image ->
+                            add(JsonObject().apply {
+                                addProperty("type", "image")
+                                add("source", JsonObject().apply {
+                                    addProperty("type", "base64"); addProperty("media_type", image.mimeType); addProperty("data", image.base64)
+                                })
+                            })
+                        }
+                        if (input.isNotBlank()) add(JsonObject().apply { addProperty("type", "text"); addProperty("text", input) })
+                    })
+                })
             })
             if (effort != null) add("output_config", JsonObject().apply { addProperty("effort", effort) })
             if (fallback) addProperty("fallbacks", "default")
@@ -109,7 +123,7 @@ class ClaudeInferenceRepository(
                 runCatching {
                     val id = row.get("id")?.asString?.trim()?.takeIf { it.isNotBlank() && it.length <= 512 } ?: return@runCatching null
                     val name = row.get("display_name")?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotBlank() } ?: id
-                    ModelChoice(id, name, effortLevels(row))
+                    ModelChoice(id, name, effortLevels(row), images = true)
                 }.getOrNull()
             }.distinctBy { it.slug }
             if (models.isEmpty()) throw ApiFailure(ApiFailure.Kind.PERMISSION, "Claude returned no available models for this API key.")

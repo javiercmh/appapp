@@ -69,7 +69,7 @@ use the origin-limited `window.AppAI` asynchronous channel through `js/bridge.js
 request headers remain native and are never written into a subapp workspace.
 
 The starter wrapper exports `ai.providers()`, `ai.models(providerId)`, `ai.start({ providerId, model,
-instructions, input, reasoningEffort })`, `ai.result(id)`, `ai.wait(id)`, `ai.cancel(id)` and
+instructions, input, reasoningEffort, images })` (optional photos, validated natively; `ai.imagesSupported()` reports host support), `ai.result(id)`, `ai.wait(id)`, `ai.cancel(id)` and
 `ai.acknowledge(id)`, `ai.settingsSupported()` / `ai.openSettings()`, `hostSettings` (`status`, `syncTheme`,
 `openProvider`, `openNotifications`, `openBackup`, `openPermissions`), and `updates` (`available`, `status`, `open`). Focused native host dialogs dispatch `app2:settings`, `chimera:settings`, `app2:notifperm`, `app2:alarmperm`, and `app2:updates` on close; when provider setup finishes with no AI grant yet, `AiWebMessageBridge.offerAiPermissionIfNeeded` asks for the grant at once. Native inference
 uses ChatGPT Responses streaming, Gemini, Claude, OpenRouter, or OpenAI-compatible custom endpoints and returns text only after a completed response. Results remain

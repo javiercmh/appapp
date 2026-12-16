@@ -2,6 +2,7 @@ package com.wynh.appapp.ai.network
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.wynh.appapp.ai.AiImage
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -121,13 +122,13 @@ class CustomEndpointInferenceRepository(
         return models
     }
     override suspend fun check(model: String): String = generate(model, "Follow the user's request precisely.", "Say exactly: Hello, AppApp!")
-    override suspend fun generate(model: String, instructions: String, input: String, effort: String?): String {
+    override suspend fun generate(model: String, instructions: String, input: String, effort: String?, images: List<AiImage>): String {
         if (effort != null) throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Reasoning options are not supported for custom endpoints.")
         val config = endpoint() ?: throw notConfigured()
         if (models().none { it.slug == model }) throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Choose a model from the current custom endpoint model list.")
         val messages = JsonArray().apply {
             if (instructions.isNotBlank()) add(JsonObject().apply { addProperty("role", "system"); addProperty("content", instructions) })
-            add(JsonObject().apply { addProperty("role", "user"); addProperty("content", input) })
+            add(JsonObject().apply { addProperty("role", "user"); add("content", chatUserContent(input, images)) })
         }
         val body = JsonObject().apply { addProperty("model", model); addProperty("stream", false); add("messages", messages) }
         return http.output(parseText(http.completion(request("chat/completions", config)

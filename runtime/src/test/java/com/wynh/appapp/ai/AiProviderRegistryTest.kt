@@ -12,7 +12,7 @@ class AiProviderRegistryTest {
         var connected = true
         override suspend fun models() = listOf(ModelChoice("same/id:é", "Model", listOf("high")))
         override suspend fun check(model: String) = "ok"
-        override suspend fun generate(model: String, instructions: String, input: String, effort: String?) = "ok"
+        override suspend fun generate(model: String, instructions: String, input: String, effort: String?, images: List<com.wynh.appapp.ai.AiImage>) = "ok"
     }
     @Test fun `combined model ids are stable collision free and route to their source`() = runBlocking {
         val a = Fake(); val b = Fake()
@@ -57,7 +57,7 @@ class AiProviderRegistryTest {
         val inference = object : InferenceRepository {
             override suspend fun models(): List<ModelChoice> { entered.complete(Unit); release.await(); return listOf(ModelChoice("m", "Model")) }
             override suspend fun check(model: String) = "ok"
-            override suspend fun generate(model: String, instructions: String, input: String, effort: String?) = "completed $model"
+            override suspend fun generate(model: String, instructions: String, input: String, effort: String?, images: List<com.wynh.appapp.ai.AiImage>) = "completed $model"
         }
         val registry = AiProviderRegistry(listOf(AiProvider("chatgpt", "ChatGPT", inference) { true }, AiProvider("openrouter", "OpenRouter", Fake()) { true }))
         val captured = registry.route("chatgpt", "m")
@@ -126,7 +126,7 @@ class AiProviderRegistryTest {
         class MultiFake(private val list: List<ModelChoice>) : InferenceRepository {
             override suspend fun models() = list
             override suspend fun check(model: String) = "ok"
-            override suspend fun generate(model: String, instructions: String, input: String, effort: String?) = "ok"
+            override suspend fun generate(model: String, instructions: String, input: String, effort: String?, images: List<com.wynh.appapp.ai.AiImage>) = "ok"
         }
         val g = MultiFake(listOf(ModelChoice("gemini-2.5-flash", "gemini-2.5-flash"), ModelChoice("gemini-2.5-pro", "gemini-2.5-pro"), ModelChoice("gemini-2.0-flash", "gemini-2.0-flash")))
         val c = MultiFake(listOf(ModelChoice("llama-3", "Llama 3"), ModelChoice("qwen-2", "Qwen 2")))

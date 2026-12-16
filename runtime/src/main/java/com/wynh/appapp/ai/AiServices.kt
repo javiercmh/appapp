@@ -169,6 +169,7 @@ class AiServices(
                 addProperty("id", m.slug)
                 addProperty("name", m.displayName)
                 add("reasoningLevels", JsonArray().also { a -> m.reasoningLevels.forEach(a::add) })
+                m.images?.let { addProperty("images", it) }
             })
         }
         return JsonObject().apply { add("models", array) }

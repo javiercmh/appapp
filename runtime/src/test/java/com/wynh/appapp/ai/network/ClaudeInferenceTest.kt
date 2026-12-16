@@ -1,5 +1,6 @@
 package com.wynh.appapp.ai.network
 
+import com.wynh.appapp.ai.AiImage
 import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -58,6 +59,7 @@ class ClaudeInferenceTest {
         assertEquals("Claude Opus 5.5", models[0].displayName)
         assertEquals(listOf("low", "medium", "high", "xhigh", "max"), models[0].reasoningLevels)
         assertTrue(models[1].reasoningLevels.isEmpty())
+        assertTrue(models.all { it.images == true })
         assertEquals("claude-opus-5-5", stub.requests[1].url.queryParameter("after_id"))
     }
 
@@ -75,6 +77,24 @@ class ClaudeInferenceTest {
         assertEquals("default", sent.get("fallbacks").asString)
         assertFalse(sent.has("temperature") || sent.has("thinking"))
         assertEquals("user", sent.getAsJsonArray("messages")[0].asJsonObject.get("role").asString)
+    }
+
+    @Test fun `images go first as base64 sources and text last`() = runBlocking {
+        val stub = Stub { r -> 200 to if (r.url.encodedPath.endsWith("/models")) catalog else reply("ok") }
+        val repo = ClaudeInferenceRepository(stub.http) { key }
+        repo.generate("claude-haiku-4-5", "", "Read it", null, listOf(AiImage("image/png", "QUJD")))
+        val content = body(stub.requests.last()).getAsJsonArray("messages")[0].asJsonObject.getAsJsonArray("content")
+        assertEquals(2, content.size())
+        val image = content[0].asJsonObject
+        assertEquals("image", image.get("type").asString)
+        assertEquals("base64", image.getAsJsonObject("source").get("type").asString)
+        assertEquals("image/png", image.getAsJsonObject("source").get("media_type").asString)
+        assertEquals("QUJD", image.getAsJsonObject("source").get("data").asString)
+        assertEquals("Read it", content[1].asJsonObject.get("text").asString)
+        repo.generate("claude-haiku-4-5", "", "", null, listOf(AiImage("image/png", "QUJD")))
+        assertEquals(1, body(stub.requests.last()).getAsJsonArray("messages")[0].asJsonObject.getAsJsonArray("content").size())
+        repo.generate("claude-haiku-4-5", "", "Hi", null)
+        assertEquals("Hi", body(stub.requests.last()).getAsJsonArray("messages")[0].asJsonObject.get("content").asString)
     }
 
     @Test fun `models without effort or fallback get neither`() = runBlocking {

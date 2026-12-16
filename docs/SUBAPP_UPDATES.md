@@ -39,10 +39,10 @@ neither fails the update. Older App² versions ignore the field, so it needs no 
 
 `minimumHostVersionCode` is a wire-format name kept for compatibility; its value is
 a **host compatibility level**, not an APK version code. The host compares it with
-`HostCompatibility.LEVEL` (currently `12`, a constant of the `:runtime` module and
+`HostCompatibility.LEVEL` (currently `13`, a constant of the `:runtime` module and
 therefore identical in release, Dev and debug builds). The check is strict:
-a package requiring a higher level than the host supports (for example `13` on a
-level-`12` host) is rejected after reading the manifest, before downloading package assets, with a message naming
+a package requiring a higher level than the host supports (for example `14` on a
+level-`13` host) is rejected after reading the manifest, before downloading package assets, with a message naming
 both levels and advising the user to update App². Packages requiring a lower or equal
 level (LingoMage's `4`) install. Dev builds use the run number as `versionCode`, so
 that counter no longer affects update compatibility. Raise the level only when the
@@ -97,7 +97,7 @@ available; the app's `popstate` handler can then close an in-app reader and retu
 to its shelf. With no WebView history, Back exits the task normally. LingoMage
 keeps its existing history and `popstate` behavior, and release `1.2.7` must set
 `app2Update.minimumHostVersionCode` to `8`, a compatibility level introduced with
-App² `1.5.1` (the current host supports level `12`).
+App² `1.5.1` (the current host supports level `13`).
 
 ## Recovery
 

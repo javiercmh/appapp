@@ -1,5 +1,6 @@
 package com.wynh.appapp.ai.network
 
+import com.wynh.appapp.ai.AiImage
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.*
@@ -39,6 +40,11 @@ class OpenRouterInferenceTest {
         assertEquals(listOf("free", "missing-request"), rows.filter { it.free }.map { it.choice.slug })
         assertTrue(rows.all { it.choice.reasoningLevels.isEmpty() })
     }
+    @Test fun `models report image input from input modalities`() {
+        val vision = """{"id":"vision","name":"vision","architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},"pricing":{"prompt":"0","completion":"0"}}"""
+        val rows = OpenRouterInferenceRepository.parseModels(json(catalog(vision, model("plain"))))
+        assertEquals(mapOf("vision" to true, "plain" to false), rows.associate { it.choice.slug to it.choice.images })
+    }
     @Test fun `real public catalog includes free router and free variants without request prices`() = runBlocking {
         val captured = checkNotNull(javaClass.getResourceAsStream("/ai/openrouter-free-models-2026-10-12.json"))
             .bufferedReader().use { it.readText() }
@@ -63,6 +69,18 @@ class OpenRouterInferenceTest {
         assertEquals("openrouter/free", body.get("model").asString)
         assertEquals(0, body.getAsJsonObject("provider").getAsJsonObject("max_price").get("request").asInt)
         assertEquals(3, stub.requests.size)
+    }
+    @Test fun `images become image_url content parts`() = runBlocking {
+        val stub = Stub { r -> 200 to when (r.url.encodedPath) {
+            "/api/v1/models" -> catalog(model("free"))
+            else -> success
+        } }
+        val repo = OpenRouterInferenceRepository(stub.http, { "test-key" }, { false })
+        repo.generate("free", "", "Read it", null, listOf(AiImage("image/webp", "QUJD")))
+        val buffer = okio.Buffer(); stub.requests.last().body!!.writeTo(buffer)
+        val parts = json(buffer.readUtf8()).getAsJsonArray("messages").last().asJsonObject.getAsJsonArray("content")
+        assertEquals("Read it", parts[0].asJsonObject.get("text").asString)
+        assertEquals("data:image/webp;base64,QUJD", parts[1].asJsonObject.getAsJsonObject("image_url").get("url").asString)
     }
     @Test fun `key verification never generates and inference sends exact model and text instructions`() = runBlocking {
         val stub = Stub { r -> 200 to when (r.url.encodedPath) {

@@ -108,6 +108,21 @@ class ServerTest(unittest.TestCase):
                          (400, 'invalid_request', 'Unsupported AI command.'))
         self.assertEqual(self.server.requests, {})
 
+    def test_mock_model_accepts_images(self):
+        status, body = self.ai('models', providerId='chatgpt')
+        self.assertEqual(status, 200)
+        self.assertTrue(all(m['images'] is True for m in body['models']))
+
+    def test_mock_accepts_and_counts_images(self):
+        data = dict(providerId='chatgpt', model='development-mock', input='', images=[dict(mimeType='image/jpeg', data='AAAA')])
+        status, request_id = self.ai('start', data=data)
+        self.assertEqual(status, 200)
+        self.server.requests[request_id] = 0
+        self.assertIn('1 image', self.ai('result', requestId=request_id)[1])
+        for bad in ('x', [1], [dict(mimeType='image/png')], [dict(mimeType='image/png', data='AAAA')] * 5):
+            status, body = self.ai('start', data=dict(data, images=bad))
+            self.assertEqual((status, body['error']['code']), (400, 'invalid_request'))
+
     def test_mock_lifecycle(self):
         self.assertTrue(self.ai('providers')[1]['providers'][0]['connected'])
         model = self.ai('models', providerId='chatgpt')[1]['models'][0]

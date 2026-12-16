@@ -24,10 +24,10 @@ clearing its storage removes everything App² stores.
 
 | Feature | Sent to | What is sent |
 | --- | --- | --- |
-| ChatGPT connection | OpenAI (`auth.openai.com`, `api.openai.com`) | Sign-in through OpenAI; then, for each generation a subapp starts with your permission, its instructions and input. Requests ask OpenAI not to store responses (`store: false`). OpenAI's own privacy policy applies. |
-| Custom endpoints | The services whose URLs you entered | Your API key, model catalogue requests, and each generation's instructions and input. Each service's own terms apply; App² does not control it. |
-| Gemini connection | Google (`generativelanguage.googleapis.com`) | Your Google AI Studio API key, model catalogue requests, and each generation's instructions and input. Google's Gemini API terms and privacy policy apply. |
-| OpenRouter connection | OpenRouter (`openrouter.ai`) and the model provider it routes to | Your API key, model catalogue requests, and each generation's instructions and input. OpenRouter's and the routed provider's policies apply. |
+| ChatGPT connection | OpenAI (`auth.openai.com`, `api.openai.com`) | Sign-in through OpenAI; then, for each generation a subapp starts with your permission, its instructions, input and any photos it attaches. Requests ask OpenAI not to store responses (`store: false`). OpenAI's own privacy policy applies. |
+| Custom endpoints | The services whose URLs you entered | Your API key, model catalogue requests, and each generation's instructions, input and any photos the subapp attaches. Each service's own terms apply; App² does not control it. |
+| Gemini connection | Google (`generativelanguage.googleapis.com`) | Your Google AI Studio API key, model catalogue requests, and each generation's instructions, input and any photos the subapp attaches. Google's Gemini API terms and privacy policy apply. |
+| OpenRouter connection | OpenRouter (`openrouter.ai`) and the model provider it routes to | Your API key, model catalogue requests, and each generation's instructions, input and any photos the subapp attaches. OpenRouter's and the routed provider's policies apply. |
 | GitHub import and Update app | GitHub (`api.github.com`, `raw.githubusercontent.com`) | Requests for the public repository you choose. No GitHub account is used. |
 | Catalog refresh & Discover install | GitHub (`api.github.com`, `raw.githubusercontent.com`) | Requests for App²'s public subapp catalog when you tap Refresh, and the selected public repository when you install a subapp. No catalog requests run on launch or in the background. |
 | Manual update check | GitHub (`api.github.com`, `raw.githubusercontent.com`) | Requests for App² release metadata and the configured public repository/branch and manifest of linked subapps. No workspace contents or credentials are uploaded. Confirmed update versions and commits are cached locally. |

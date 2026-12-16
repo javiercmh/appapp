@@ -56,6 +56,7 @@ class AiWebMessageBridge(
                     val extras = buildString {
                         if (m.group != null) append(""","group":${quote(m.group)}""")
                         if (m.label != null) append(""","label":${quote(m.label)}""")
+                        if (m.images != null) append(""","images":${m.images}""")
                     }
                     """{"id":${quote(m.slug)},"name":${quote(m.displayName)},"reasoningLevels":${m.reasoningLevels.joinToString(prefix="[",postfix="]",transform=::quote)}$extras}"""
                 }}}""") }
@@ -75,7 +76,9 @@ class AiWebMessageBridge(
                 if (model.isBlank()) { fail(reply, id, "invalid_request", "No AI model was selected."); return }
                 if (model.length > 8192 || providerId.length > 32) { fail(reply, id, "invalid_request", "Invalid AI provider or model."); return }
                 if (input.length > 100_000 || instructions.length > 100_000) { fail(reply, id, "invalid_request", "Request input or instructions are too large."); return }
-                val begin = { start(reply, id, providerId, model, instructions, input, effort, title.value, body.value, session.value) }
+                val images = try { AiImages.parse(data.get("images")) }
+                catch (e: com.wynh.appapp.ai.network.ApiFailure) { fail(reply, id, "invalid_request", e.userMessage); return }
+                val begin = { start(reply, id, providerId, model, instructions, input, effort, title.value, body.value, session.value, images) }
                 if (SubappGrants.isGranted(activity, appId, SubappCapability.AI)) begin()
                 else askForAi(providerId, model) { allowed ->
                     if (!allowed) fail(reply, id, "permission", "AI was not allowed for this app. Allow it in the library: app menu → Permissions.")
@@ -87,7 +90,7 @@ class AiWebMessageBridge(
             // settings ["ai"]: ai.openSettings() opens the host's AI provider settings over this app.
             "capabilities" -> {
                 val settings = if (activity.runtimeHost?.supportsAiSettings == true) ""","settings":["ai"]""" else ""
-                respond(reply, id, "result", """{"sessions":1,"idle":"visible","maxOutputUnits":${manager.maxOutputUnits},"services":1$settings}""")
+                respond(reply, id, "result", """{"sessions":1,"idle":"visible","maxOutputUnits":${manager.maxOutputUnits},"services":1,"images":${AiImages.CAPABILITIES_JSON}$settings}""")
             }
             "beginSession" -> {
                 val data = request.getAsJsonObject("data") ?: JsonObject()
@@ -228,8 +231,8 @@ class AiWebMessageBridge(
         }
     }
 
-    private fun start(reply: JavaScriptReplyProxy, id: String, providerId: String, model: String, instructions: String, input: String, effort: String?, title: String?, body: String?, sessionId: String?) {
-        val reqId = try { manager.start(appId, taskId, providerId, model, instructions, input, effort, title, body, openIntent(), sessionId) }
+    private fun start(reply: JavaScriptReplyProxy, id: String, providerId: String, model: String, instructions: String, input: String, effort: String?, title: String?, body: String?, sessionId: String?, images: List<AiImage>) {
+        val reqId = try { manager.start(appId, taskId, providerId, model, instructions, input, effort, title, body, openIntent(), sessionId, images) }
         catch (e: com.wynh.appapp.ai.network.ApiFailure) { fail(reply, id, e.kind.name.lowercase(), e.userMessage); return }
         respond(reply, id, "result", quote(reqId))
         manager.event(webView, origin, """{"event":"status","id":${quote(reqId)},"data":{"status":"running"}}""")
@@ -331,7 +334,7 @@ class AiWebMessageBridge(
                 else -> "ChatGPT models consume your ChatGPT plan usage. $openRouterCost Gemini models use your Google AI Studio quota or billing. Claude models use your Claude Console credits. Custom endpoint requests use that service's own billing."
             }
             return buildString {
-                append("$name will send the prompt text and instructions it supplies to $provider, using the AI service configured for this app.")
+                append("$name will send the prompt text, instructions and any photos it supplies to $provider, using the AI service configured for this app.")
                 if (destination != null && appAi.exposure == "combined") append(" This request goes to $destination" +
                     (if (providerId == "combined" && routeCustom != null) " (${routeCustom.baseUrl})" else "") + ".")
                 append("\n\n$cost")

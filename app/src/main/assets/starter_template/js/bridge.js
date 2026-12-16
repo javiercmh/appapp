@@ -134,14 +134,25 @@ export const ai = {
   // -> {providers:[{id,name,connected}]}: the host exposes ChatGPT, OpenRouter, a custom endpoint or Combined.
   // Discover and pass the exposed ID; defaults below remain ChatGPT. No credentials.
   providers: () => aiCall('providers'),
-  // -> {models:[{id,name,reasoningLevels}]}. IDs are opaque; Combined names include source.
+  // -> {models:[{id,name,reasoningLevels,group?,label?,images?}]}. IDs are opaque; Combined names include source.
+  // images: true = accepts images, false = text only, missing = unknown (still handle a provider error).
   models: (providerId = 'chatgpt') => aiCall('models', { providerId }),
   // -> request ID. Omit reasoningEffort for provider default; use advertised levels.
+  // -> boolean. True when ai.start accepts images (host answer, or the development mock).
+  imagesSupported: async () => (!AI && DEV?.mockAi ? true : !!(await aiCapabilities())?.images),
   // Optional title/body are short text for the native running-request notification, shown beside
   // the host-derived app name. They never affect the request.
   // Optional sessionId (from sessions.begin) lets the request run under an operation session.
-  start: async ({ providerId = 'chatgpt', model, instructions = '', input, reasoningEffort, title, body, sessionId } = {}) => {
+  // Optional images: [{mimeType:'image/jpeg'|'image/png'|'image/webp', data: plain base64}], at most 4 (5 MiB
+  // each, 10 MiB together). Needs a vision model; check imagesSupported() first.
+  start: async ({ providerId = 'chatgpt', model, instructions = '', input, reasoningEffort, title, body, sessionId, images } = {}) => {
+    const hasImages = Array.isArray(images) ? images.length > 0 : images != null;
+    // Hosts without image support ignore the field, and the model would then answer about a photo it never saw.
+    if (hasImages && !(await ai.imagesSupported())) {
+      throw Object.assign(new Error('This host cannot send images to the AI. Update App².'), { code: 'unsupported' });
+    }
     const data = { providerId, model, instructions, input, reasoningEffort };
+    if (hasImages) data.images = images;
     if (title !== undefined) data.title = title;
     if (body !== undefined) data.body = body;
     if (sessionId !== undefined) data.sessionId = sessionId;

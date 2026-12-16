@@ -110,7 +110,8 @@ class AppAiManager(context: Context, private val legacySingleAppId: String? = nu
 
     fun start(
         appId: String, taskId: Int, providerId: String, model: String, instructions: String, input: String, effort: String?,
-        title: String? = null, body: String? = null, openIntent: Intent? = null, sessionId: String? = null
+        title: String? = null, body: String? = null, openIntent: Intent? = null, sessionId: String? = null,
+        images: List<AiImage> = emptyList()
     ): String {
         if (com.wynh.appapp.workspace.WorkspaceOperations.isBusy(File(app.filesDir, "subapps/$appId/workspace")))
             throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "The app workspace is being changed. Try again after it finishes.")
@@ -129,7 +130,7 @@ class AppAiManager(context: Context, private val legacySingleAppId: String? = nu
             try {
                 try {
                     val result = kotlinx.coroutines.withTimeoutOrNull(timings.generationMs) {
-                        route.provider.inference.generate(route.model, instructions, input, effort)
+                        route.provider.inference.generate(route.model, instructions, input, effort, images)
                     } ?: throw ApiFailure(ApiFailure.Kind.TIMEOUT, "The request ran longer than ${duration(timings.generationMs)} and was stopped.")
                     ledger.finish(AiRequestResult(id, text = result, done = true))
                 } catch (e: CancellationException) {

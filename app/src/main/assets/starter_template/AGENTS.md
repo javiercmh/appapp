@@ -212,7 +212,7 @@ Design for that:
 ## 8. House rules
 
 The `js/bridge.js` wrapper exposes asynchronous AI methods: `ai.providers()`, `ai.models(providerId)`,
-`ai.start({ providerId, model, instructions, input, reasoningEffort })`, `ai.result(id)`, `ai.wait(id)`,
+`ai.start({ providerId, model, instructions, input, reasoningEffort, images? })` (photos for OCR: see PACKAGING.md, "Images"), `ai.result(id)`, `ai.wait(id)`,
 `ai.cancel(id)` and `ai.acknowledge(id)`, alongside integrated host settings (`hostSettings`) and
 updates (`updates`). The host owns provider credentials, routing, model requests, notification
 settings, permission grants, and completed response text. Subapps expose host-managed AI

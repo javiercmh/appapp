@@ -2,6 +2,7 @@ package com.wynh.appapp.ai.network
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.wynh.appapp.ai.AiImage
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -27,7 +28,7 @@ class OpenRouterInferenceRepository(
         return all.filter { allowPaid() || it.free }.map { it.choice }
     }
     override suspend fun check(model: String): String = generate(model, "Follow the user's request precisely.", "Say exactly: Hello, AppApp!")
-    override suspend fun generate(model: String, instructions: String, input: String, effort: String?): String {
+    override suspend fun generate(model: String, instructions: String, input: String, effort: String?, images: List<AiImage>): String {
         if (effort != null) throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "OpenRouter reasoning options are not supported in this version.")
         // Refresh pricing immediately before every request, including queued requests.
         val models = models()
@@ -35,7 +36,7 @@ class OpenRouterInferenceRepository(
         val token = key() ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add an OpenRouter API key in AI services.")
         val messages = JsonArray().apply {
             if (instructions.isNotBlank()) add(JsonObject().apply { addProperty("role", "system"); addProperty("content", instructions) })
-            add(JsonObject().apply { addProperty("role", "user"); addProperty("content", input) })
+            add(JsonObject().apply { addProperty("role", "user"); add("content", chatUserContent(input, images)) })
         }
         val body = JsonObject().apply {
             addProperty("model", model); addProperty("stream", false); add("messages", messages)
@@ -73,7 +74,8 @@ class OpenRouterInferenceRepository(
                 // are optional metadata; when advertised, they must also be zero.
                 val free = listOf("prompt", "completion").all { it in prices } &&
                     prices.isNotEmpty() && prices.values.all { runCatching { BigDecimal(it).compareTo(BigDecimal.ZERO) == 0 }.getOrDefault(false) }
-                OpenRouterModel(ModelChoice(id, name), free)
+                val images = architecture.getAsJsonArray("input_modalities")?.any { it.asString == "image" } == true
+                OpenRouterModel(ModelChoice(id, name, images = images), free)
             }.getOrNull() }.distinctBy { it.choice.slug }
         }
         fun parseText(response: JsonObject): String = try { parseCompletedText(response) }

@@ -43,7 +43,7 @@ class AiRequestNotificationDeviceTest {
         fun expect(input: String) { entered[input] = CountDownLatch(1); gates[input] = CompletableDeferred() }
         override suspend fun models() = listOf(ModelChoice("fake", "Fake"))
         override suspend fun check(model: String) = "ok"
-        override suspend fun generate(model: String, instructions: String, input: String, effort: String?): String {
+        override suspend fun generate(model: String, instructions: String, input: String, effort: String?, images: List<com.wynh.appapp.ai.AiImage>): String {
             entered.getValue(input).countDown()
             return gates.getValue(input).await()
         }

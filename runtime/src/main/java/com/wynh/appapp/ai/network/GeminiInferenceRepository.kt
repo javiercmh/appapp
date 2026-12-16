@@ -2,6 +2,7 @@ package com.wynh.appapp.ai.network
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.wynh.appapp.ai.AiImage
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -42,7 +43,7 @@ class GeminiInferenceRepository(
     override suspend fun check(model: String): String =
         generate(model, "Follow the user's request precisely.", "Say exactly: Hello, AppApp!")
 
-    override suspend fun generate(model: String, instructions: String, input: String, effort: String?): String {
+    override suspend fun generate(model: String, instructions: String, input: String, effort: String?, images: List<AiImage>): String {
         val selected = models().firstOrNull { it.slug == model }
             ?: throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Choose a model from the current Gemini model list.")
         if (effort != null && effort !in selected.reasoningLevels) {
@@ -51,7 +52,7 @@ class GeminiInferenceRepository(
         val token = key() ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a Gemini API key in AI services.")
         val messages = JsonArray().apply {
             if (instructions.isNotBlank()) add(JsonObject().apply { addProperty("role", "system"); addProperty("content", instructions) })
-            add(JsonObject().apply { addProperty("role", "user"); addProperty("content", input) })
+            add(JsonObject().apply { addProperty("role", "user"); add("content", chatUserContent(input, images)) })
         }
         val body = JsonObject().apply {
             addProperty("model", model)
@@ -98,7 +99,7 @@ class GeminiInferenceRepository(
                 runCatching {
                     val raw = row.asJsonObject.get("id")?.asString?.trim() ?: return@runCatching null
                     val slug = raw.removePrefix("models/").takeIf { it.isNotBlank() && it.length <= 512 } ?: return@runCatching null
-                    ModelChoice(slug, slug, reasoningLevels(slug))
+                    ModelChoice(slug, slug, reasoningLevels(slug), images = if (slug.lowercase().startsWith("gemini-")) true else null)
                 }.getOrNull()
             }.distinctBy { it.slug }
             val filtered = all.filterNot { m ->

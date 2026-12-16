@@ -1,5 +1,6 @@
 package com.wynh.appapp.ai.network
 
+import com.wynh.appapp.ai.AiImage
 import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -51,6 +52,7 @@ class GeminiInferenceTest {
         assertEquals(listOf("low", "medium", "high"), models[2].reasoningLevels)
         assertTrue(models[3].reasoningLevels.isEmpty())
         assertTrue(models[4].reasoningLevels.isEmpty())
+        assertEquals(listOf(true, true, true, true, null), models.map { it.images })
     }
 
     @Test fun `empty model list is rejected and all-filtered list falls back to raw models`() {
@@ -79,6 +81,27 @@ class GeminiInferenceTest {
                 assertTrue(e.userMessage.contains("API key not valid"))
             }
         }
+    }
+
+    @Test fun `images become image_url content parts and plain text stays a string`() = runBlocking {
+        val stub = Stub { r ->
+            200 to if (r.url.encodedPath.endsWith("/models")) catalog("models/gemini-2.5-flash") else success
+        }
+        val repo = GeminiInferenceRepository(stub.http) { "AIzaSyTestKey0123456789abcdef" }
+        fun sent(): com.google.gson.JsonObject {
+            val buf = okio.Buffer(); stub.requests.last().body!!.writeTo(buf)
+            return json(buf.readUtf8()).getAsJsonArray("messages").last().asJsonObject
+        }
+        repo.generate("gemini-2.5-flash", "", "Hi")
+        assertEquals("Hi", sent().get("content").asString)
+        repo.generate("gemini-2.5-flash", "", "Read it", null, listOf(AiImage("image/jpeg", "QUJD")))
+        val parts = sent().getAsJsonArray("content")
+        assertEquals("text", parts[0].asJsonObject.get("type").asString)
+        assertEquals("Read it", parts[0].asJsonObject.get("text").asString)
+        assertEquals("image_url", parts[1].asJsonObject.get("type").asString)
+        assertEquals("data:image/jpeg;base64,QUJD", parts[1].asJsonObject.getAsJsonObject("image_url").get("url").asString)
+        repo.generate("gemini-2.5-flash", "", "", null, listOf(AiImage("image/jpeg", "QUJD")))
+        assertEquals(1, sent().getAsJsonArray("content").size())
     }
 
     @Test fun `generate sends OpenAI chat completions payload with optional reasoning_effort`() = runBlocking {

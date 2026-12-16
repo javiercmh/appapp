@@ -54,6 +54,7 @@ class DevServer(HTTPServer):
         self.workspace = Path(workspace).resolve()
         self.mock_ai = mock_ai
         self.requests = {}
+        self.image_counts = {}
         super().__init__(address, Handler)
 
 
@@ -258,7 +259,7 @@ class Handler(SimpleHTTPRequestHandler):
         if action == 'models':
             if command.get('providerId') != 'chatgpt':
                 return fail('provider', 'Unknown provider')
-            return self.reply(dict(models=[dict(id='development-mock', name='Development mock (offline)', reasoningLevels=[])]))
+            return self.reply(dict(models=[dict(id='development-mock', name='Development mock (offline)', reasoningLevels=[], images=True)]))
         if action == 'capabilities':
             # The mock has no operation sessions; this is the exact answer of a host without them.
             return fail('invalid_request', 'Unsupported AI command.')
@@ -268,8 +269,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return fail('invalid_request', 'Expected request data object')
             if data.get('providerId') != 'chatgpt' or data.get('model') != 'development-mock' or not isinstance(data.get('input'), str) or data.get('reasoningEffort'):
                 return fail('invalid_request', 'Select the development mock model without reasoning effort')
+            images = data.get('images')
+            if images is not None:
+                valid = (isinstance(images, list) and len(images) <= 4 and all(
+                    isinstance(i, dict) and isinstance(i.get('mimeType'), str) and isinstance(i.get('data'), str) for i in images))
+                if not valid:
+                    return fail('invalid_request', 'images must be a list of at most 4 {mimeType, data} strings')
             request_id = 'mock-' + uuid.uuid4().hex
             self.server.requests[request_id] = time.monotonic() + 1.5
+            self.server.image_counts[request_id] = len(images or [])
             return self.reply(request_id)
         request_id = command.get('requestId')
         if not isinstance(request_id, str):
@@ -278,11 +286,16 @@ class Handler(SimpleHTTPRequestHandler):
         if ready is None:
             return fail('not_found', 'Request not found')
         if action == 'result':
-            return self.reply('A subapp is a small web application running inside App².' if time.monotonic() >= ready else None)
+            count = self.server.image_counts.get(request_id, 0)
+            answer = 'A subapp is a small web application running inside App².'
+            if count:
+                answer += f' (The mock received {count} image{"" if count == 1 else "s"}.)'
+            return self.reply(answer if time.monotonic() >= ready else None)
         if action in {'cancel', 'acknowledge'}:
             if action == 'acknowledge' and time.monotonic() < ready:
                 return fail('invalid_request', 'Request is still running')
             del self.server.requests[request_id]
+            self.server.image_counts.pop(request_id, None)
             return self.reply(True)
         return fail('invalid_request', 'Unknown action')
 
