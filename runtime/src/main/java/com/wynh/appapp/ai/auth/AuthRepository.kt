@@ -156,8 +156,9 @@ class AuthRepository(
                     if (attempt == 0) delay(1_000)
                 } catch (_: Exception) { break }
             }
-            val signedOut = Registration(registration.clientId, registration.identity, null)
-            save(CredentialSnapshot(current.hostId, current.registrations.map { if (it.clientId == registration.clientId) signedOut else it }, current.activeClientId))
+            // Disconnecting forgets the registration so the next connection registers fresh under this app's name.
+            val remaining = current.registrations.filterNot { it.clientId == registration.clientId }
+            save(CredentialSnapshot(current.hostId, remaining, remaining.firstOrNull()?.clientId))
             val result = if (revoked) "Signed out. Local tokens were removed." else
                 "Signed out locally. Remote revocation was not confirmed; disconnect ${displayName()} in ChatGPT settings if needed."
             publish(result)

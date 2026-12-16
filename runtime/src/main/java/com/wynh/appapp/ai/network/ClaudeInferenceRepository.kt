@@ -61,7 +61,7 @@ class ClaudeInferenceRepository(
 
     private fun request(path: String, token: String): Request.Builder {
         if (!validKey(token))
-            throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Claude API key has an invalid format. Replace it in App² Settings → AI.")
+            throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Claude API key has an invalid format. Replace it in AI services.")
         return Request.Builder().url("$BASE/$path")
             .header("x-api-key", token)
             .header("anthropic-version", API_VERSION)
@@ -84,7 +84,7 @@ class ClaudeInferenceRepository(
 
         fun validKey(key: String): Boolean = key.isNotBlank() && key.length <= 8192 && key.all { it.code in 33..126 }
 
-        private fun notConnected() = ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a Claude API key in App² Settings → AI.")
+        private fun notConnected() = ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a Claude API key in AI services.")
 
         fun body(model: String, instructions: String, input: String, effort: String?, fallback: Boolean) = JsonObject().apply {
             addProperty("model", model)
@@ -139,7 +139,7 @@ class ClaudeInferenceRepository(
         }
 
         fun errorFor(status: Int, @Suppress("UNUSED_PARAMETER") code: String?): ApiFailure = when (status) {
-            401 -> ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Claude API key is invalid or was revoked. Replace it in App² Settings → AI.")
+            401 -> ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Claude API key is invalid or was revoked. Replace it in AI services.")
             402 -> ApiFailure(ApiFailure.Kind.USAGE_LIMIT, "Your Claude Console organization has no credits left. Add credits in the Claude Console.")
             403 -> ApiFailure(ApiFailure.Kind.PERMISSION, "Claude does not permit this request for this API key.")
             429 -> ApiFailure(ApiFailure.Kind.USAGE_LIMIT, "Claude rate or spend limit reached. Try again later or review your limits in the Claude Console.")

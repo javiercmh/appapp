@@ -26,7 +26,7 @@ class GeminiInferenceRepository(
     }
 
     override suspend fun models(): List<ModelChoice> {
-        val token = key() ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a Gemini API key in App² Settings → AI.")
+        val token = key() ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a Gemini API key in AI services.")
         val response = http.json(
             request("models", token).build(),
             maxBytes = 8_388_608,
@@ -48,7 +48,7 @@ class GeminiInferenceRepository(
         if (effort != null && effort !in selected.reasoningLevels) {
             throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "This reasoning option is not supported for $model.")
         }
-        val token = key() ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a Gemini API key in App² Settings → AI.")
+        val token = key() ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a Gemini API key in AI services.")
         val messages = JsonArray().apply {
             if (instructions.isNotBlank()) add(JsonObject().apply { addProperty("role", "system"); addProperty("content", instructions) })
             add(JsonObject().apply { addProperty("role", "user"); addProperty("content", input) })
@@ -72,7 +72,7 @@ class GeminiInferenceRepository(
 
     private fun request(path: String, token: String): Request.Builder {
         if (!validKey(token))
-            throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Gemini API key has an invalid format. Replace it in App² Settings → AI.")
+            throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Gemini API key has an invalid format. Replace it in AI services.")
         return Request.Builder().url("$BASE/$path").header("Authorization", "Bearer $token")
     }
 
@@ -138,11 +138,11 @@ class GeminiInferenceRepository(
 
         /** On GET /models there are no user parameters, so HTTP 400 (Google's INVALID_ARGUMENT for bad keys) is an auth failure. */
         fun verifyErrorFor(status: Int, code: String?): ApiFailure =
-            if (status == 400) ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Gemini API key is invalid or expired. Replace it in App² Settings → AI.")
+            if (status == 400) ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Gemini API key is invalid or expired. Replace it in AI services.")
             else errorFor(status, code)
 
         fun errorFor(status: Int, @Suppress("UNUSED_PARAMETER") code: String?): ApiFailure = when (status) {
-            401 -> ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Gemini API key is invalid or expired. Replace it in App² Settings → AI.")
+            401 -> ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Gemini API key is invalid or expired. Replace it in AI services.")
             403 -> ApiFailure(ApiFailure.Kind.PERMISSION, "Gemini does not permit this request. Review your Google AI Studio API key and project access.")
             429 -> ApiFailure(ApiFailure.Kind.USAGE_LIMIT, "Gemini quota or rate limit reached. Try again later or review your Google AI Studio quota.")
             400, 404, 422 -> ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Gemini could not accept this model or request. Refresh models and check your selection.")

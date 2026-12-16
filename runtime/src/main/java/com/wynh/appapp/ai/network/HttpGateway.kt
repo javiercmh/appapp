@@ -136,7 +136,7 @@ class HttpGateway(
     private fun boundedBody(response: Response, maxBytes: Long = 1_048_576): String {
         val source = response.body?.source() ?: throw malformed()
         if (source.request(maxBytes + 1)) throw ApiFailure(ApiFailure.Kind.RESPONSE_TOO_LARGE,
-            "The response was larger than App² accepts for this request. Ask for a shorter result.")
+            "The response was larger than this app accepts for this request. Ask for a shorter result.")
         return source.readUtf8()
     }
 
@@ -158,7 +158,7 @@ class HttpGateway(
             error is java.net.SocketTimeoutException || (error is InterruptedIOException && error.message == "timeout")
 
         fun tooLarge(maxOutputUnits: Int) = ApiFailure(ApiFailure.Kind.RESPONSE_TOO_LARGE,
-            "The response was larger than App² can hold on this device (${"%,d".format(java.util.Locale.ROOT, maxOutputUnits)} characters). Ask for a shorter result.")
+            "The response was larger than this app can hold on this device (${"%,d".format(java.util.Locale.ROOT, maxOutputUnits)} characters). Ask for a shorter result.")
 
         fun incomplete(reason: String?) = ApiFailure(ApiFailure.Kind.INCOMPLETE,
             "The model stopped before finishing the response" + (reason?.takeIf { it.matches(Regex("[a-z_]{1,40}")) }?.let { " ($it)" } ?: "") + ".")

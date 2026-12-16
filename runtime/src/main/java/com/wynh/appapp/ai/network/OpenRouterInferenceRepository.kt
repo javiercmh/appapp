@@ -19,7 +19,7 @@ class OpenRouterInferenceRepository(
         if (!data.has("data") || !data.get("data").isJsonObject) throw HttpGateway.malformed()
     }
     override suspend fun models(): List<ModelChoice> {
-        val token = key() ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add an OpenRouter API key in App² Settings → AI.")
+        val token = key() ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add an OpenRouter API key in AI services.")
         val response = http.json(request("models", token).build(), maxBytes = 8_388_608, errors = ::errorFor, detail = detail(token))
         val all = parseModels(response)
         // Do not publish a catalog fetched for credentials or policy that changed in flight.
@@ -32,7 +32,7 @@ class OpenRouterInferenceRepository(
         // Refresh pricing immediately before every request, including queued requests.
         val models = models()
         if (models.none { it.slug == model }) throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "This OpenRouter model is unavailable or excluded by your free-model setting.")
-        val token = key() ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add an OpenRouter API key in App² Settings → AI.")
+        val token = key() ?: throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add an OpenRouter API key in AI services.")
         val messages = JsonArray().apply {
             if (instructions.isNotBlank()) add(JsonObject().apply { addProperty("role", "system"); addProperty("content", instructions) })
             add(JsonObject().apply { addProperty("role", "user"); addProperty("content", input) })
@@ -51,7 +51,7 @@ class OpenRouterInferenceRepository(
     private fun detail(token: String) = ProviderDetail(SOURCE, listOf(token))
     private fun request(path: String, token: String): Request.Builder {
         if (token.isBlank() || token.length > 8192 || token.any { it.code !in 33..126 })
-            throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "OpenRouter key has an invalid format. Replace it in App² Settings → AI.")
+            throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "OpenRouter key has an invalid format. Replace it in AI services.")
         return Request.Builder().url("$BASE/$path")
             .header("Authorization", "Bearer $token").header("X-OpenRouter-Title", appName())
     }
@@ -97,7 +97,7 @@ class OpenRouterInferenceRepository(
                 ?.takeIf { it.isNotBlank() } ?: throw HttpGateway.malformed()
         }
         fun errorFor(status: Int, @Suppress("UNUSED_PARAMETER") code: String?): ApiFailure = when (status) {
-            401 -> ApiFailure(ApiFailure.Kind.AUTHENTICATION, "OpenRouter key is invalid or expired. Replace it in App² Settings → AI.")
+            401 -> ApiFailure(ApiFailure.Kind.AUTHENTICATION, "OpenRouter key is invalid or expired. Replace it in AI services.")
             402 -> ApiFailure(ApiFailure.Kind.USAGE_LIMIT, "OpenRouter credits are insufficient. Choose a free model or review your OpenRouter account.")
             403 -> ApiFailure(ApiFailure.Kind.PERMISSION, "OpenRouter does not permit this request. Review your account and model access.")
             429 -> ApiFailure(ApiFailure.Kind.USAGE_LIMIT, "OpenRouter quota or rate limit reached. Try again later or review your account limits.")

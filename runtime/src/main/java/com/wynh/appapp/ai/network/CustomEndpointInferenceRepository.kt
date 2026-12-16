@@ -135,14 +135,14 @@ class CustomEndpointInferenceRepository(
     }
     private fun request(path: String, config: CustomEndpoint): Request.Builder {
         if (!CustomEndpoint.validKey(config.apiKey))
-            throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "The custom endpoint key has an invalid format. Replace it in App² Settings → AI.")
+            throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "The custom endpoint key has an invalid format. Replace it in AI services.")
         val base = CustomEndpoint.normalizeUrl(config.baseUrl) ?: throw notConfigured()
         return Request.Builder().url("$base/$path").header("Authorization", "Bearer ${config.apiKey}")
     }
     // The endpoint's own error text (e.g. Ollama's {"error":"…"}) is shown after App²'s message, without the key.
     private fun detail(config: CustomEndpoint) = ProviderDetail("The endpoint", listOf(config.apiKey))
     companion object {
-        private fun notConfigured() = ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a custom endpoint in App² Settings → AI.")
+        private fun notConfigured() = ApiFailure(ApiFailure.Kind.AUTHENTICATION, "Add a custom endpoint in AI services.")
         fun parseModels(response: JsonObject): List<ModelChoice> {
             val rows = response.get("data")?.takeIf { it.isJsonArray }?.asJsonArray ?: throw HttpGateway.malformed()
             val models = rows.mapNotNull { row -> runCatching {
@@ -171,7 +171,7 @@ class CustomEndpointInferenceRepository(
                 ?.takeIf { it.isNotBlank() } ?: throw HttpGateway.malformed()
         }
         fun errorFor(status: Int, @Suppress("UNUSED_PARAMETER") code: String?): ApiFailure = when (status) {
-            401 -> ApiFailure(ApiFailure.Kind.AUTHENTICATION, "The custom endpoint rejected the key. Replace it in App² Settings → AI.")
+            401 -> ApiFailure(ApiFailure.Kind.AUTHENTICATION, "The custom endpoint rejected the key. Replace it in AI services.")
             402 -> ApiFailure(ApiFailure.Kind.USAGE_LIMIT, "The custom endpoint reports insufficient credit or quota.")
             403 -> ApiFailure(ApiFailure.Kind.PERMISSION, "The custom endpoint does not permit this request.")
             429 -> ApiFailure(ApiFailure.Kind.USAGE_LIMIT, "The custom endpoint's rate limit or quota was reached. Try again later.")
