@@ -133,7 +133,8 @@ class SubappAiScope internal constructor(
         EncryptedCredentialStore(app, spec.chatGptAlias, spec.chatGptFile, spec.chatGptAad),
         OpenAiOAuthApi(http),
         IdTokenValidator(),
-        scope
+        scope,
+        displayName = { com.wynh.appapp.grants.SubappGrants.displayName(app, appId) }
     ).apply { setForeground(initialForeground) }
     val inference = OpenAiInferenceRepository(http, auth)
 
@@ -147,7 +148,7 @@ class SubappAiScope internal constructor(
         private set
     val openRouterConnected: Boolean get() = openRouterKey != null
     val allowPaidModels: Boolean get() = preferences.getBoolean("openrouter_allow_paid", false)
-    val openRouter = OpenRouterInferenceRepository(http, { openRouterKey }, { allowPaidModels })
+    val openRouter = OpenRouterInferenceRepository(http, { openRouterKey }, { allowPaidModels }, { com.wynh.appapp.grants.SubappGrants.displayName(app, appId) })
 
     private val geminiStore = EncryptedApiKeyStore(
         app, spec.geminiAlias, spec.geminiFile, "Gemini key", spec.geminiAad

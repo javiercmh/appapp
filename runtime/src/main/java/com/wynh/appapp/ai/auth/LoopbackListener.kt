@@ -9,7 +9,7 @@ import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import kotlin.coroutines.coroutineContext
 
-class LoopbackListener : Closeable {
+class LoopbackListener(private val appName: String = "AppApp") : Closeable {
     private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 500 }
     val redirectUri = "http://127.0.0.1:${server.localPort}/auth/callback"
 
@@ -48,14 +48,15 @@ class LoopbackListener : Closeable {
                     }
                 }
             }
-            throw AuthFailure("Sign-in timed out. Return to AppApp and try again.")
+            throw AuthFailure("Sign-in timed out. Return to $appName and try again.")
         } finally { close() }
     }
 
     override fun close() { server.close() }
 
     private fun reply(output: java.io.OutputStream, accepted: Boolean) {
-        val body = if (accepted) "<!doctype html><html lang=\"en\"><meta name=\"viewport\" content=\"width=device-width\"><title>AppApp</title><h1>Return to AppApp</h1><p>The browser step is complete. Open AppApp to finish checking your account.</p></html>" else "Invalid request."
+        val name = appName.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        val body = if (accepted) "<!doctype html><html lang=\"en\"><meta name=\"viewport\" content=\"width=device-width\"><title>$name</title><h1>Return to $name</h1><p>The browser step is complete. Open $name to finish checking your account.</p></html>" else "Invalid request."
         val bytes = body.toByteArray(Charsets.UTF_8)
         output.write(("HTTP/1.1 ${if (accepted) "200 OK" else "400 Bad Request"}\r\n" +
             "Content-Type: text/html; charset=utf-8\r\nContent-Length: ${bytes.size}\r\n" +

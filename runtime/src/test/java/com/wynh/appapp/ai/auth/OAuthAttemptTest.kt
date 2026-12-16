@@ -13,6 +13,7 @@ class OAuthAttemptTest {
         val params = query(attempt.authorizationUrl())
         assertEquals(OpenAiAuth.DYNAMIC_CLIENT, params["client_id"])
         assertEquals("AppApp", params["agent_name_hint"])
+        assertEquals("LingoMage", query(OAuthAttempt(callback, "urn:uuid:test", agentName = "LingoMage").authorizationUrl())["agent_name_hint"])
         assertEquals(callback, params["redirect_uri"])
         assertEquals(OpenAiAuth.RESOURCE, params["resource"])
         assertEquals(OpenAiAuth.scopes, params["scope"]!!.split(' ').toSet())

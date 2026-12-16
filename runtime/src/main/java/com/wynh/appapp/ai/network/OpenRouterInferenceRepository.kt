@@ -11,7 +11,8 @@ import java.math.BigDecimal
 class OpenRouterInferenceRepository(
     private val http: HttpGateway,
     private val key: () -> String?,
-    private val allowPaid: () -> Boolean
+    private val allowPaid: () -> Boolean,
+    private val appName: () -> String = { "AppApp" }
 ) : InferenceRepository {
     suspend fun verifyKey(candidate: String) {
         val data = http.json(request("key", candidate).build(), errors = ::errorFor, detail = detail(candidate))
@@ -52,7 +53,7 @@ class OpenRouterInferenceRepository(
         if (token.isBlank() || token.length > 8192 || token.any { it.code !in 33..126 })
             throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "OpenRouter key has an invalid format. Replace it in App² Settings → AI.")
         return Request.Builder().url("$BASE/$path")
-            .header("Authorization", "Bearer $token").header("X-OpenRouter-Title", "AppApp")
+            .header("Authorization", "Bearer $token").header("X-OpenRouter-Title", appName())
     }
     companion object {
         const val BASE = "https://openrouter.ai/api/v1"

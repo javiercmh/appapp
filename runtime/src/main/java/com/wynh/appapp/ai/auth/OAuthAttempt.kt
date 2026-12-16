@@ -14,7 +14,8 @@ class OAuthAttempt(
     val state: String = randomValue(),
     val nonce: String = randomValue(),
     val verifier: String = randomValue(),
-    val retryClientId: String? = null
+    val retryClientId: String? = null,
+    val agentName: String = "AppApp"
 ) {
     private val requestedClientId = registration?.clientId ?: retryClientId ?: OpenAiAuth.DYNAMIC_CLIENT
     val challenge: String = Base64.getUrlEncoder().withoutPadding()
@@ -33,7 +34,7 @@ class OAuthAttempt(
             "code_challenge_method" to "S256",
             "code_challenge" to challenge
         )
-        if (requestedClientId == OpenAiAuth.DYNAMIC_CLIENT) params["agent_name_hint"] = "AppApp"
+        if (requestedClientId == OpenAiAuth.DYNAMIC_CLIENT) params["agent_name_hint"] = agentName
         registration?.credentials?.idToken?.let { params["id_token_hint"] = it }
         registration?.identity?.email?.let { params["login_hint"] = it }
         return OpenAiAuth.AUTHORIZE + "?" + params.entries.joinToString("&") {

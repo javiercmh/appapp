@@ -22,7 +22,8 @@ class AuthRepository(
     private val api: OAuthApi,
     private val validator: IdTokenValidator,
     private val scope: CoroutineScope,
-    private val now: () -> Long = System::currentTimeMillis
+    private val now: () -> Long = System::currentTimeMillis,
+    private val displayName: () -> String = { "AppApp" }
 ) : AuthenticationRepository {
     private val lock = Mutex()
     private var snapshot: CredentialSnapshot? = null
@@ -47,16 +48,16 @@ class AuthRepository(
 
     override fun beginSignIn(clientId: String?) {
         if (mutableState.value.phase != AuthPhase.IDLE || snapshot == null || authJob?.isActive == true) return
-        mutableState.value = mutableState.value.copy(phase = AuthPhase.WAITING_FOR_BROWSER, message = "Complete sign-in in your browser, then return to AppApp.")
+        mutableState.value = mutableState.value.copy(phase = AuthPhase.WAITING_FOR_BROWSER, message = "Complete sign-in in your browser, then return to ${displayName()}.")
         authJob = scope.launch {
             try {
                 val attempt = lock.withLock {
                     val saved = snapshot ?: throw AuthFailure("Local sign-in data is unavailable.")
                     val registration = clientId?.let { id -> saved.registrations.firstOrNull { it.clientId == id }
                         ?: throw AuthFailure("The selected account was not found.") }
-                    val local = withContext(Dispatchers.IO) { LoopbackListener() }
+                    val local = withContext(Dispatchers.IO) { LoopbackListener(displayName()) }
                     listener = local
-                    OAuthAttempt(local.redirectUri, saved.hostId, registration, retryClientId = if (clientId == null) incompleteClientId else null)
+                    OAuthAttempt(local.redirectUri, saved.hostId, registration, retryClientId = if (clientId == null) incompleteClientId else null, agentName = displayName())
                 }
                 browserRequests.send(attempt.authorizationUrl())
                 when (val callback = listener!!.await(attempt)) {
@@ -65,7 +66,7 @@ class AuthRepository(
                         // A transport failure may happen after the server has consumed the code.
                         // Reauthorize with the issued client on retry rather than creating another registration.
                         if (attempt.registration == null) incompleteClientId = callback.clientId
-                        mutableState.value = mutableState.value.copy(phase = AuthPhase.EXCHANGING, message = "Return to AppApp to finish sign-in.")
+                        mutableState.value = mutableState.value.copy(phase = AuthPhase.EXCHANGING, message = "Return to ${displayName()} to finish sign-in.")
                         withTimeout(600_000) { foreground.first { it } }
                         mutableState.value = mutableState.value.copy(message = "Exchanging the sign-in code…")
                         val grant = try { api.exchange(attempt, callback) } catch (e: ApiFailure) {
@@ -158,7 +159,7 @@ class AuthRepository(
             val signedOut = Registration(registration.clientId, registration.identity, null)
             save(CredentialSnapshot(current.hostId, current.registrations.map { if (it.clientId == registration.clientId) signedOut else it }, current.activeClientId))
             val result = if (revoked) "Signed out. Local tokens were removed." else
-                "Signed out locally. Remote revocation was not confirmed; disconnect AppApp in ChatGPT settings if needed."
+                "Signed out locally. Remote revocation was not confirmed; disconnect ${displayName()} in ChatGPT settings if needed."
             publish(result)
             result
         } catch (e: Exception) { publish(message(e)); throw e }
