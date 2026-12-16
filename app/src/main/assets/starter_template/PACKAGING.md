@@ -452,7 +452,7 @@ so declare ownership explicitly. Domain records and preferences must be seeds,
 never managed replacements. Publisher app identity differs from installed App² ID.
 
 The wrapper exports `updates.available`, `updates.status()`, and `updates.open()` (Promise resolving
-true when native review opens). `await updates.status()` returns `{supported: true, version, availableVersion, hostAvailableVersion, autoCheck, linked, source}` on level 12+ App² hosts (or `null` when unavailable or on older hosts before level 12). Browsers and Chimera standalone apps report `updates.available === false`. The owning HTTPS
+true when native review opens). `await updates.status()` returns `{supported: true, version, availableVersion, hostAvailableVersion, autoCheck, linked, source}` on level 12+ App² hosts (or `null` when unavailable or on older hosts before level 12). Browsers and Chimera iOS builds report `updates.available === false`; Chimera Android builds report `true` and review their own content and APK updates. The owning HTTPS
 origin and main frame are required; web callers cannot supply endpoints or install
 silently. Native review dialogs dispatch `app2:updates` on `window` when closed; when a user opts into automatic checks in App² Settings or update review dialogs, App² checks at most once every 12 hours when opening a subapp for both subapp updates and App² host releases. Finish/save/acknowledge or cancel AI requests before updating. Native update state,
 full binary backups and recovery journals live beside the workspace; ordinary history is not
