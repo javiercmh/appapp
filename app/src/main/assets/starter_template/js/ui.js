@@ -521,6 +521,15 @@ function paintAiShell(connectedCount) {
   }
 }
 
+const servicesSupported = bridge.ai.services ? bridge.ai.services.supported() : Promise.resolve(false);
+let servicesListing = null;
+function openProvider(id) {
+  const open = servicesListing
+    ? bridge.ai.services.connect(id)
+    : bridge.hostSettings.openProvider(id, currentThemePayload());
+  return open.catch((err) => toast(err.message));
+}
+
 export async function refreshHostSettings() {
   const aiHeader = $('settings-ai-header');
   const aiSummary = $('settings-ai-summary');
@@ -544,6 +553,20 @@ export async function refreshHostSettings() {
     try {
       const status = await bridge.hostSettings.status();
       if (deviceStatus) deviceStatus.hidden = true;
+      // Hosts with ai.services let this page draw its own list. A minimal version: status plus Connect.
+      // A fuller one (details, models, disconnect) is in the LingoMage subapp.
+      servicesListing = null;
+      if (await servicesSupported) {
+        try {
+          servicesListing = await bridge.ai.services.list();
+          status.providers = servicesListing.services.map((s) => ({
+            id: s.id, name: s.name, enabled: s.enabled, connected: s.status !== 'not_connected'
+          }));
+          if (servicesListing.maxCustomEndpoints > servicesListing.services.filter((s) => s.kind === 'custom').length) {
+            status.providers.push({ id: 'custom:new', name: '', connected: false, enabled: false, canAdd: true });
+          }
+        } catch { /* falls back to the host's own list */ }
+      }
 
       const connectedRows = [];
       const availableRows = [];
@@ -567,7 +590,7 @@ export async function refreshHostSettings() {
           state.textContent = !p.enabled ? 'Hidden' : activeChoice ? 'Active' : 'Connected';
           text.append(title, state);
           row.append(makeProviderBadge(p.id, 'settings-service-icon'), text, makeIcon('m9 6 6 6-6 6', false, 'settings-chevron'));
-          row.onclick = () => bridge.hostSettings.openProvider(p.id, currentThemePayload()).catch((err) => toast(err.message));
+          row.onclick = () => openProvider(p.id);
           connectedRows.push(row);
         } else {
           const kind = p.id.startsWith('custom') ? 'custom' : p.id;
@@ -586,7 +609,7 @@ export async function refreshHostSettings() {
           row.append(makeProviderBadge(p.id, 'picker-icon'), text, makeIcon('m9 6 6 6-6 6', false, 'settings-chevron'));
           row.onclick = () => {
             aiPicker?.close?.();
-            bridge.hostSettings.openProvider(p.id, currentThemePayload()).catch((err) => toast(err.message));
+            openProvider(p.id);
           };
           availableRows.push(row);
         }

@@ -83,6 +83,12 @@ interface RuntimeHost {
      */
     fun openAiSettings(activity: ComponentActivity, appId: String, onClosed: () -> Unit) {}
 
+    /**
+     * Provider kinds (`chatgpt`, `openrouter`, `gemini`, `claude`, `custom`) the page may manage with `ai.services`,
+     * or null for all of them. A standalone app lists only what its own configuration allows.
+     */
+    fun allowedAiProviders(appId: String): Set<String>? = null
+
     /** Whether pages receive the unified `window.AppSettings` integrated-settings channel. */
     val supportsIntegratedSettings: Boolean get() = false
 

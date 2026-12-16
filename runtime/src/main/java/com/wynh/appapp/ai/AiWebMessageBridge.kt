@@ -87,7 +87,7 @@ class AiWebMessageBridge(
             // settings ["ai"]: ai.openSettings() opens the host's AI provider settings over this app.
             "capabilities" -> {
                 val settings = if (activity.runtimeHost?.supportsAiSettings == true) ""","settings":["ai"]""" else ""
-                respond(reply, id, "result", """{"sessions":1,"idle":"visible","maxOutputUnits":${manager.maxOutputUnits}$settings}""")
+                respond(reply, id, "result", """{"sessions":1,"idle":"visible","maxOutputUnits":${manager.maxOutputUnits},"services":1$settings}""")
             }
             "beginSession" -> {
                 val data = request.getAsJsonObject("data") ?: JsonObject()
@@ -140,7 +140,59 @@ class AiWebMessageBridge(
                 host.openAiSettings(activity, appId) { offerAiPermission() }
                 respond(reply, id, "result", "true")
             }
+            "servicesList" -> respond(reply, id, "result", services.list().toString())
+            "servicesConnect", "servicesSetEnabled", "servicesSetModels", "servicesAllowPaid", "servicesDisconnect", "servicesModels" ->
+                handleServices(action, request, reply, id)
             else -> fail(reply, id, "invalid_request", "Unsupported AI command.")
+        }
+    }
+
+    private val services = AiServices(activity, appId, manager)
+
+    private fun handleServices(action: String, request: JsonObject, reply: JavaScriptReplyProxy, id: String) {
+        val data = request.getAsJsonObject("data") ?: JsonObject()
+        val providerId = data.get("providerId")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString.orEmpty()
+        if (action != "servicesAllowPaid" && (providerId.isEmpty() || providerId.length > 64)) {
+            fail(reply, id, "invalid_request", "Invalid AI provider."); return
+        }
+        fun done(error: String?) {
+            if (error == null) respond(reply, id, "result", "true")
+            else fail(reply, id, error, when (error) {
+                "not_visible" -> "This can only be done while the app is on screen."
+                "busy" -> "Another AI sheet is already open."
+                "unknown_provider" -> "Unknown AI provider."
+                else -> "Could not complete the request."
+            })
+        }
+        when (action) {
+            "servicesConnect" -> done(services.connect(providerId))
+            "servicesSetEnabled" -> {
+                val enabled = data.get("enabled")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
+                if (enabled == null) fail(reply, id, "invalid_request", "Invalid request.") else done(services.setEnabled(providerId, enabled))
+            }
+            "servicesSetModels" -> {
+                val element = data.get("models")
+                val slugs = when {
+                    element == null || element.isJsonNull -> null
+                    element.isJsonArray && element.asJsonArray.size() <= 500 &&
+                        element.asJsonArray.all { it.isJsonPrimitive && it.asJsonPrimitive.isString && it.asString.length <= 8192 } ->
+                        element.asJsonArray.map { it.asString }
+                    else -> { fail(reply, id, "invalid_request", "Invalid model list."); return }
+                }
+                done(services.setModels(providerId, slugs))
+            }
+            "servicesAllowPaid" -> {
+                val allow = data.get("allow")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
+                if (allow == null) fail(reply, id, "invalid_request", "Invalid request.") else done(services.setAllowPaid(allow))
+            }
+            "servicesDisconnect" -> activity.runOnUiThread { activity.lifecycleScope.launch {
+                try { done(services.disconnect(providerId)) }
+                catch (e: Exception) { fail(reply, id, (e as? com.wynh.appapp.ai.network.ApiFailure)?.kind?.name?.lowercase() ?: "service", e.message ?: "Could not disconnect.") }
+            } }
+            "servicesModels" -> activity.runOnUiThread { activity.lifecycleScope.launch {
+                try { respond(reply, id, "result", services.models(providerId).toString()) }
+                catch (e: Exception) { fail(reply, id, (e as? com.wynh.appapp.ai.network.ApiFailure)?.kind?.name?.lowercase() ?: "models", e.message ?: "Could not load models.") }
+            } }
         }
     }
 

@@ -369,7 +369,7 @@ class AiSubappIsolationDeviceTest {
     }
 
     @Test
-    fun libraryPerAppMenuOpensScopedAiSettingsAndPermissionsReflectOwnAi() {
+    fun libraryHasNoAiServicesManagementAndPermissionsReflectOwnAi() {
         val server = LoopbackOpenAiServer()
         val beforeOrder = repository.list().map { it.id }
         try {
@@ -388,23 +388,9 @@ class AiSubappIsolationDeviceTest {
             repository.reorder(listOf(recordA.id, recordB.id) + beforeOrder)
 
             ActivityScenario.launch(SubappLibraryActivity::class.java).use {
-                // Global App² Library Settings no longer shows AI services.
+                // App² manages no AI services itself: not in Settings, not in a subapp's menu (each subapp does it in its own UI).
                 onView(withId(R.id.action_settings)).perform(click())
                 onView(withId(R.id.settings_ai_header)).inRoot(isDialog()).check(doesNotExist())
-                onView(withId(R.id.settings_btn_close)).inRoot(isDialog()).perform(click())
-
-                // Iso Alpha's library menu -> AI services shows Alpha Endpoint only.
-                onView(withContentDescription(context.getString(R.string.library_menu, "Iso Alpha"))).perform(click())
-                onView(withText(R.string.library_ai_services)).inRoot(isPlatformPopup()).perform(click())
-                onView(withText("Alpha Endpoint")).inRoot(isDialog()).check(matches(isDisplayed()))
-                onView(withId(R.id.settings_btn_close)).inRoot(isDialog()).perform(click())
-
-                // Iso Beta's library menu -> AI services shows no added services (opens Add AI service picker).
-                onView(withContentDescription(context.getString(R.string.library_menu, "Iso Beta"))).perform(click())
-                onView(withText(R.string.library_ai_services)).inRoot(isPlatformPopup()).perform(click())
-                onView(withText(R.string.ai_choose_service)).inRoot(isDialog()).check(matches(isDisplayed()))
-                onView(withText(R.string.cancel)).inRoot(isDialog()).perform(click())
-                onView(withText("No services added")).inRoot(isDialog()).check(matches(isDisplayed()))
                 onView(withId(R.id.settings_btn_close)).inRoot(isDialog()).perform(click())
 
                 // Permissions dialog AI summary reflects each subapp's own AI state.

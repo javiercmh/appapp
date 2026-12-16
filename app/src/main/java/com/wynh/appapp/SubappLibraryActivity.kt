@@ -123,16 +123,6 @@ class SubappLibraryActivity : AppCompatActivity() {
         hostUpdateSheet = com.wynh.appapp.updates.HostUpdateSheet(this, release, checker).show()
     }
     private var refreshSettingsPermissions: (() -> Unit)? = null
-    private var notificationPromptRefused = false
-    private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        notificationPromptRefused = !granted
-        refreshSettingsPermissions?.invoke()
-    }
-    private fun notificationsAllowed() = NotificationManagerCompat.from(this).areNotificationsEnabled()
-    private fun canPromptForNotifications() = Build.VERSION.SDK_INT >= 33 && !notificationPromptRefused
-    private fun promptNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
     private val backups by lazy { ViewModelProvider(this)[SubappBackupController::class.java] }
     private var backupProgress: AlertDialog? = null
     private val backupExport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -836,42 +826,8 @@ class SubappLibraryActivity : AppCompatActivity() {
         librarySettingsDialog = dialog
         dialog.findViewById<View>(R.id.settings_check_host).setOnClickListener { showUpdates() }
 
-        val permissionsSection = dialog.findViewById<View>(R.id.settings_section_permissions)
-        val notificationsRow = dialog.findViewById<View>(R.id.settings_notifications_row)
-        val tvNotifications = dialog.findViewById<TextView>(R.id.settings_tv_notification_status)
-        val notificationsChevron = dialog.findViewById<View>(R.id.settings_notifications_chevron)
-        val notificationsActions = dialog.findViewById<View>(R.id.settings_notifications_actions)
-        val btnNotifications = dialog.findViewById<MaterialButton>(R.id.settings_btn_notification_permission)
-        val tvExactAlarms = dialog.findViewById<TextView>(R.id.settings_tv_exact_alarm_status)
-        val btnExactAlarms = dialog.findViewById<MaterialButton>(R.id.settings_btn_exact_alarm_permission)
         val backupSummary = dialog.findViewById<TextView>(R.id.settings_backup_summary)
 
-        val openAppNotificationSettings = {
-            startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
-        }
-        val refreshNotificationsSection = {
-            val notifAllowed = notificationsAllowed()
-            val exactAllowed = NativeStorageBridge.canScheduleExact(this)
-            val allAllowed = notifAllowed && exactAllowed
-            permissionsSection?.visibility = if (allAllowed) View.GONE else View.VISIBLE
-            notificationsChevron?.visibility = if (allAllowed) View.VISIBLE else View.GONE
-            notificationsActions?.visibility = if (allAllowed) View.GONE else View.VISIBLE
-            notificationsRow?.isClickable = allAllowed
-            notificationsRow?.isFocusable = allAllowed
-            notificationsRow?.setOnClickListener(if (allAllowed) View.OnClickListener { openAppNotificationSettings() } else null)
-            tvNotifications?.text = getString(when {
-                allAllowed -> R.string.settings_notifications_all_allowed
-                !notifAllowed -> R.string.settings_notifications_blocked
-                else -> R.string.settings_exact_alarms_blocked
-            })
-            tvNotifications?.setTextColor(ContextCompat.getColor(this, if (allAllowed) R.color.accent_green else R.color.accent_red))
-            btnNotifications?.visibility = if (notifAllowed) View.GONE else View.VISIBLE
-            btnNotifications?.text = getString(if (canPromptForNotifications()) R.string.settings_notifications_allow else R.string.settings_notifications_open)
-            tvExactAlarms?.visibility = if (!notifAllowed && !exactAllowed) View.VISIBLE else View.GONE
-            btnExactAlarms?.visibility = if (exactAllowed) View.GONE else View.VISIBLE
-            btnExactAlarms?.text = getString(R.string.settings_exact_alarms_allow)
-        }
         val refreshBackupSummary = {
             val lastBackup = settingsManager.lastBackupAtMillis
             backupSummary?.text = if (lastBackup > 0L) {
@@ -887,27 +843,11 @@ class SubappLibraryActivity : AppCompatActivity() {
                 getString(R.string.backup_short_summary)
             }
         }
-        refreshNotificationsSection()
         refreshBackupSummary()
-
-        btnNotifications?.setOnClickListener {
-            if (!notificationsAllowed() && canPromptForNotifications()) promptNotificationPermission()
-            else openAppNotificationSettings()
-        }
-        refreshSettingsPermissions = { refreshNotificationsSection(); refreshBackupSummary() }
+        refreshSettingsPermissions = { refreshBackupSummary() }
         dialog.setOnDismissListener {
             refreshSettingsPermissions = null
             librarySettingsDialog = null
-        }
-        btnExactAlarms?.setOnClickListener {
-            if (Build.VERSION.SDK_INT < 31) return@setOnClickListener
-            val intent = Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                .setData(android.net.Uri.parse("package:$packageName"))
-            if (!NativeStorageBridge.canScheduleExact(this) && intent.resolveActivity(packageManager) != null) {
-                startActivity(intent)
-            } else if (!NativeStorageBridge.canScheduleExact(this)) {
-                Toast.makeText(this, R.string.settings_exact_alarms_open_failed, Toast.LENGTH_SHORT).show()
-            }
         }
         val close = dialog.findViewById<View>(R.id.settings_btn_close)
         close?.setOnClickListener { dialog.dismiss() }
@@ -1106,14 +1046,6 @@ class SubappLibraryActivity : AppCompatActivity() {
                     if (!AppIdentityManager(this@SubappLibraryActivity, record).requestInstall())
                         Toast.makeText(this@SubappLibraryActivity, R.string.shortcut_request_failed, Toast.LENGTH_LONG).show()
                 }
-                content.findViewById<View>(R.id.ai_services_app).setOnClickListener {
-                    popup.dismiss()
-                    com.wynh.appapp.ai.AiSettingsScreen.show(
-                        this@SubappLibraryActivity,
-                        record.id,
-                        title = getString(R.string.ai_settings_title_for, name)
-                    )
-                }
                 content.findViewById<View>(R.id.permissions_app).setOnClickListener { popup.dismiss(); showPermissions(record, name) }
                 content.findViewById<View>(R.id.backup_app).setOnClickListener { popup.dismiss(); showAppBackup(record, name) }
                 content.findViewById<View>(R.id.configure_app).setOnClickListener { popup.dismiss(); showConfigure(record) }
@@ -1121,6 +1053,8 @@ class SubappLibraryActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun notificationsAllowed() = NotificationManagerCompat.from(this).areNotificationsEnabled()
 
     /** Lets the user grant or revoke each capability of one subapp. */
     private fun showPermissions(record: com.wynh.appapp.workspace.SubappRecord, name: String) {

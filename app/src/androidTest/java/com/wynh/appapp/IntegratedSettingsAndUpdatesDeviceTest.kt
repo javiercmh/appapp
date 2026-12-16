@@ -373,7 +373,7 @@ class IntegratedSettingsAndUpdatesDeviceTest {
     }
 
     @Test
-    fun librarySettingsAutoUpdateSwitchAndConditionalPermissions() {
+    fun librarySettingsAutoUpdateSwitchAndNoHostNotificationControls() {
         val settings = AppSettingsManager(context)
         val prior = settings.autoCheckUpdates
         settings.autoCheckUpdates = false
@@ -381,14 +381,8 @@ class IntegratedSettingsAndUpdatesDeviceTest {
             ActivityScenario.launch(SubappLibraryActivity::class.java).use {
                 onView(withId(R.id.action_settings)).perform(click())
                 onView(withId(R.id.settings_ai_header)).inRoot(isDialog()).check(doesNotExist())
-                val notifAllowed = (Build.VERSION.SDK_INT < 33 ||
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
-                    NotificationManagerCompat.from(context).areNotificationsEnabled()
-                val exactAllowed = NativeStorageBridge.canScheduleExact(context)
-                val expectedVisibility = if (notifAllowed && exactAllowed) View.GONE else View.VISIBLE
-                onView(withId(R.id.settings_section_permissions)).inRoot(isDialog()).check { view, _ ->
-                    assertEquals(expectedVisibility, view.visibility)
-                }
+                // Notification permissions are asked for inside each subapp, not in App² Settings.
+                onView(withText(R.string.settings_group_permissions)).inRoot(isDialog()).check(doesNotExist())
 
                 onView(withId(R.id.settings_switch_auto_updates)).inRoot(isDialog()).perform(scrollTo(), click())
                 assertTrue(settings.autoCheckUpdates)

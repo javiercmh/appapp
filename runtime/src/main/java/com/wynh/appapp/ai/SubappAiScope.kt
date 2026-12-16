@@ -462,6 +462,10 @@ class SubappAiScope internal constructor(
         if (endpointId == null && customEndpointsList.size >= CustomEndpoint.MAX_ENDPOINTS) {
             throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "You can save up to ${CustomEndpoint.MAX_ENDPOINTS} custom endpoints.")
         }
+        // A saved key stays with the address it was verified against; moving it needs the key typed again.
+        if (existing != null && existing.baseUrl != base && key.isBlank()) {
+            throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Enter the API key again to change the address.")
+        }
         val apiKey = key.trim().ifEmpty { existing?.apiKey.orEmpty() }
         if (!CustomEndpoint.validKey(apiKey)) throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "Enter a valid API key.")
         val id = existing?.providerId ?: CustomEndpoint.newId(customEndpointsList.map { it.providerId }.toSet())

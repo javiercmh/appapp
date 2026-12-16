@@ -236,8 +236,9 @@ UI while credentials and permission stores remain native and unexported:
 Native host dialogs dispatch `app2:settings` (and `chimera:settings`) on `window` when closed; notification
 and permission changes also dispatch `app2:notifperm` and `app2:alarmperm`.
 
-The Starter Demo's **Settings** tab demonstrates theme sync, dynamic AI provider rows (with `ai.openSettings()`
-fallback on level 11 hosts), notifications, JSON data backup when applicable, permissions, and App updates.
+The Starter Demo's **Settings** tab demonstrates theme sync, a minimal AI services list built on `ai.services`
+(status and Connect; LingoMage has the full version with details, model selection and Disconnect, and the
+`ai.openSettings()` fallback applies on older hosts), notifications, JSON data backup when applicable, permissions, and App updates.
 
 Ordinary static browser previews use the wrapper's localStorage fallback, which is not real
 filesystem persistence and does not faithfully represent binary files or Android capabilities.
@@ -245,7 +246,7 @@ Use the supplied development server for real workspace file tests; see [browser 
 
 ## Subapp AI guide
 
-AI services are strictly isolated per subapp: each subapp manages, sees, and uses only its own configured AI services (via `window.AppSettings` inside the app, `ai.openSettings()`, or the subapp's library menu → **AI services**). ChatGPT uses OAuth; OpenRouter, Gemini (Google AI Studio, via its OpenAI-compatible API) and Claude (Claude API, billed to the user's Claude Console credits) each use one native encrypted API key. **Custom endpoints** (any OpenAI-compatible services: HTTPS base URL such as `https://host/v1`—or plain `http://` on a private network—plus API key, using `/models` and `/chat/completions`) are stored natively and encrypted per subapp, verified by listing models, have no reasoning levels, and are billed by each service. You can add multiple custom endpoints; each gets its own provider ID (`custom` or `custom-<id>`). Subapps have no credential controls. **Enabled providers** expose either one enabled provider (`chatgpt`, `openrouter`, `gemini`, `claude`, or a custom endpoint ID) or `combined` (`App² AI`, when 0 or 2+ providers are enabled). Combined is connected when at least one enabled source is connected and lists models from all enabled providers with source labels. Model IDs are opaque, stable and unique within the exposed provider; do not parse them or hardcode model IDs. Explicit calls to hidden providers fail with `provider`.
+AI services are strictly isolated per subapp: each subapp manages, sees, and uses only its own configured AI services (from the subapp's own settings UI through `ai.services`; App² itself has no screen for adding or removing AI services). ChatGPT uses OAuth; OpenRouter, Gemini (Google AI Studio, via its OpenAI-compatible API) and Claude (Claude API, billed to the user's Claude Console credits) each use one native encrypted API key. **Custom endpoints** (any OpenAI-compatible services: HTTPS base URL such as `https://host/v1`—or plain `http://` on a private network—plus API key, using `/models` and `/chat/completions`) are stored natively and encrypted per subapp, verified by listing models, have no reasoning levels, and are billed by each service. You can add multiple custom endpoints; each gets its own provider ID (`custom` or `custom-<id>`). Subapps have no credential controls. **Enabled providers** expose either one enabled provider (`chatgpt`, `openrouter`, `gemini`, `claude`, or a custom endpoint ID) or `combined` (`App² AI`, when 0 or 2+ providers are enabled). Combined is connected when at least one enabled source is connected and lists models from all enabled providers with source labels. Model IDs are opaque, stable and unique within the exposed provider; do not parse them or hardcode model IDs. Explicit calls to hidden providers fail with `provider`.
 
 The native exposure choices depend on the configured providers. Discover the actual exposure with `ai.providers()` rather than assuming every connected source is exposed. An unavailable saved exposure is retained without silently switching providers; a previously selected Combined exposure can still use its remaining connected source.
 
@@ -267,6 +268,12 @@ Import `ai` from `js/bridge.js`. `ai.available` means the native channel exists,
 | `ai.wait(id)` | Completed text string; only for IDs started by this page instance |
 | `ai.settingsSupported()` | `true`/`false`; whether `ai.openSettings()` works on this host. `false` in browsers and older hosts; rejects like `ai.sessions.supported()` |
 | `ai.openSettings()` | `true` once App² Settings → AI is shown over your app; `unsupported` on older hosts, `not_visible` while the app is not on screen |
+| `ai.services.supported()` | `true`/`false`; whether the host implements `ai.services`. Older hosts use `hostSettings` and `ai.openSettings()` instead |
+| `ai.services.list()` | `{services: [{id, name, kind, status, connected, enabled, models?, allowPaid?, url?}], maxCustomEndpoints}` for this app only. `status` is `connected`, `connecting`, `restoring`, `signin_required`, `unavailable` or `not_connected`. Never contains a secret |
+| `ai.services.connect(providerId)` | `true` once the host's native sheet (key or endpoint) or the ChatGPT browser sign-in is shown; use `custom:new` for a new custom endpoint. Call from a user action while visible. The outcome arrives as `app2:ai:connection`; read `list()` again |
+| `ai.services.setEnabled(providerId, enabled)`, `setModels(providerId, ids \| null)`, `disconnect(providerId)` | `true`; scoped to this app |
+| `ai.services.setAllowPaid(allow)` | `true`; turning paid OpenRouter models on asks the user natively, so read `allowPaid` from `list()` afterwards |
+| `ai.services.models(providerId)` | `{models: [{id, name, reasoningLevels}]}`: everything the provider offers, for a model selection UI |
 | `ai.cancel(id)` | `true`; cancels and releases the request |
 | `ai.acknowledge(id)` | `true`; releases a terminal result after saving or handling failure |
 
@@ -762,3 +769,12 @@ input.addEventListener('change', async () => {
   (text, at most 16 MiB) or `writeFileBase64` (binary, at most 6 MiB) into `data/`, so it is
   included in exports and backups. Supported UTF-8 text files also participate in snapshots.
 - `multiple` is supported: `input.files` then holds every chosen file.
+
+### Credentials stay native
+
+Pages never type, receive or store an API key. `ai.services.connect()` opens a native sheet naming your app (and,
+for custom endpoints, the address the key goes to); the key is verified and stored encrypted for your app only.
+Changing a saved custom endpoint's address requires typing its key again. Draw everything else (list, toggles,
+model selection, disconnect) in your own UI. Notification permission prompts use the notification calls of the
+native storage bridge (`hasNotificationPermission`, `requestNotificationPermission`, `openNotificationSettings`);
+the Android permission belongs to App² and applies to all its apps, so say so in your copy.
