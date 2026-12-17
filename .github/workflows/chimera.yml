@@ -69,7 +69,7 @@ jobs:
           SUBAPP_REVISION: ${{ inputs.subapp-revision }}
         run: |
           set -euo pipefail
-          [[ "$REF_TYPE" == tag && "$GITHUB_SHA" == "$SUBAPP_REVISION" ]]
+          [[ "$REF_TYPE" == tag ]]
           [[ "$APP2_REVISION" =~ ^[0-9a-f]{40}$ && "$SUBAPP_REVISION" =~ ^[0-9a-f]{40}$ ]]
           if [[ "$TAG" =~ ^chimera-dev-([1-9][0-9]*)$ ]]; then
             track=dev
@@ -81,6 +81,8 @@ jobs:
             echo "Unsupported Chimera release tag: $TAG" >&2
             exit 1
           fi
+          [[ "$(git -C subapp rev-parse "$GITHUB_SHA^{commit}")" == "$SUBAPP_REVISION" ]]
+          [[ "$(git -C subapp rev-parse "refs/tags/$TAG^{commit}")" == "$SUBAPP_REVISION" ]]
           git -C app2 merge-base --is-ancestor "$APP2_REVISION" "refs/remotes/origin/$track"
           git -C subapp merge-base --is-ancestor "$SUBAPP_REVISION" "refs/remotes/origin/$track"
           app2/chimera/chimera validate subapp

@@ -50,29 +50,12 @@ in the subapp repository. Pin the caller's `uses` ref to a reviewed App² workfl
 and pass a tested runtime SHA for each track. Configure base64-encoded keystores and their
 passwords as repository secrets.
 
-```yaml
-name: Android Chimera release
-on:
-  push:
-    tags: ['v*', 'chimera-dev-*']
-permissions:
-  contents: write
-jobs:
-  chimera:
-    uses: javiercmh/appapp/.github/workflows/chimera.yml@APP2_WORKFLOW_COMMIT
-    with:
-      app2-revision: ${{ startsWith(github.ref_name, 'chimera-dev-') && vars.APP2_DEV_SHA || vars.APP2_STABLE_SHA }}
-      subapp-revision: ${{ github.sha }}
-    secrets:
-      github-keystore: ${{ startsWith(github.ref_name, 'chimera-dev-') && secrets.CHIMERA_DEV_KEYSTORE || secrets.CHIMERA_GITHUB_KEYSTORE }}
-      github-store-password: ${{ startsWith(github.ref_name, 'chimera-dev-') && secrets.CHIMERA_DEV_STORE_PASSWORD || secrets.CHIMERA_GITHUB_STORE_PASSWORD }}
-      github-key-alias: ${{ startsWith(github.ref_name, 'chimera-dev-') && secrets.CHIMERA_DEV_KEY_ALIAS || secrets.CHIMERA_GITHUB_KEY_ALIAS }}
-      github-key-password: ${{ startsWith(github.ref_name, 'chimera-dev-') && secrets.CHIMERA_DEV_KEY_PASSWORD || secrets.CHIMERA_GITHUB_KEY_PASSWORD }}
-      store-keystore: ${{ secrets.CHIMERA_STORE_KEYSTORE }}
-      store-store-password: ${{ secrets.CHIMERA_STORE_STORE_PASSWORD }}
-      store-key-alias: ${{ secrets.CHIMERA_STORE_KEY_ALIAS }}
-      store-key-password: ${{ secrets.CHIMERA_STORE_KEY_PASSWORD }}
-```
+See [LingoMage's tag workflow](https://github.com/javiercmh/lingomage/blob/dev/.github/workflows/chimera.yml)
+for a caller with separate Stable, Dev, and store signing keys. It resolves annotated
+and lightweight tags to their underlying commit and runs the corresponding job only
+after that track's runtime SHA is configured. The reusable workflow verifies that both
+commits belong to the selected track and checks the signed artifacts before attaching them.
+
 
 A `vX.Y.Z` tag publishes the GitHub APK and store AAB as release assets. A
 `chimera-dev-N` tag publishes the Dev APK as a prerelease. The GitHub variant reviews
