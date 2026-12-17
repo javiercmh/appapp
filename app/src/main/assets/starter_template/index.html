@@ -259,6 +259,17 @@ await speech.stop();</pre>
       <p id="settings-updates-note" class="muted">Opens native App² update review without leaving this app.</p>
     </div>
 
+    <dialog id="settings-ai-notice" class="picker-sheet" aria-labelledby="settings-ai-notice-title">
+      <form class="picker-panel" method="dialog">
+        <h2 id="settings-ai-notice-title">Before you add an AI service</h2>
+        <p>This app sends your prompts and the text they use to the service you add. Requests can use your plan or credits there.</p>
+        <div class="sheet-actions">
+          <button class="btn btn-ghost" value="cancel" autofocus>Cancel</button>
+          <button class="btn btn-primary" value="continue">Continue</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="settings-ai-manage" class="picker-sheet" aria-labelledby="settings-ai-manage-title">
       <div class="picker-panel">
         <h2 id="settings-ai-manage-title">AI service</h2>

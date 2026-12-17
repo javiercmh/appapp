@@ -533,7 +533,22 @@ function paintAiShell(connectedCount) {
 
 const servicesSupported = bridge.ai.services ? bridge.ai.services.supported() : Promise.resolve(false);
 let servicesListing = null;
-function openProvider(id) {
+// Adding a service is the consent to send it content, so say what is sent the first time.
+function acceptAiNotice() {
+  const added = servicesListing?.services.some((s) => s.status !== 'not_connected');
+  if (!servicesListing || added || store.aiNoticeSeen()) return Promise.resolve(true);
+  const dialog = $('settings-ai-notice');
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise((resolve) => dialog.addEventListener('close', () => {
+    const accepted = dialog.returnValue === 'continue';
+    if (accepted) store.setAiNoticeSeen();
+    resolve(accepted);
+  }, { once: true }));
+}
+
+async function openProvider(id) {
+  if (!await acceptAiNotice()) return;
   const open = servicesListing
     ? bridge.ai.services.connect(id)
     : bridge.hostSettings.openProvider(id, currentThemePayload());

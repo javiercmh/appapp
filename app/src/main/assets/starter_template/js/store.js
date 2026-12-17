@@ -116,6 +116,14 @@ export function setTheme(mode) {
   return next;
 }
 
+export function aiNoticeSeen() {
+  return bridge.loadPref('demo.aiNoticeSeen', '') === '1';
+}
+
+export function setAiNoticeSeen() {
+  bridge.savePref('demo.aiNoticeSeen', '1');
+}
+
 export function tipDismissed() {
   return bridge.loadPref(TIP_KEY, '') === '1';
 }
