@@ -120,8 +120,8 @@ Move the build path into App². Retire the separate repo after replacement build
 - **Remove Discover**: `marketplace/`, `assets/catalog/`, the Discover tab and pager, catalog refresh, and the listing section of `CONTRIBUTING.md`. Replace the README's app list with links to each subapp's chimera releases and store pages.
 - **Keep, for trying and developing subapps**: the library, import (GitHub, ZIP, starter template), subapp updates on the variant's track, shared AI setup, home-screen shortcuts, data-only JSON backup, and App² self-update.
 - **Simplify routine subapp updates.** Offer updates on the installed track and keep the installed source binding. Require explicit confirmation before accepting a publisher identity change. Preserve managed/seed rules and the backup before updating.
-- **Full-library backup ZIP and version-history settings**: drop the UI, or keep them as they are. They don't conflict with the direction; it's your call, and they can be left for later.
-- **Migration for current App² end users** (in the same release): when an installed subapp has a published chimera (`chimera.json` plus a release), its menu offers **"Get the standalone app"**. That exports the data-only JSON backup and opens the chimera's release page. The chimera's first run offers "Restore from App²" through the existing `chooseRestore`/`applyRestore`. AI credentials are not transferred; the chimera asks the user to connect again.
+- **Full-library backup ZIP and version-history settings**: keep them as they are. They don't conflict with the direction; it's your call, and they can be left for later.
+- **Migration for current App² end users** (in the same release): no need for explicit guidance. They can already export their data and restore it from the chimera that supports it through the existing `chooseRestore`/`applyRestore`. AI credentials are not transferred; the chimera asks the user to connect again.
 
 ### 7. iOS in the same repo
 - Move `chimera/ios` (`AppAppCore`, `AppAppRuntime`, the library prototype and the standalone target) into `appapp/ios`. `chimera build --platform ios` uses it directly.
@@ -133,13 +133,12 @@ Move the build path into App². Retire the separate repo after replacement build
 ### 8. Subapp repos (`lingomage`, `working-hours`, `b-log`, starter template)
 - Remove grant-era code (step 2), and use `host.capabilities()` for the update UI.
 - Add `chimera.json` (`working-hours`, `b-log`) and the reusable chimera workflow (all three).
-- Add "Restore from App²" on first run.
-- READMEs: install the chimera (GitHub or store). App² is for trying the dev track.
+- READMEs: install the chimera (GitHub or store) or use it through the App², which is meant for developers and early testers.
 
 ### 9. Release order
 1. **App² 1.19 (Stable and Dev)**: steps 1–3, with compatibility no-ops for removed calls. Land the chimera build tooling and flavor checks from steps 4–5 before tagging the runtime revision.
 2. **Chimeras built from App² 1.19** (steps 4–5): LingoMage, Working Hours and B-log GitHub builds, then store submissions.
-3. **App² 1.20**: ship the migration offer and replace Discover with chimera links after verifying that users can restore their data into the standalone builds.
+3. **App² 1.20**: remove Discover.
 4. **App² 2.0**: remove the deprecated bridge calls, bump the host level, and add iOS (step 7) when parity tests pass.
 
 ## Risks
