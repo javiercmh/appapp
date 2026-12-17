@@ -222,17 +222,26 @@ covering `.json` files declared in `app2Update.seedFiles` without executable app
 
 ## Integrated host settings
 
+App² provides native functionality through the bridge and your app draws the interface: prefer the calls that
+return results (`exportData`, `chooseRestore`, `ai.services.saveKey`, `setPermission`, `updates.review`) over the
+host screens (`openBackup`, `openProvider`, `openPermissions`, `updates.open`), which remain as fallbacks. From level
+14 no App² screen is needed; only Android's own prompts, installer and pickers (and the ChatGPT browser sign-in) remain.
+
 Both App² (host compatibility level 12+) and Chimera expose `window.AppSettings` via `hostSettings`
 in `js/bridge.js`, allowing each subapp to integrate host-managed settings natively into its own Settings
 UI while credentials and permission stores remain native and unexported:
 
 - `hostSettings.available`: `true` when `window.AppSettings` is present (`false` on older hosts or browsers).
-- `await hostSettings.status()`: returns `{ providers: [{ id, name, connected, enabled, kind?, canAdd? }], active, aiGranted, notifications, backup, permissions }`.
+- `await hostSettings.status()`: returns `{ providers: [{ id, name, connected, enabled, kind?, canAdd? }], active, aiGranted, notifications, backup, dataBackup, permissions, selfPermissions }` (from level 14: `dataBackup` means the bridged backup calls below are available, `selfPermissions` that your app can set its own permissions).
 - `await hostSettings.syncTheme(theme, followSystem)`: notifies the host of the active `'dark'` or `'light'` appearance (and whether it follows the OS) so native dialogs and system bars match without reloading the page.
 - `await hostSettings.openProvider(providerId, { theme, followSystem }?)`: opens focused setup/configuration for one provider ID (`'chatgpt'`, `'openrouter'`, `'gemini'`, `'claude'`, a saved `'custom'`/`'custom-<id>'` ID, or `'custom:new'`).
 - `await hostSettings.openNotifications({ theme, followSystem }?)`: opens focused notification & exact-alarm settings for the current app.
 - `await hostSettings.openBackup({ theme, followSystem }?)`: opens the native data-only JSON backup/restore sheet (available when `status.backup === true`, i.e., `manifest.json` declares `app2Update.appId` and `.json` `seedFiles`).
+- `await hostSettings.exportData()` (level 14, when `status.dataBackup === true`): opens Android's save picker for the same data-only JSON backup and resolves `{saved: true, name}` or `{cancelled: true}`. No host screen: your app draws the backup interface and reports the outcome.
+- `await hostSettings.chooseRestore()` (level 14): opens Android's file picker and checks the chosen backup without changing anything. Resolves `{token, files}` or `{cancelled: true}`; ask the user to confirm, then `await hostSettings.applyRestore(token)` replaces the data files and the page reloads, usually before that reply (`{restored: true}`) arrives. Mark the attempt in `sessionStorage`; after the reload, `await hostSettings.restoreResult()` reports it once: `{restored: true}`, an error with `code`, or `{none: true}`. Errors carry `code`: `busy`, `ai_active` (an AI request of this app is running), `too_large`, `invalid_file`, `unsupported_format`, `wrong_app`, `empty`, `expired` (choose again), `write_failed`, `failed` or `unavailable`. These calls have no wrapper timeout, because the pickers are user-paced.
 - `await hostSettings.openPermissions({ theme, followSystem }?)`: opens per-app Internet, AI, and Notification capability grants (present in App² when `status.permissions === true`; `false` in Chimera).
+- `await hostSettings.permissionState()` (level 14, when `status.selfPermissions === true`): `{network, ai, notifications, androidNotifications}` for your app (`androidNotifications` is Android's setting for App² as a whole).
+- `await hostSettings.setPermission(capability, allowed)` (level 14): sets `'ai'`, `'notifications'` or `'network'` and resolves the new state plus `reload` (true when Internet access changed: reload the page to apply it). The first call hands consent to your app: App² then shows no grant prompts for it, so ask the user in your own UI before turning a capability on. Without the AI permission `ai.start` and `ai.sessions.begin` reject with `code: 'permission'`; without the notification permission the notification calls return `false` and `requestNotificationPermission()` asks nothing until you turn it on. Turning paid OpenRouter models on (`ai.services.setAllowPaid(true)`) also applies at once, so confirm it yourself.
 
 Native host dialogs dispatch `app2:settings` (and `chimera:settings`) on `window` when closed; notification
 and permission changes also dispatch `app2:notifperm` and `app2:alarmperm`.
@@ -272,9 +281,10 @@ Import `ai` from `js/bridge.js`. `ai.available` means the native channel exists,
 | `ai.openSettings()` | `true` once App² Settings → AI is shown over your app; `unsupported` on older hosts, `not_visible` while the app is not on screen |
 | `ai.services.supported()` | `true`/`false`; whether the host implements `ai.services`. Older hosts use `hostSettings` and `ai.openSettings()` instead |
 | `ai.services.list()` | `{services: [{id, name, kind, status, connected, enabled, models?, allowPaid?, url?}], maxCustomEndpoints}` for this app only. `status` is `connected`, `connecting`, `restoring`, `signin_required`, `unavailable` or `not_connected`. Never contains a secret |
-| `ai.services.connect(providerId)` | `true` once the host's native sheet (key or endpoint) or the ChatGPT browser sign-in is shown; use `custom:new` for a new custom endpoint. Call from a user action while visible. The outcome arrives as `app2:ai:connection`; read `list()` again |
+| `ai.services.connect(providerId)` | `true` once the host's native sheet (key or endpoint) or the ChatGPT browser sign-in is shown; use `custom:new` for a new custom endpoint. Call from a user action while visible. The outcome arrives as `app2:ai:connection`; read `list()` again. From level 14 use it for ChatGPT, and `saveKey` for key providers |
+| `ai.services.saveKey(providerId, {key, url?, name?})` | Level 14 (`capabilities.services >= 2`): verifies a key your app collected with the provider and stores it encrypted, then resolves `{providerId}`. `openrouter`, `gemini`, `claude`, a saved custom endpoint ID or `custom:new` (with `url`, ending in `/v1`, and optional `name`). Errors carry `code`: `empty_key`, `invalid_url`, `too_many`, `unknown_provider`, or the provider's refusal (`authentication`, `permission`, `network`, `timeout`, `usage_limit`, `service`). `list()` adds `keyUrl`, where the user creates a key |
 | `ai.services.setEnabled(providerId, enabled)`, `setModels(providerId, ids \| null)`, `disconnect(providerId)` | `true`; scoped to this app |
-| `ai.services.setAllowPaid(allow)` | `true`; turning paid OpenRouter models on asks the user natively, so read `allowPaid` from `list()` afterwards |
+| `ai.services.setAllowPaid(allow)` | `true`; turning paid OpenRouter models on asks the user natively (unless your app sets its own permissions; then confirm it yourself), so read `allowPaid` from `list()` afterwards |
 | `ai.services.models(providerId)` | `{models: [{id, name, reasoningLevels}]}`: everything the provider offers, for a model selection UI |
 | `ai.cancel(id)` | `true`; cancels and releases the request |
 | `ai.acknowledge(id)` | `true`; releases a terminal result after saving or handling failure |
@@ -370,6 +380,7 @@ app when it exposes `hostSettings.openPermissions()`. Without a grant:
 - **AI**: the first `ai.start` opens a native dialog (App² also asks when the user leaves Settings → AI
   opened with `ai.openSettings()` with a provider connected); if refused it rejects with `code: 'permission'`.
   Expect that failure and show a retry affordance. Generation starts are limited to six per minute.
+  Apps that set their own permissions (`hostSettings.setPermission`, level 14) get no dialog: the call fails at once.
 - **Notifications**: `showNotification`, `showNotificationWithId` and `scheduleNotification` return
   `false` and the host asks the user. `hasNotificationPermission()` stays `false` until allowed.
 - **Internet**: the app runs offline. Everything must come from files in the workspace; remote
@@ -455,7 +466,20 @@ never managed replacements. Publisher app identity differs from installed App² 
 The wrapper exports `updates.available`, `updates.status()`, and `updates.open()` (Promise resolving
 true when native review opens). `await updates.status()` returns `{supported: true, version, availableVersion, hostAvailableVersion, autoCheck, linked, source}` on level 12+ App² hosts (or `null` when unavailable or on older hosts before level 12). Browsers and Chimera iOS builds report `updates.available === false`; Chimera Android builds report `true` and review their own content and APK updates. The owning HTTPS
 origin and main frame are required; web callers cannot supply endpoints or install
-silently. Native review dialogs dispatch `app2:updates` on `window` when closed; when a user opts into automatic checks in App² Settings or update review dialogs, App² checks at most once every 12 hours when opening a subapp for both subapp updates and App² host releases. Finish/save/acknowledge or cancel AI requests before updating. Native update state,
+silently. From level 14 (`status().review === true`) the app can draw the whole update flow itself:
+`updates.drawUpdates()` hides App²'s update banner over the app for this page load, `updates.review()` checks the
+source and resolves `{status: 'available', token, version, installedVersion?, direction, goesBack, source,
+releaseNotes, commits?, otherRepository?, identityChange?, files: {added, changed, removed}, editedFiles, permissions,
+autoCheck}`, `{status: 'up_to_date', version}` or `{status: 'not_linked'}`. Show the warnings yourself (`goesBack`,
+`identityChange`, `editedFiles`), then `updates.install(token)` downloads, keeps a recovery snapshot and replaces the
+files; `app2:update-progress` events on `window` report `{phase: 'download' | 'install', fraction}`. The page reloads
+when the files are replaced, usually before `install` resolves, so mark the attempt in `sessionStorage` and read
+`updates.result()` after the reload: `{updated, version}`, `{error: {code, message}}` or `{none: true}`, once.
+`updates.hostReview()` describes App²'s own update (`{available: false, installed}` or `{available: true, version,
+devBuild?, installed, size?, notes: [{heading, text}]}`), `updates.installHost()` downloads it and opens Android's
+installer, and `updates.setAutoCheck(enabled)` changes the automatic checks. Errors carry `code`: `needs_host`,
+`offline`, `rate_limited`, `repository_not_found`, `branch_not_found`, `not_linked`, `ai_active`, `busy`, `changed`,
+`expired`, `download_failed`, `install_failed`, `no_package`, `no_installer` or `failed`. Native review dialogs dispatch `app2:updates` on `window` when closed; when a user opts into automatic checks in App² Settings or update review dialogs, App² checks at most once every 12 hours when opening a subapp for both subapp updates and App² host releases. Finish/save/acknowledge or cancel AI requests before updating. Native update state,
 full binary backups and recovery journals live beside the workspace; ordinary history is not
 a full backup.
 
@@ -480,7 +504,7 @@ then ASCII letters/digits, dots, underscores or hyphens. Use your real public Gi
 shipped file paths. Top-level `version` must be nonempty and at most 100 characters.
 
 Despite its historical name, `minimumHostVersionCode` is a **host compatibility level**, not
-Android's APK version code or a semantic release version. The current source supports level 13;
+Android's APK version code or a semantic release version. The current source supports level 14 (level 14 adds the bridged backup calls, `ai.services.saveKey()`, `hostSettings.permissionState()` and `setPermission()`, and the bridged update review: `updates.review()`, `install()`, `result()`, `hostReview()`, `installHost()`, `setAutoCheck()` and `drawUpdates()`);
 set the minimum needed by the app, and still feature-detect optional channels. Do not copy an
 APK's versionCode into this field.
 
@@ -824,11 +848,12 @@ input.addEventListener('change', async () => {
   included in exports and backups. Supported UTF-8 text files also participate in snapshots.
 - `multiple` is supported: `input.files` then holds every chosen file.
 
-### Credentials stay native
+### Credentials stay with App²
 
-Pages never type, receive or store an API key. `ai.services.connect()` opens a native sheet naming your app (and,
-for custom endpoints, the address the key goes to); the key is verified and stored encrypted for your app only.
-Changing a saved custom endpoint's address requires typing its key again. Draw everything else (list, toggles,
+Keys are stored encrypted by App², for your app only, and never returned. From level 14 your app draws the key form
+and passes the key once to `ai.services.saveKey()`; keep it only in the form field, clear it after saving, never write
+it to files, logs or preferences, and send it nowhere else. On older hosts `ai.services.connect()` opens App²'s native
+sheet instead. Changing a saved custom endpoint's address requires the key again. Draw everything else (list, toggles,
 model selection, disconnect) in your own UI. Notification permission prompts use the notification calls of the
 native storage bridge (`hasNotificationPermission`, `requestNotificationPermission`, `openNotificationSettings`);
 the Android permission belongs to App² and applies to all its apps, so say so in your copy.

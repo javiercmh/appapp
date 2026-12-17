@@ -49,7 +49,7 @@ object SubappNotificationsDialog {
         val alarmButton = view.findViewById<MaterialButton>(R.id.subapp_notif_alarm_btn)
 
         val appName = SubappGrants.displayName(activity, record.id)
-        appSwitch.text = activity.getString(R.string.subapp_notifications_allow_app, appName)
+        appSwitch.text = uiContext.getString(R.string.subapp_notifications_allow_app, appName)
         appSwitch.isChecked = SubappGrants.isGranted(activity, record.id, SubappCapability.NOTIFICATIONS)
         appSwitch.setOnCheckedChangeListener { _, checked ->
             SubappGrants.setGranted(activity, record.id, SubappCapability.NOTIFICATIONS, checked)
@@ -82,20 +82,20 @@ object SubappNotificationsDialog {
 
         fun refresh() {
             val allowed = notificationsAllowed()
-            val statusLabel = activity.getString(
+            val statusLabel = uiContext.getString(
                 if (allowed) R.string.settings_notifications_allowed else R.string.settings_notifications_blocked
             )
-            systemStatus.text = "${activity.getString(R.string.subapp_notifications_system_label)}: $statusLabel"
+            systemStatus.text = "${uiContext.getString(R.string.subapp_notifications_system_label)}: $statusLabel"
             systemStatus.setTextColor(
                 ContextCompat.getColor(uiContext, if (allowed) R.color.accent_green else R.color.accent_red)
             )
-            systemButton.text = activity.getString(
+            systemButton.text = uiContext.getString(
                 if (!allowed && Build.VERSION.SDK_INT >= 33 && !promptedOsThisOpen) R.string.settings_notifications_allow
                 else R.string.settings_notifications_open
             )
 
             val exact = NativeStorageBridge.canScheduleExact(activity)
-            alarmStatus.text = activity.getString(
+            alarmStatus.text = uiContext.getString(
                 if (exact) R.string.settings_exact_alarms_allowed else R.string.settings_exact_alarms_blocked
             )
             alarmStatus.setTextColor(
@@ -119,7 +119,7 @@ object SubappNotificationsDialog {
             if (intent.resolveActivity(activity.packageManager) != null) {
                 activity.startActivity(intent)
             } else {
-                Toast.makeText(activity, R.string.settings_exact_alarms_open_failed, Toast.LENGTH_SHORT).show()
+                Toast.makeText(uiContext, R.string.settings_exact_alarms_open_failed, Toast.LENGTH_SHORT).show()
             }
         }
 

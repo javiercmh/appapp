@@ -435,6 +435,11 @@ class NativeStorageBridge(
      */
     private fun askNotificationGrant() {
         if (notificationGrantAsked) return
+        // An app that sets its own permissions asked the user itself; a capability it left off just fails.
+        if (SubappGrants.managesOwnPermissions(context, subappId)) {
+            log("[Notification] Notifications are turned off for this app.")
+            return
+        }
         val activity = context as? android.app.Activity ?: run {
             log("[Notification Warning] Notifications are not allowed for this app; allow them in the library: app menu → Permissions.")
             return
@@ -444,8 +449,8 @@ class NativeStorageBridge(
             val name = SubappGrants.displayName(activity, subappId)
             SubappGrants.ask(
                 activity,
-                activity.getString(com.wynh.appapp.runtime.R.string.permission_notifications_title, name),
-                activity.getString(com.wynh.appapp.runtime.R.string.permission_notifications_message, name)
+                SubappGrants.uiContext(activity).getString(com.wynh.appapp.runtime.R.string.permission_notifications_title, name),
+                SubappGrants.uiContext(activity).getString(com.wynh.appapp.runtime.R.string.permission_notifications_message, name)
             ) { allowed ->
                 if (!allowed) { log("[Notification] Notifications were not allowed for this app."); return@ask }
                 SubappGrants.setGranted(activity, subappId, SubappCapability.NOTIFICATIONS, true)

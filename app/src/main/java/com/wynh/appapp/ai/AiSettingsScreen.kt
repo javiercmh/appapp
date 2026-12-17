@@ -37,7 +37,7 @@ object AiSettingsScreen {
         val dialog = Dialog(uiContext, R.style.Theme_AppApp_FullScreenDialog)
         dialog.setContentView(R.layout.dialog_ai_settings)
         dialog.findViewById<TextView>(R.id.settings_ai_dialog_title).text =
-            title ?: activity.getString(R.string.library_ai_services)
+            title ?: uiContext.getString(R.string.library_ai_services)
         dialog.findViewById<View>(R.id.settings_btn_close).setOnClickListener { dialog.dismiss() }
         val observer = object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) { dialog.dismiss() }

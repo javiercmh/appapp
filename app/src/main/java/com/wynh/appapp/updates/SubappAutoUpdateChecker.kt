@@ -51,6 +51,10 @@ class SubappAutoUpdateChecker(
 
     val isBannerVisible: Boolean get() = bannerContainer.visibility == View.VISIBLE
 
+    /** The page draws its own update screens (`updates.drawUpdates()`): checks continue, the banner stays hidden. */
+    var pageDrawsUpdates = false
+        set(value) { field = value; if (value) setBannerVisible(false) }
+
     private var activeRecord: SubappRecord? = null
     private var checkJob: Job? = null
     private var insetLeft = 0
@@ -198,7 +202,7 @@ class SubappAutoUpdateChecker(
 
     fun renderBanner(record: SubappRecord? = activeRecord) {
         val target = record ?: return
-        if (!settings.autoCheckUpdates) {
+        if (!settings.autoCheckUpdates || pageDrawsUpdates) {
             setBannerVisible(false)
             return
         }
@@ -221,11 +225,11 @@ class SubappAutoUpdateChecker(
         val appName = SubappMetadataLoader.load(target.workspaceDir).name.ifBlank { "App" }
         bannerText.text = when {
             subappAvailable != null && hostRelease != null ->
-                activity.getString(R.string.subapp_update_banner_both, appName)
+                uiContextProvider().getString(R.string.subapp_update_banner_both, appName)
             subappAvailable != null ->
                 "$appName ${subappAvailable.version} available"
-            else -> hostRelease!!.devBuild?.let { activity.getString(R.string.updates_banner_host_dev, it) }
-                ?: activity.getString(R.string.updates_banner_host, hostRelease.version)
+            else -> hostRelease!!.devBuild?.let { uiContextProvider().getString(R.string.updates_banner_host_dev, it) }
+                ?: uiContextProvider().getString(R.string.updates_banner_host, hostRelease.version)
         }
         bannerAction.setOnClickListener {
             val freshCtx = uiContextProvider()

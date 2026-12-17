@@ -37,17 +37,17 @@ class UpdateBothSheet(
         val metadata = SubappMetadataLoader.load(record.workspaceDir)
         val name = metadata.name.ifBlank { "App" }
         val locked = requiresNewerHost(activity, record, subapp)
-        view.updatesBothOrder.text = activity.getString(R.string.updates_both_order, name)
+        view.updatesBothOrder.text = uiContext.getString(R.string.updates_both_order, name)
         view.updatesBothHostName.text = HostUpdateController.title(activity, host)
         SubappUpdateUi.icon(view.updatesBothAppIcon, metadata.icon)
-        view.updatesBothAppName.text = activity.getString(R.string.subapp_update_title, name, subapp.version)
+        view.updatesBothAppName.text = uiContext.getString(R.string.subapp_update_title, name, subapp.version)
         val installed = WorkspaceUpdater(record.directory).currentVersion().orEmpty()
-        view.updatesBothAppVersions.text = if (installed == subapp.version) activity.getString(R.string.subapp_update_same_version)
-            else activity.getString(R.string.subapp_update_installed, installed)
+        view.updatesBothAppVersions.text = if (installed == subapp.version) uiContext.getString(R.string.subapp_update_same_version)
+            else uiContext.getString(R.string.subapp_update_installed, installed)
         view.updatesBothAppRow.alpha = if (locked) 0.5f else 1f
         view.updatesBothAppNote.setText(if (locked) R.string.updates_both_app_locked else R.string.updates_both_app_soft)
         view.updatesBothAppOnly.isVisible = !locked
-        view.updatesBothAppOnly.text = activity.getString(R.string.updates_both_app_only, name)
+        view.updatesBothAppOnly.text = uiContext.getString(R.string.updates_both_app_only, name)
 
         view.updatesBothAction.setOnClickListener {
             ChainedUpdate.of(activity).save(record.id)

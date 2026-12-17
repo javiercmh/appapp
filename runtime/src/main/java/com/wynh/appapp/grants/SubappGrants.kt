@@ -16,8 +16,10 @@ import java.io.File
  * Process-wide access to per-subapp capability grants, with the side effects of revocation.
  *
  * Grant lifecycle:
- * - Granted only by a native dialog (first AI start, first notification use) or the library's
- *   per-app Permissions dialog. Subapp code cannot write the store.
+ * - Granted by a native dialog (first AI start, first notification use), the library's per-app
+ *   Permissions dialog, or the subapp itself through `hostSettings.setPermission` (host level 14), which
+ *   marks the app as managing its own permissions: App² then never asks for it again, and a capability it
+ *   has not turned on simply fails.
  * - Revoked from the Permissions dialog. Revoking notifications cancels the subapp's posted
  *   notifications and scheduled alarms; revoking AI cancels its unfinished AI requests.
  * - Cleared when the subapp is deleted ([SubappRepository.delete]).
@@ -49,7 +51,22 @@ object SubappGrants {
     }
 
     /** Deletion cleanup; the caller already cancels notifications and AI requests. */
-    fun clear(context: Context, appId: String) { store(context).clear(appId) }
+    fun clear(context: Context, appId: String) {
+        store(context).clear(appId)
+        selfManaged(context).edit().remove(appId).apply()
+    }
+
+    private fun selfManaged(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences("subapp_self_managed_permissions", Context.MODE_PRIVATE)
+
+    /** True once the subapp has set a permission itself: it asks the user in its own interface, so App² does not. */
+    fun managesOwnPermissions(context: Context, appId: String): Boolean = selfManaged(context).getBoolean(appId, false)
+
+    /** `hostSettings.setPermission`: the subapp's own choice, made in its own interface. */
+    fun setBySubapp(context: Context, appId: String, capability: SubappCapability, granted: Boolean) {
+        selfManaged(context).edit().putBoolean(appId, true).apply()
+        setGranted(context, appId, capability, granted)
+    }
 
     private fun onRevoked(context: Context, appId: String, capabilities: Set<SubappCapability>) {
         if (SubappCapability.NOTIFICATIONS in capabilities) NativeStorageBridge.cancelAllForSubapp(context, appId)
@@ -86,12 +103,17 @@ object SubappGrants {
      * Shows an Allow / Don't allow dialog and reports exactly once. Dismissal counts as Don't allow.
      * Reports false immediately when the activity cannot show a dialog.
      */
+    /** The context for text shown over [activity]'s subapp: its language and theme where the host provides them. */
+    fun uiContext(activity: Activity): Context =
+        (activity as? androidx.activity.ComponentActivity)?.let { it.runtimeHost?.dialogContext(it) } ?: activity
+
     fun ask(activity: Activity, title: String, message: String, onResult: (Boolean) -> Unit) {
         if (activity.isFinishing || activity.isDestroyed) { onResult(false); return }
         var answered = false
         fun answer(value: Boolean) { if (!answered) { answered = true; onResult(value) } }
+        val ui = uiContext(activity)
         try {
-            MaterialAlertDialogBuilder(activity)
+            MaterialAlertDialogBuilder(ui)
                 .setTitle(title)
                 .setMessage(message)
                 .setPositiveButton(R.string.permission_allow) { _, _ -> answer(true) }

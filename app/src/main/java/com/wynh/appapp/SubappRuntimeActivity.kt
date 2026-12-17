@@ -270,6 +270,11 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
         }
     }
 
+    /** From `updates.drawUpdates()`: for this session the page shows updates itself, so App²'s banner stays hidden. */
+    internal fun pageDrawsUpdates() {
+        runOnUiThread { autoUpdateChecker?.pageDrawsUpdates = true }
+    }
+
     internal fun reloadSubapp() {
         runOnUiThread { webView?.reload() }
     }

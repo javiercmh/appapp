@@ -193,6 +193,12 @@ class AppAiApplication : Application(), RuntimeHost {
         (activity as? SubappRuntimeActivity)?.applySubappTheme(theme, followSystem)
     }
 
+    override fun subappUpdates(activity: AppCompatActivity, record: SubappRecord): com.wynh.appapp.updates.SubappUpdateApi =
+        com.wynh.appapp.updates.BridgedSubappUpdates(activity, record)
+
+    override fun dataBackupLauncher(activity: AppCompatActivity): com.wynh.appapp.workspace.SubappDataBackupLauncher? =
+        (activity as? SubappRuntimeActivity)?.dataBackupLauncher
+
     override fun dialogContext(activity: androidx.activity.ComponentActivity): android.content.Context =
         (activity as? SubappRuntimeActivity)?.uiContext() ?: activity
 

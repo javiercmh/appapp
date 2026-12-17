@@ -17,6 +17,7 @@ import com.wynh.appapp.grants.SubappCapability
 import com.wynh.appapp.grants.SubappGrants
 import com.wynh.appapp.host.HostSettingsCapabilities
 import com.wynh.appapp.host.runtimeHost
+import com.wynh.appapp.workspace.DataBackupOutcome
 import com.wynh.appapp.workspace.SubappRecord
 
 /**
@@ -35,8 +36,32 @@ class SettingsWebMessageBridge(
         val origin = "https://${record.id}.app.local"
         WebViewCompat.addWebMessageListener(web, CHANNEL_NAME, setOf(origin)) { _, message, source, mainFrame, reply ->
             if (!AiOriginPolicy.allows(source.toString(), mainFrame, origin)) return@addWebMessageListener
+            val launcher = host.dataBackupLauncher(activity)
             val response = processMessage(
                 raw = message.data,
+                send = { text -> if (!activity.isDestroyed) reply.postMessage(text) },
+                dataBackupAvailable = launcher != null,
+                onDataBackup = launcher?.let { backup ->
+                    { action, token, respond ->
+                        when (action) {
+                            "exportData" -> backup.exportData(record, host.dialogContext(activity), respond)
+                            "chooseRestore" -> backup.chooseRestore(record, host.dialogContext(activity), respond)
+                            "restoreResult" -> respond(backup.takeRestoreResult(record))
+                            else -> backup.applyRestore(record, token.orEmpty(), respond)
+                        }
+                    }
+                },
+                grants = object : PermissionAccess {
+                    override fun state() = permissionState(activity, record.id)
+                    override fun set(capability: SubappCapability, allowed: Boolean): JsonObject {
+                        val before = SubappGrants.isGranted(activity, record.id, capability)
+                        SubappGrants.setBySubapp(activity, record.id, capability, allowed)
+                        return permissionState(activity, record.id).apply {
+                            // Internet access is applied when the page loads, so the page reloads itself.
+                            addProperty("reload", capability == SubappCapability.NETWORK && before != allowed)
+                        }
+                    }
+                },
                 isVisible = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                     !activity.isFinishing && !activity.isDestroyed,
                 capabilities = { host.settingsCapabilities(activity, record) },
@@ -63,12 +88,33 @@ class SettingsWebMessageBridge(
         return true
     }
 
+    /** `hostSettings.permissionState()` / `setPermission()` (level 14): the subapp's own permission screen. */
+    internal interface PermissionAccess {
+        fun state(): JsonObject
+        fun set(capability: SubappCapability, allowed: Boolean): JsonObject
+    }
+
     internal companion object {
         const val CHANNEL_NAME = "AppSettings"
+
+        fun permissionState(context: android.content.Context, appId: String): JsonObject = JsonObject().apply {
+            SubappCapability.entries.forEach { addProperty(it.key, SubappGrants.isGranted(context, appId, it)) }
+            addProperty("androidNotifications", NotificationManagerCompat.from(context).areNotificationsEnabled())
+        }
         private const val MAX_MESSAGE_CHARS = 2048
 
+        private val BACKUP_ACTIONS = setOf("exportData", "chooseRestore", "applyRestore", "restoreResult")
+
+        /**
+         * Handles one settings message. Most actions reply at once through the return value; bridged backup
+         * actions return null and reply later through [send] once the user finishes with Android's picker.
+         */
         fun processMessage(
             raw: String?,
+            send: (String) -> Unit = {},
+            dataBackupAvailable: Boolean = false,
+            onDataBackup: ((action: String, token: String?, respond: (DataBackupOutcome) -> Unit) -> Unit)? = null,
+            grants: PermissionAccess? = null,
             isVisible: Boolean,
             capabilities: () -> HostSettingsCapabilities?,
             onTheme: (theme: String, followSystem: Boolean) -> Unit,
@@ -93,9 +139,22 @@ class SettingsWebMessageBridge(
             if (action == "theme") return valueReply(id, true)
 
             val caps = capabilities() ?: return errorReply(id, "unavailable", "Settings are unavailable.")
-            if (action == "status") return valueReply(id, statusJson(caps))
+            if (action == "status") return valueReply(id, statusJson(caps, dataBackupAvailable && onDataBackup != null).apply {
+                // Level 14: permissionState() and setPermission() let the app draw its own permission screen.
+                addProperty("selfPermissions", caps.permissions && grants != null)
+            })
 
             if (!isVisible) return errorReply(id, "not_visible", "Settings can only be opened while the app is visible.")
+            if (action in BACKUP_ACTIONS) {
+                val backup = onDataBackup
+                if (!caps.backup || backup == null) return errorReply(id, "unavailable", "Data backup is unavailable for this app.")
+                val token = options?.let { stringProp(it, "token") }
+                if (action == "applyRestore" && (token == null || token.length > 100)) {
+                    return errorReply(id, "invalid_request", "Missing restore token.")
+                }
+                backup(action, token) { outcome -> send(outcomeReply(id, outcome)) }
+                return null
+            }
             return when (action) {
                 "provider" -> {
                     val provider = options?.let { stringProp(it, "provider") }?.trim().orEmpty()
@@ -120,6 +179,16 @@ class SettingsWebMessageBridge(
                         valueReply(id, true)
                     }
                 }
+                "permissionState", "setPermission" -> {
+                    if (!caps.permissions || grants == null) errorReply(id, "unavailable", "Permissions are unavailable.")
+                    else if (action == "permissionState") valueReply(id, grants.state())
+                    else {
+                        val capability = options?.let { stringProp(it, "capability") }?.let(SubappCapability::fromKey)
+                        val allowed = options?.get("allowed")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
+                        if (capability == null || allowed == null) errorReply(id, "invalid_request", "Missing capability or allowed.")
+                        else valueReply(id, grants.set(capability, allowed))
+                    }
+                }
                 "permissions" -> {
                     if (!caps.permissions) errorReply(id, "unavailable", "Permission settings are unavailable.")
                     else {
@@ -141,7 +210,16 @@ class SettingsWebMessageBridge(
             return value.isJsonPrimitive && value.asJsonPrimitive.isBoolean && value.asBoolean
         }
 
-        private fun statusJson(caps: HostSettingsCapabilities): JsonObject {
+        private fun outcomeReply(id: String, outcome: DataBackupOutcome): String = when (outcome) {
+            is DataBackupOutcome.Saved -> valueReply(id, JsonObject().apply { addProperty("saved", true); addProperty("name", outcome.name) })
+            DataBackupOutcome.Cancelled -> valueReply(id, JsonObject().apply { addProperty("cancelled", true) })
+            is DataBackupOutcome.Chosen -> valueReply(id, JsonObject().apply { addProperty("token", outcome.token); addProperty("files", outcome.files) })
+            DataBackupOutcome.Restored -> valueReply(id, JsonObject().apply { addProperty("restored", true) })
+            DataBackupOutcome.NoResult -> valueReply(id, JsonObject().apply { addProperty("none", true) })
+            is DataBackupOutcome.Failed -> errorReply(id, outcome.code, outcome.message)
+        }
+
+        private fun statusJson(caps: HostSettingsCapabilities, dataBackup: Boolean): JsonObject {
             val providers = JsonArray()
             caps.providers.forEach { item ->
                 providers.add(JsonObject().apply {
@@ -159,6 +237,7 @@ class SettingsWebMessageBridge(
                 addProperty("aiGranted", caps.aiGranted)
                 addProperty("notifications", caps.notifications)
                 addProperty("backup", caps.backup)
+                addProperty("dataBackup", caps.backup && dataBackup)
                 addProperty("permissions", caps.permissions)
             }
         }

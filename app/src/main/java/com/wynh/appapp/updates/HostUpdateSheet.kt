@@ -47,11 +47,11 @@ class HostUpdateSheet(
 
         val installed = BuildConfig.VERSION_CODE.toLong()
         val size = release.apk?.let { Formatter.formatShortFileSize(activity, it.size) }
-        view.hostUpdateTitle.text = release.devBuild?.let { activity.getString(R.string.host_update_title_dev, it) }
-            ?: activity.getString(R.string.host_update_title, release.version)
+        view.hostUpdateTitle.text = release.devBuild?.let { uiContext.getString(R.string.host_update_title_dev, it) }
+            ?: uiContext.getString(R.string.host_update_title, release.version)
         view.hostUpdateInstalled.text = listOfNotNull(
-            if (release.devBuild != null) activity.getString(R.string.host_update_installed_dev, installed)
-            else activity.getString(R.string.host_update_installed, BuildConfig.VERSION_NAME), size).joinToString("  ·  ")
+            if (release.devBuild != null) uiContext.getString(R.string.host_update_installed_dev, installed)
+            else uiContext.getString(R.string.host_update_installed, BuildConfig.VERSION_NAME), size).joinToString("  ·  ")
         view.hostUpdateLink.setText(if (release.devBuild != null) R.string.host_update_all_changes else R.string.host_update_release_notes)
         view.hostUpdateLink.setOnClickListener {
             openPage(if (release.devBuild != null) "https://github.com/javiercmh/appapp/compare/dev-$installed...${release.tag}" else release.url)
@@ -82,7 +82,7 @@ class HostUpdateSheet(
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { emptyList() }
         }
-        view.hostUpdateNotes.text = if (lines.isEmpty()) activity.getString(R.string.host_update_notes_missing) else format(lines)
+        view.hostUpdateNotes.text = if (lines.isEmpty()) uiContext.getString(R.string.host_update_notes_missing) else format(lines)
     }
 
     private fun format(lines: List<ReleaseNotes.Line>): CharSequence {
@@ -114,7 +114,7 @@ class HostUpdateSheet(
         view.hostUpdateError.isVisible = state is State.Failed
         if (downloading != null && apk != null) {
             view.hostUpdateProgress.progress = (downloading.bytes * 100 / apk.size).toInt()
-            view.hostUpdateStatus.text = activity.getString(R.string.host_update_downloading,
+            view.hostUpdateStatus.text = uiContext.getString(R.string.host_update_downloading,
                 Formatter.formatShortFileSize(activity, downloading.bytes), Formatter.formatShortFileSize(activity, apk.size))
         }
         view.hostUpdateAction.setText(when {
@@ -144,6 +144,6 @@ class HostUpdateSheet(
 
     private fun openPage(url: String) {
         try { activity.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-        catch (_: ActivityNotFoundException) { Toast.makeText(activity, R.string.updates_browser_missing, Toast.LENGTH_SHORT).show() }
+        catch (_: ActivityNotFoundException) { Toast.makeText(uiContext, R.string.updates_browser_missing, Toast.LENGTH_SHORT).show() }
     }
 }

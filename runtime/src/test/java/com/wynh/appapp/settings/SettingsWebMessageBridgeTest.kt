@@ -3,6 +3,9 @@ package com.wynh.appapp.settings
 import com.google.gson.JsonParser
 import com.wynh.appapp.host.HostProviderStatus
 import com.wynh.appapp.host.HostSettingsCapabilities
+import com.wynh.appapp.workspace.DataBackupOutcome
+import com.wynh.appapp.grants.SubappCapability
+import com.google.gson.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -142,5 +145,106 @@ class SettingsWebMessageBridgeTest {
                 onOpenPermissions = {}
             )
         )
+    }
+
+    private fun call(
+        raw: String,
+        caps: HostSettingsCapabilities = sampleCaps.copy(backup = true),
+        visible: Boolean = true,
+        sent: MutableList<String> = mutableListOf(),
+        dataBackupAvailable: Boolean = true,
+        onDataBackup: ((String, String?, (DataBackupOutcome) -> Unit) -> Unit)? = null,
+        grants: SettingsWebMessageBridge.PermissionAccess? = null
+    ): String? = SettingsWebMessageBridge.processMessage(
+        raw = raw,
+        send = { sent += it },
+        dataBackupAvailable = dataBackupAvailable,
+        onDataBackup = onDataBackup,
+        grants = grants,
+        isVisible = visible,
+        capabilities = { caps },
+        onTheme = { _, _ -> },
+        onOpenProvider = {},
+        onOpenNotifications = {},
+        onOpenBackup = {},
+        onOpenPermissions = {}
+    )
+
+    private fun errorCode(reply: String): String =
+        JsonParser.parseString(reply).asJsonObject.getAsJsonObject("error").get("code").asString
+
+    @Test
+    fun statusReportsBridgedBackupOnlyWhenTheHostHasIt() {
+        val handler: (String, String?, (DataBackupOutcome) -> Unit) -> Unit = { _, _, _ -> }
+        fun dataBackup(reply: String?) = JsonParser.parseString(reply).asJsonObject.getAsJsonObject("value").get("dataBackup").asBoolean
+        assertTrue(dataBackup(call("""{"id":"d1","action":"status"}""", onDataBackup = handler)))
+        assertFalse(dataBackup(call("""{"id":"d2","action":"status"}""", onDataBackup = null)))
+        assertFalse(dataBackup(call("""{"id":"d3","action":"status"}""", caps = sampleCaps, onDataBackup = handler)))
+    }
+
+    @Test
+    fun backupActionsReplyLaterWithTypedOutcomes() {
+        val sent = mutableListOf<String>()
+        val calls = mutableListOf<Pair<String, String?>>()
+        val outcomes = ArrayDeque(listOf(
+            DataBackupOutcome.Saved("LingoMage-backup.json"),
+            DataBackupOutcome.Chosen("tok-1", 5),
+            DataBackupOutcome.Failed("wrong_app", "Backup belongs to a different app."),
+            DataBackupOutcome.Restored,
+            DataBackupOutcome.Cancelled,
+            DataBackupOutcome.NoResult
+        ))
+        val handler: (String, String?, (DataBackupOutcome) -> Unit) -> Unit = { action, token, respond ->
+            calls += action to token
+            respond(outcomes.removeFirst())
+        }
+        assertNull(call("""{"id":"b1","action":"exportData"}""", sent = sent, onDataBackup = handler))
+        assertNull(call("""{"id":"b2","action":"chooseRestore"}""", sent = sent, onDataBackup = handler))
+        assertNull(call("""{"id":"b3","action":"chooseRestore"}""", sent = sent, onDataBackup = handler))
+        assertNull(call("""{"id":"b4","action":"applyRestore","options":{"token":"tok-1"}}""", sent = sent, onDataBackup = handler))
+        assertNull(call("""{"id":"b5","action":"exportData"}""", sent = sent, onDataBackup = handler))
+        assertNull(call("""{"id":"b6","action":"restoreResult"}""", sent = sent, onDataBackup = handler))
+        assertEquals(listOf("exportData" to null, "chooseRestore" to null, "chooseRestore" to null, "applyRestore" to "tok-1", "exportData" to null, "restoreResult" to null), calls)
+
+        val replies = sent.map { JsonParser.parseString(it).asJsonObject }
+        assertEquals(listOf("b1", "b2", "b3", "b4", "b5", "b6"), replies.map { it.get("id").asString })
+        assertTrue(replies[5].getAsJsonObject("value").get("none").asBoolean)
+        assertTrue(replies[0].getAsJsonObject("value").get("saved").asBoolean)
+        assertEquals("tok-1", replies[1].getAsJsonObject("value").get("token").asString)
+        assertEquals(5, replies[1].getAsJsonObject("value").get("files").asInt)
+        assertEquals("wrong_app", replies[2].getAsJsonObject("error").get("code").asString)
+        assertTrue(replies[3].getAsJsonObject("value").get("restored").asBoolean)
+        assertTrue(replies[4].getAsJsonObject("value").get("cancelled").asBoolean)
+    }
+
+    @Test
+    fun backupActionsRefuseWithoutCapabilityTokenOrVisibility() {
+        val handler: (String, String?, (DataBackupOutcome) -> Unit) -> Unit = { _, _, _ -> throw AssertionError("must not run") }
+        assertEquals("unavailable", errorCode(call("""{"id":"r1","action":"exportData"}""", caps = sampleCaps, onDataBackup = handler)!!))
+        assertEquals("unavailable", errorCode(call("""{"id":"r2","action":"exportData"}""", onDataBackup = null)!!))
+        assertEquals("invalid_request", errorCode(call("""{"id":"r3","action":"applyRestore"}""", onDataBackup = handler)!!))
+        assertEquals("not_visible", errorCode(call("""{"id":"r4","action":"chooseRestore"}""", visible = false, onDataBackup = handler)!!))
+    }
+
+    @Test
+    fun appsSetTheirOwnPermissionsWithoutAHostScreen() {
+        val granted = mutableMapOf<SubappCapability, Boolean>()
+        var opened = false
+        val grants = object : SettingsWebMessageBridge.PermissionAccess {
+            override fun state() = JsonObject().apply { SubappCapability.entries.forEach { addProperty(it.key, granted[it] == true) } }
+            override fun set(capability: SubappCapability, allowed: Boolean) = state().also { granted[capability] = allowed }.let { state() }
+        }
+        val caps = sampleCaps.copy(permissions = true)
+        fun value(reply: String?) = JsonParser.parseString(reply).asJsonObject.getAsJsonObject("value")
+        assertTrue(value(call("""{"id":"p0","action":"status"}""", caps = caps, grants = grants)).get("selfPermissions").asBoolean)
+        assertFalse(value(call("""{"id":"p1","action":"permissionState"}""", caps = caps, grants = grants)).get("ai").asBoolean)
+        assertTrue(value(call("""{"id":"p2","action":"setPermission","options":{"capability":"ai","allowed":true}}""", caps = caps, grants = grants)).get("ai").asBoolean)
+        assertEquals(true, granted[SubappCapability.AI])
+        assertEquals("invalid_request", errorCode(call("""{"id":"p3","action":"setPermission","options":{"capability":"camera","allowed":true}}""", caps = caps, grants = grants)!!))
+        assertEquals("invalid_request", errorCode(call("""{"id":"p4","action":"setPermission","options":{"capability":"ai"}}""", caps = caps, grants = grants)!!))
+        assertEquals("not_visible", errorCode(call("""{"id":"p5","action":"setPermission","options":{"capability":"ai","allowed":false}}""", caps = caps, visible = false, grants = grants)!!))
+        assertEquals("unavailable", errorCode(call("""{"id":"p6","action":"permissionState"}""", caps = caps.copy(permissions = false), grants = grants)!!))
+        assertFalse(value(call("""{"id":"p7","action":"status"}""", caps = caps)).get("selfPermissions").asBoolean)
+        assertFalse(opened)
     }
 }

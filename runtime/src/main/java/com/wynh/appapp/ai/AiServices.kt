@@ -64,7 +64,18 @@ class AiServices(
     }
 
     private fun keyProvider(scope: SubappAiScope, id: String, name: String, connected: Boolean, restoring: Boolean) =
-        base(scope, id, name, id, if (connected) "connected" else if (restoring) "restoring" else "not_connected")
+        base(scope, id, name, id, if (connected) "connected" else if (restoring) "restoring" else "not_connected").apply {
+            // Where the user creates a key, for the page's own key form (`saveKey`).
+            KEY_PAGES[id]?.let { addProperty("keyUrl", it) }
+        }
+
+    private companion object {
+        val KEY_PAGES = mapOf(
+            "openrouter" to "https://openrouter.ai/settings/keys",
+            "gemini" to "https://aistudio.google.com/apikey",
+            ClaudeInferenceRepository.ID to "https://platform.claude.com/settings/keys",
+        )
+    }
 
     private fun chatGpt(scope: SubappAiScope): JsonObject {
         val state = scope.auth.state.value
@@ -116,6 +127,38 @@ class AiServices(
         }
     }
 
+    /**
+     * Verifies [key] with the provider and stores it encrypted for this app only, from the page's own form
+     * (`ai.services.saveKey`, level 14). [providerId] is "openrouter", "gemini", "claude", an existing custom
+     * endpoint, or [AiCredentialSheet.NEW_CUSTOM] with [url]. An existing custom endpoint's address changes
+     * only together with a new key ([SubappAiScope.saveCustomEndpoint] enforces that). Returns the provider id;
+     * throws [ApiFailure] whose lower-cased kind is the error code, or [KeyRefusal] for the form's own checks.
+     */
+    suspend fun saveKey(providerId: String, key: String, url: String?, name: String?): String {
+        val scope = ai
+        val trimmed = key.trim()
+        if (trimmed.isEmpty() || trimmed.length > 4096) throw KeyRefusal("empty_key", "Enter the API key.")
+        val id = when {
+            providerId == "openrouter" && allowedKind("openrouter") -> { scope.saveOpenRouterKey(trimmed); providerId }
+            providerId == "gemini" && allowedKind("gemini") -> { scope.saveGeminiKey(trimmed); providerId }
+            providerId == ClaudeInferenceRepository.ID && allowedKind(providerId) -> { scope.saveClaudeKey(trimmed); providerId }
+            (providerId == AiCredentialSheet.NEW_CUSTOM || CustomEndpoint.isCustomProviderId(providerId)) && allowedKind("custom") -> {
+                val existing = if (providerId == AiCredentialSheet.NEW_CUSTOM) null else scope.customEndpoint(providerId)
+                    ?: throw KeyRefusal("unknown_provider", "Unknown AI provider.")
+                val address = url?.trim().takeUnless { it.isNullOrEmpty() } ?: existing?.baseUrl
+                if (address == null || address.length > 2048 || CustomEndpoint.normalizeUrl(address) == null) throw KeyRefusal("invalid_url", "Enter the server address, ending in /v1.")
+                if (existing == null && scope.customEndpoints.size >= CustomEndpoint.MAX_ENDPOINTS) throw KeyRefusal("too_many", "No more custom endpoints can be added.")
+                scope.saveCustomEndpoint(address, trimmed, alias = name?.take(60), endpointId = existing?.providerId).first
+            }
+            else -> throw KeyRefusal("unknown_provider", "Unknown AI provider.")
+        }
+        if (!scope.registry.exposed().connected) scope.setExposure(id)
+        return id
+    }
+
+    /** A key the page's form must correct before anything is sent: [code] is what the page words itself. */
+    class KeyRefusal(val code: String, message: String) : Exception(message)
+
     fun setEnabled(providerId: String, enabled: Boolean): String? {
         val scope = ai
         if (!isKnown(scope, providerId)) return "unknown_provider"
@@ -131,15 +174,19 @@ class AiServices(
         return null
     }
 
-    /** Turning paid models off applies at once; turning them on asks the user natively first. */
+    /**
+     * Turning paid models off applies at once. Turning them on asks natively first, unless the app manages its
+     * own permissions ([SubappGrants.managesOwnPermissions]): then the page has asked the user itself.
+     */
     fun setAllowPaid(allow: Boolean): String? {
         val scope = ai
-        if (!allow) { scope.setAllowPaid(false); return null }
+        if (!allow || SubappGrants.managesOwnPermissions(activity, appId)) { scope.setAllowPaid(allow); return null }
         if (!visible()) return "not_visible"
         val name = SubappGrants.displayName(activity, appId)
-        MaterialAlertDialogBuilder(activity)
-            .setTitle(activity.getString(R.string.ai_paid_title, name))
-            .setMessage(activity.getString(R.string.ai_paid_message, name))
+        val ui = SubappGrants.uiContext(activity)
+        MaterialAlertDialogBuilder(ui)
+            .setTitle(ui.getString(R.string.ai_paid_title, name))
+            .setMessage(ui.getString(R.string.ai_paid_message, name))
             .setPositiveButton(R.string.permission_allow) { _, _ -> scope.setAllowPaid(true) }
             .setNegativeButton(R.string.permission_deny, null)
             .show()

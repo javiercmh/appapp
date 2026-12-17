@@ -6,5 +6,5 @@ package com.wynh.appapp.host
  * every standalone app built on this runtime report the same level in every build type.
  */
 object HostCompatibility {
-    const val LEVEL = 13
+    const val LEVEL = 14
 }

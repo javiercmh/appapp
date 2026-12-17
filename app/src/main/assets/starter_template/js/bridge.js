@@ -234,7 +234,13 @@ export const ai = {
     setEnabled: (providerId, enabled) => aiCall('servicesSetEnabled', { data: { providerId, enabled } }),
     // models: array of model ids, or null for all models.
     setModels: (providerId, models) => aiCall('servicesSetModels', { data: { providerId, models } }),
-    // Turning paid models on asks the user natively; read allowPaid from list() afterwards.
+    // Level 14: your own key form. Verifies the key with the provider, then App² stores it encrypted for this
+    // app only. providerId: 'openrouter', 'gemini', 'claude', a custom endpoint id, or 'custom:new' with url
+    // (and an optional name). Resolves {providerId}; errors carry code (authentication = wrong key, network,
+    // timeout, invalid_url, too_many, empty_key, unknown_provider …). list() gives keyUrl, where to create a key.
+    saveKey: (providerId, { key, url, name } = {}) => aiCall('servicesSaveKey', { data: { providerId, key: String(key ?? ''), url, name } }),
+    // Turning paid models on asks the user natively, unless the app sets its own permissions (setPermission):
+    // then it applies at once. Read allowPaid from list() afterwards.
     setAllowPaid: (allow) => aiCall('servicesAllowPaid', { data: { allow } }),
     disconnect: (providerId) => aiCall('servicesDisconnect', { data: { providerId } }),
     // -> {models:[{id,name,reasoningLevels}]}: everything the provider offers, not only the chosen ones.
@@ -419,7 +425,7 @@ export function notify(title, message) {
   return false;
 }
 
-// Native review only: installing an update always requires a host confirmation.
+// Updates. open() shows App²'s review; from level 14 (status().review === true) the app can draw it itself.
 const UPDATES = window.AppUpdates || null;
 const updateRequests = new Map();
 if (UPDATES) UPDATES.onmessage = event => {
@@ -429,15 +435,19 @@ if (UPDATES) UPDATES.onmessage = event => {
   if (!pending) return;
   clearTimeout(pending.timer);
   updateRequests.delete(result.id);
-  pending.resolve(pending.action === 'status' ? (result.value ?? null) : Boolean(result.opened));
+  if (result.error) {
+    pending.reject(Object.assign(new Error(result.error.message || 'Update request failed.'), { code: result.error.code || 'failed' }));
+  } else if (pending.action === 'open') pending.resolve(Boolean(result.opened));
+  else pending.resolve(result.value ?? null);
 };
-function updateCommand(action) {
+// Network-paced commands (review, install) wait as long as GitHub and the download take.
+function updateCommand(action, options, { timeout = 10000 } = {}) {
   if (!UPDATES) return Promise.reject(new Error('App updates require a supported App² host.'));
   const id = `update-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { updateRequests.delete(id); reject(new Error('Update request timed out.')); }, 10000);
-    updateRequests.set(id, { action, resolve, timer });
-    try { UPDATES.postMessage(JSON.stringify({ id, action })); }
+    const timer = timeout ? setTimeout(() => { updateRequests.delete(id); reject(Object.assign(new Error('Update request timed out.'), { code: 'timeout' })); }, timeout) : 0;
+    updateRequests.set(id, { action, resolve, reject, timer });
+    try { UPDATES.postMessage(JSON.stringify(options ? { id, action, options } : { id, action })); }
     catch (error) { clearTimeout(timer); updateRequests.delete(id); reject(error); }
   });
 }
@@ -449,7 +459,27 @@ export const updates = {
     if (!UPDATES || !window.AppSettings) return Promise.resolve(null);
     return updateCommand('status');
   },
-  open: () => updateCommand('open')
+  open: () => updateCommand('open'),
+  // Level 14, when status().review is true: the app draws the review, progress and outcome itself.
+  // drawUpdates() once per page load hides App²'s update banner over this app.
+  drawUpdates: () => updateCommand('drawUpdates'),
+  // -> {status:'up_to_date', version} | {status:'not_linked'} | {status:'available', token, version, installedVersion?,
+  //    direction ('newer'|'same'|'older'|'new'|'unknown'), goesBack, source:{owner,repository,branch,channel?},
+  //    releaseNotes:[{version, lines}], commits?:{status, subjects, total, behindBy}, otherRepository?,
+  //    identityChange?:{publisherFrom?, publisherTo?, sourceFrom?, sourceTo?}, files:{added, changed, removed},
+  //    editedFiles, permissions, autoCheck}. Errors: needs_host, offline, rate_limited, repository_not_found,
+  //    branch_not_found, ai_active, not_linked, failed.
+  review: () => updateCommand('review', null, { timeout: 0 }),
+  // Installs the reviewed update; 'app2:update-progress' events report {phase:'download'|'install', fraction}.
+  // The page reloads when the files are replaced, usually before this resolves: after loading, result()
+  // reports the outcome once ({updated, version}, {error:{code, message}} or {none}).
+  install: (token) => updateCommand('install', { token: String(token) }, { timeout: 0 }),
+  result: () => updateCommand('result'),
+  // App²'s own update: {available:false, installed} | {available:true, version, devBuild?, installed, size?, notes:[{heading, text}]}.
+  hostReview: () => updateCommand('hostReview', null, { timeout: 0 }),
+  // Downloads it (progress events as above) and opens Android's installer. Resolves {installing:true}.
+  installHost: () => updateCommand('installHost', null, { timeout: 0 }),
+  setAutoCheck: (enabled) => updateCommand('setAutoCheck', { enabled: Boolean(enabled) })
 };
 
 // Integrated host settings (theme sync, AI providers, notifications, data backup, and permissions).
@@ -482,14 +512,15 @@ if (SETTINGS) SETTINGS.onmessage = event => {
     else pending.resolve(true);
   }
 };
-function settingsCommand(action, options) {
+// Picker-paced commands (backup export and restore) have no timeout: the user decides when they finish.
+function settingsCommand(action, options, { timeout = 10000 } = {}) {
   if (!SETTINGS) return Promise.reject(Object.assign(new Error('Host settings require a supported host.'), { code: 'unavailable' }));
   const id = `settings-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
+    const timer = timeout ? setTimeout(() => {
       settingsRequests.delete(id);
       reject(Object.assign(new Error('Settings request timed out.'), { code: 'timeout' }));
-    }, 10000);
+    }, timeout) : 0;
     settingsRequests.set(id, { resolve, reject, timer });
     try { SETTINGS.postMessage(JSON.stringify(options ? { id, action, options } : { id, action })); }
     catch (error) { clearTimeout(timer); settingsRequests.delete(id); reject(error); }
@@ -502,6 +533,22 @@ export const hostSettings = {
   openNotifications: (theme) => settingsCommand('notifications', theme),
   openBackup: (theme) => settingsCommand('backup', theme),
   openPermissions: (theme) => settingsCommand('permissions', theme),
+  // Data backup without any host interface (status().dataBackup === true): the app draws its own screen.
+  // exportData() → {saved, name} | {cancelled}; chooseRestore() → {token, files} | {cancelled};
+  // applyRestore(token) → {restored} and the page reloads. Errors carry code (busy, ai_active, too_large,
+  // invalid_file, unsupported_format, wrong_app, empty, expired, write_failed, failed, unavailable).
+  exportData: () => settingsCommand('exportData', null, { timeout: 0 }),
+  chooseRestore: () => settingsCommand('chooseRestore', null, { timeout: 0 }),
+  applyRestore: (token) => settingsCommand('applyRestore', { token: String(token) }, { timeout: 0 }),
+  // The page reloads after applyRestore, usually before its reply arrives: after loading, restoreResult()
+  // reports the last restore once ({restored} or an error code), or {none} when there is nothing to report.
+  restoreResult: () => settingsCommand('restoreResult'),
+  // Level 14, when status().selfPermissions is true: the app's own permission screen. permissionState() ->
+  // {network, ai, notifications, androidNotifications}. setPermission('ai'|'notifications'|'network', allowed)
+  // applies at once and resolves the new state with reload: true when Internet access changed (reload the page).
+  // Once an app sets a permission, App² stops asking: a capability it left off fails with code 'permission'.
+  permissionState: () => settingsCommand('permissionState'),
+  setPermission: (capability, allowed) => settingsCommand('setPermission', { capability: String(capability), allowed: Boolean(allowed) }),
   syncTheme: (theme, followSystem = false) => {
     if (!SETTINGS) return Promise.resolve(false);
     return settingsCommand('theme', { theme, followSystem: Boolean(followSystem) }).catch(() => false);

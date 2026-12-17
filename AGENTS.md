@@ -187,6 +187,8 @@ Each app's `WebView` loads `https://<id>.app.local/index.html`. Requests for tha
 
 ## 5. Extending the JavaScript Bridge
 
+**App² provides, subapps draw.** App² provides native functionality through the bridge; the subapp draws the interface and calls that functionality. Ship a new host feature as bridge calls that return typed results and error codes (never host-written prose for the page to show), not as a host screen. Subapps draw every screen, including API key entry (`ai.services.saveKey`), the update review and install progress (`updates.review`, `install`, `hostReview`, `installHost`) and consent (`hostSettings.setPermission`: once a subapp sets its own permissions, App² shows no grant prompts for it). The native screens left are Android's own (permission prompts, the package installer, file pickers), the ChatGPT browser sign-in, and the workspace cover and stopped-app dialog of the runtime. Host strings therefore need no translations. Existing host screens (`openBackup`, `openNotifications`, `openPermissions`, `openProvider`, `ai.services.connect`, `updates.open`) stay as fallbacks for subapps that do not draw their own.
+
 ### How the bridge is exposed
 
 `addJavascriptInterface` injects an object into **every** frame, including cross-origin and opaque

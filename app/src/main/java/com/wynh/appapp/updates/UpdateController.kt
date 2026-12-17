@@ -298,8 +298,8 @@ class UpdateController(
         find<android.widget.TextView>(com.wynh.appapp.R.id.update_status_state).setText(com.wynh.appapp.R.string.update_status_up_to_date)
         // Each part stays on one line; only the gap between them may break.
         fun unbroken(text: String) = text.replace(' ', '\u00A0').replace("-", "\u2011")
-        find<android.widget.TextView>(com.wynh.appapp.R.id.update_status_meta).text = activity.getString(com.wynh.appapp.R.string.update_status_meta,
-            unbroken(version), unbroken(activity.getString(com.wynh.appapp.R.string.update_status_just_now)))
+        find<android.widget.TextView>(com.wynh.appapp.R.id.update_status_meta).text = uiContext.getString(com.wynh.appapp.R.string.update_status_meta,
+            unbroken(version), unbroken(uiContext.getString(com.wynh.appapp.R.string.update_status_just_now)))
 
         val channel = channelOf(source)
         val group = find<com.google.android.material.button.MaterialButtonToggleGroup>(com.wynh.appapp.R.id.update_status_channel)
@@ -325,8 +325,8 @@ class UpdateController(
             note.visibility = android.view.View.GONE
             find<android.widget.TextView>(com.wynh.appapp.R.id.update_status_other_repo).text = "${source.owner}/${source.repository}"
             find<android.widget.TextView>(com.wynh.appapp.R.id.update_status_other_branch).text =
-                if (source.branch.matches(Regex("[a-f0-9]{40}"))) activity.getString(com.wynh.appapp.R.string.update_status_pinned, source.branch.take(7))
-                else activity.getString(com.wynh.appapp.R.string.update_status_branch, source.branch)
+                if (source.branch.matches(Regex("[a-f0-9]{40}"))) uiContext.getString(com.wynh.appapp.R.string.update_status_pinned, source.branch.take(7))
+                else uiContext.getString(com.wynh.appapp.R.string.update_status_branch, source.branch)
             find<android.view.View>(com.wynh.appapp.R.id.update_status_other_change).setOnClickListener { sheet.dismiss(); changeSource(source) }
             publisherSource()?.let { publisher ->
                 back.visibility = android.view.View.VISIBLE
@@ -360,7 +360,7 @@ class UpdateController(
         if (activity.isFinishing) { finishFlow(); return }
         if (e is IncompatibleHostException) {
             showUpdateDialog("Update App² first", UpdateReviewCopy.checkFailure(e, source),
-                primary = Action(activity.getString(com.wynh.appapp.R.string.subapp_update_check_host)) {
+                primary = Action(uiContext.getString(com.wynh.appapp.R.string.subapp_update_check_host)) {
                     it.dismiss()
                     checkHostUpdates()
                 },
@@ -395,13 +395,13 @@ class UpdateController(
                 if (availableRelease != null) {
                     HostUpdateSheet(activity, availableRelease, checker, uiContext = uiContext).show()
                 } else {
-                    android.widget.Toast.makeText(activity, com.wynh.appapp.R.string.subapp_update_host_up_to_date, android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(uiContext, com.wynh.appapp.R.string.subapp_update_host_up_to_date, android.widget.Toast.LENGTH_SHORT).show()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 close(); throw e
             } catch (_: Exception) {
                 close()
-                android.widget.Toast.makeText(activity, com.wynh.appapp.R.string.subapp_update_host_failed, android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(uiContext, com.wynh.appapp.R.string.subapp_update_host_failed, android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -600,7 +600,7 @@ class UpdateController(
      * large text sizes, where the platform dialog button bar can clip its last button.
      */
     internal fun showUpdateDialog(title: String, message: CharSequence, primary: Action?, secondary: Action? = null,
-                                 dismissLabel: String? = activity.getString(android.R.string.cancel),
+                                 dismissLabel: String? = uiContext.getString(android.R.string.cancel),
                                  content: android.view.View? = null, footer: CharSequence? = null,
                                  showAutoCheck: Boolean = false, onDismissed: () -> Unit = {}): android.app.Dialog {
         val dialog = android.app.Dialog(uiContext, com.google.android.material.R.style.ThemeOverlay_Material3_MaterialAlertDialog)
@@ -727,6 +727,170 @@ class UpdateController(
                 check(history.saveSnapshot(workspace, labels.after) != null) { "App updated, but version history could not be saved" }
             }
         })
+    }
+
+    // ---- Bridged updates (SubappUpdateApi): the same check, review data and install, without any screen. ----
+
+    /** Checks the linked source now, like [check]; throws [UpdateApiException] with a code the page shows. */
+    internal suspend fun prepareLatest(): Offer {
+        val installed = updater.installed() ?: throw UpdateApiException("not_linked", "This app is not linked to an update source.")
+        val source = installed.source
+        try {
+            val latest = withContext(Dispatchers.IO) { downloader.latestCommit(source) }
+            if (installed.source == source && updater.currentVersion() == installed.version &&
+                (latest == installed.commit || latest == availability.knownUnchanged(record.id, source))) {
+                indicators.clear(record.id)
+                return Offer.None
+            }
+            val cached = indicators.available(record)?.takeIf { it.source == source && it.commit == latest }
+                ?.let { indicators.details(record.id, it, installed.commit) }
+            if (cached != null) {
+                withContext(Dispatchers.IO) { downloader.checkHost(cached.pkg, hostCompatibilityLevel) }
+                return prepare(source, latest, cached.pkg, known = cached)
+            }
+            val pkg = withContext(Dispatchers.IO) { downloader.manifest(source, latest, hostCompatibilityLevel) }
+            return prepare(source, latest, pkg)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: UpdateApiException) {
+            throw e
+        } catch (e: IncompatibleHostException) {
+            throw UpdateApiException("needs_host", e.message.orEmpty())
+        } catch (e: Exception) {
+            val message = e.message.orEmpty()
+            throw UpdateApiException(when {
+                "(422)" in message || "No commit found" in message || "Branch not found" in message -> "branch_not_found"
+                "(404)" in message -> "repository_not_found"
+                "(403)" in message || "(429)" in message -> "rate_limited"
+                e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.ConnectException -> "offline"
+                else -> "failed"
+            }, message)
+        }
+    }
+
+    /** What the page needs to draw the review of [update]: data only, so it words everything itself. */
+    internal fun reviewJson(update: Pending): com.google.gson.JsonObject {
+        fun strings(values: Collection<String>) = com.google.gson.JsonArray().also { array -> values.forEach(array::add) }
+        val installedVersion = updater.currentVersion()
+        val old = updater.installed()
+        val comparison = update.comparison
+        return com.google.gson.JsonObject().apply {
+            addProperty("version", update.pkg.version)
+            if (installedVersion != null && !update.preview.adoption) addProperty("installedVersion", installedVersion)
+            addProperty("direction", when {
+                installedVersion == null || update.preview.adoption -> "new"
+                else -> when (UpdateReviewCopy.compareVersions(update.pkg.version, installedVersion)) {
+                    null -> if (installedVersion == update.pkg.version) "same" else "unknown"
+                    0 -> "same"
+                    in 1..Int.MAX_VALUE -> "newer"
+                    else -> "older"
+                }
+            })
+            addProperty("goesBack", isOlder(update))
+            add("source", com.google.gson.JsonObject().apply {
+                addProperty("owner", update.source.owner)
+                addProperty("repository", update.source.repository)
+                addProperty("branch", update.source.branch)
+                channelOf(update.source)?.let { addProperty("channel", it.lowercase()) }
+            })
+            // The publisher's release notes from the installed version up to this one, newest first.
+            val notes = update.pkg.whatsNew.filterKeys { version ->
+                val above = installedVersion == null || (UpdateReviewCopy.compareVersions(version, installedVersion) ?: 1) > 0
+                val within = (UpdateReviewCopy.compareVersions(version, update.pkg.version) ?: 0) <= 0
+                above && within
+            }.toList().sortedWith { a, b -> UpdateReviewCopy.compareVersions(b.first, a.first) ?: 0 }
+            add("releaseNotes", com.google.gson.JsonArray().also { array ->
+                notes.forEach { (version, lines) -> array.add(com.google.gson.JsonObject().apply { addProperty("version", version); add("lines", strings(lines)) }) }
+            })
+            if (comparison != null) add("commits", com.google.gson.JsonObject().apply {
+                addProperty("status", comparison.status)
+                add("subjects", strings(comparison.subjects.take(20)))
+                addProperty("total", comparison.totalCommits)
+                addProperty("behindBy", comparison.behindBy)
+            })
+            if (old != null && old.source.owner == update.source.owner && old.source.repository == update.source.repository) Unit
+            else if (old != null) addProperty("otherRepository", true)
+            if (old != null && (old.appId != update.pkg.appId || old.source != update.source)) add("identityChange", com.google.gson.JsonObject().apply {
+                if (old.appId != update.pkg.appId) { addProperty("publisherFrom", old.appId); addProperty("publisherTo", update.pkg.appId) }
+                if (old.source != update.source) { addProperty("sourceFrom", old.source.display); addProperty("sourceTo", update.source.display) }
+            })
+            add("files", com.google.gson.JsonObject().apply {
+                add("added", strings(update.preview.added))
+                add("changed", strings(update.preview.changed))
+                add("removed", strings(update.preview.removed))
+            })
+            add("editedFiles", strings(update.preview.edited))
+            add("permissions", strings(granted().map { it.key }))
+            addProperty("autoCheck", AppSettingsManager(activity).autoCheckUpdates)
+        }
+    }
+
+    /**
+     * Installs [update] like [installation] does, but reports [progress] to the page instead of a host
+     * dialog. The page reloads when the files are replaced; the returned outcome is also what it reads after.
+     */
+    internal suspend fun installNow(update: Pending, progress: (String, Float?) -> Unit): com.google.gson.JsonObject {
+        val labels = UpdateReviewCopy.updateLabels(
+            runCatching { com.google.gson.JsonParser.parseString(File(record.workspaceDir, "manifest.json").readText()).asJsonObject.get("name").asString }.getOrNull(),
+            update.pkg.version)
+        val acceptMismatch = updater.identityMismatch(update.pkg, update.source) != null
+        var files: File? = update.staged
+        try {
+            if (ai.hasRequest(record.id)) throw UpdateApiException("ai_active", "Finish and save or cancel the AI request before updating.")
+            if (com.wynh.appapp.workspace.WorkspaceOperations.isBusy(record.workspaceDir)) throw UpdateApiException("busy", BUSY)
+            if (files == null) {
+                progress("download", 0f)
+                val preloaded = UpdatePreloads.of(activity.applicationContext).find(record.id, update.commit)
+                val result = withContext(Dispatchers.IO) {
+                    downloader.download(update.source, hostCompatibilityLevel, update.commit,
+                        knownManifest = preloaded?.let { File(it, "manifest.json").readBytes() },
+                        reuse = { path, target ->
+                            if (preloaded != null) { File(preloaded, path).copyTo(target, overwrite = true); true }
+                            else update.reusable[path]?.let { updater.copyIfUnchanged(path, it, target) } ?: false
+                        },
+                        progress = { done, total -> progress("download", done.toFloat() / total) })
+                }
+                files = result.directory
+                if (result.pkg != update.pkg) throw UpdateApiException("changed", "The update changed since review; check again.")
+            }
+            progress("install", null)
+            if (update.fromCheck && !applies(updater, update.source, update.pkg, update.commit)) throw UpdateApiException("changed", "This update no longer matches the installed app.")
+            val lease = try { com.wynh.appapp.workspace.WorkspaceOperations.reserve(record.workspaceDir, true) }
+                catch (e: Exception) { throw UpdateApiException("busy", e.message ?: BUSY) }
+            var paused = false
+            try {
+                com.wynh.appapp.SubappSessionRegistry.pause(record.id); paused = true
+                val staged = files!!
+                withContext(Dispatchers.IO) {
+                    lease.run {
+                        val workspace = com.wynh.appapp.workspace.WorkspaceManager(activity.application, workspaceDir = record.workspaceDir)
+                        val history = com.wynh.appapp.workspace.WorkspaceHistoryManager(activity.application, appDirectory = record.directory)
+                        history.ensureInitialVersion(workspace)
+                        check(history.saveSnapshot(workspace, labels.before) != null) { "Could not save version history; update cancelled" }
+                        updater.install(update.pkg, staged, update.commit, hostCompatibilityLevel, update.reviewed, acceptMismatch = acceptMismatch, source = update.source)
+                        indicators.clear(record.id)
+                        UpdatePreloads.of(activity.applicationContext).clear(record.id)
+                        history.saveSnapshot(workspace, labels.after)
+                    }
+                }
+                val outcome = com.google.gson.JsonObject().apply { addProperty("updated", true); addProperty("version", update.pkg.version) }
+                BridgedSubappUpdates.recordResult(record.id, outcome)
+                return outcome
+            } catch (e: UpdateApiException) {
+                throw e
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val failure = UpdateApiException("install_failed", e.message ?: "Update failed.")
+                BridgedSubappUpdates.recordFailure(record.id, failure)
+                throw failure
+            } finally {
+                lease.close()
+                if (paused) com.wynh.appapp.SubappSessionRegistry.resume(record.id)
+            }
+        } finally {
+            withContext(Dispatchers.IO) { runCatching { files?.deleteRecursively() } }
+        }
     }
 
     private companion object {

@@ -70,7 +70,7 @@ object SubappPermissionsDialog {
 
         var askReload = false
         val dialog = MaterialAlertDialogBuilder(uiContext)
-            .setTitle(activity.getString(R.string.library_permissions_title, name))
+            .setTitle(uiContext.getString(R.string.library_permissions_title, name))
             .setView(content)
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.library_permissions_done) { _, _ ->

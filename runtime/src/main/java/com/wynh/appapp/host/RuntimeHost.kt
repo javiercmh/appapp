@@ -111,6 +111,15 @@ interface RuntimeHost {
     fun onSubappThemeChanged(activity: AppCompatActivity, theme: String, followSystem: Boolean) {}
 
     /**
+     * The launcher behind `hostSettings.exportData()`, `chooseRestore()` and `applyRestore()` for [activity],
+     * or null when this host draws backup only in its own sheet.
+     */
+    fun dataBackupLauncher(activity: AppCompatActivity): com.wynh.appapp.workspace.SubappDataBackupLauncher? = null
+
+    /** Updates drawn by the subapp over [activity] (`updates.review()` …, level 14), or null when this host has none. */
+    fun subappUpdates(activity: AppCompatActivity, record: SubappRecord): com.wynh.appapp.updates.SubappUpdateApi? = null
+
+    /**
      * The context native dialogs over [activity] are built with, carrying the subapp's current day/night choice.
      * An activity that handles uiMode itself can keep a stale theme after a local night-mode change.
      */

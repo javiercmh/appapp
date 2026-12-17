@@ -80,6 +80,7 @@ class AiWebMessageBridge(
                 catch (e: com.wynh.appapp.ai.network.ApiFailure) { fail(reply, id, "invalid_request", e.userMessage); return }
                 val begin = { start(reply, id, providerId, model, instructions, input, effort, title.value, body.value, session.value, images) }
                 if (SubappGrants.isGranted(activity, appId, SubappCapability.AI)) begin()
+                else if (SubappGrants.managesOwnPermissions(activity, appId)) fail(reply, id, "permission", "AI is turned off for this app.")
                 else askForAi(providerId, model) { allowed ->
                     if (!allowed) fail(reply, id, "permission", "AI was not allowed for this app. Allow it in the library: app menu → Permissions.")
                     else begin()
@@ -90,7 +91,7 @@ class AiWebMessageBridge(
             // settings ["ai"]: ai.openSettings() opens the host's AI provider settings over this app.
             "capabilities" -> {
                 val settings = if (activity.runtimeHost?.supportsAiSettings == true) ""","settings":["ai"]""" else ""
-                respond(reply, id, "result", """{"sessions":1,"idle":"visible","maxOutputUnits":${manager.maxOutputUnits},"services":1,"images":${AiImages.CAPABILITIES_JSON}$settings}""")
+                respond(reply, id, "result", """{"sessions":1,"idle":"visible","maxOutputUnits":${manager.maxOutputUnits},"services":2,"images":${AiImages.CAPABILITIES_JSON}$settings}""")
             }
             "beginSession" -> {
                 val data = request.getAsJsonObject("data") ?: JsonObject()
@@ -105,6 +106,7 @@ class AiWebMessageBridge(
                 if (!resumed()) { fail(reply, id, "background_service", "Background work can only be started while the app is on screen."); return }
                 val begin = { beginSession(reply, id, providerId, model, title.value, body.value) }
                 if (SubappGrants.isGranted(activity, appId, SubappCapability.AI)) begin()
+                else if (SubappGrants.managesOwnPermissions(activity, appId)) fail(reply, id, "permission", "AI is turned off for this app.")
                 else askForAi(providerId, model) { allowed ->
                     if (!allowed) fail(reply, id, "permission", "AI was not allowed for this app. Allow it in the library: app menu → Permissions.")
                     else begin()
@@ -144,7 +146,7 @@ class AiWebMessageBridge(
                 respond(reply, id, "result", "true")
             }
             "servicesList" -> respond(reply, id, "result", services.list().toString())
-            "servicesConnect", "servicesSetEnabled", "servicesSetModels", "servicesAllowPaid", "servicesDisconnect", "servicesModels" ->
+            "servicesConnect", "servicesSetEnabled", "servicesSetModels", "servicesAllowPaid", "servicesDisconnect", "servicesModels", "servicesSaveKey" ->
                 handleServices(action, request, reply, id)
             else -> fail(reply, id, "invalid_request", "Unsupported AI command.")
         }
@@ -169,6 +171,17 @@ class AiWebMessageBridge(
         }
         when (action) {
             "servicesConnect" -> done(services.connect(providerId))
+            "servicesSaveKey" -> {
+                fun text(name: String) = data.get(name)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                val key = text("key")
+                if (key == null) { fail(reply, id, "invalid_request", "Invalid request."); return }
+                activity.runOnUiThread { activity.lifecycleScope.launch {
+                    try { respond(reply, id, "result", """{"providerId":${quote(services.saveKey(providerId, key, text("url"), text("name")))}}""") }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: AiServices.KeyRefusal) { fail(reply, id, e.code, e.message.orEmpty()) }
+                    catch (e: Exception) { fail(reply, id, (e as? com.wynh.appapp.ai.network.ApiFailure)?.kind?.name?.lowercase() ?: "service", e.message ?: "Could not save the key.") }
+                } }
+            }
             "servicesSetEnabled" -> {
                 val enabled = data.get("enabled")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
                 if (enabled == null) fail(reply, id, "invalid_request", "Invalid request.") else done(services.setEnabled(providerId, enabled))
@@ -283,6 +296,7 @@ class AiWebMessageBridge(
         ) {
             val exposed = manager.forApp(appId).registry.exposed()
             if (!exposed.connected || SubappGrants.isGranted(activity, appId, SubappCapability.AI) ||
+                SubappGrants.managesOwnPermissions(activity, appId) ||
                 activity.isFinishing || activity.isDestroyed ||
                 !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             ) {
@@ -301,7 +315,7 @@ class AiWebMessageBridge(
             onResult: (Boolean) -> Unit
         ) {
             val name = SubappGrants.displayName(activity, appId)
-            SubappGrants.ask(activity, activity.getString(R.string.permission_ai_title, name), aiDisclosure(name, manager.forApp(appId), providerId, model)) { allowed ->
+            SubappGrants.ask(activity, SubappGrants.uiContext(activity).getString(R.string.permission_ai_title, name), aiDisclosure(name, manager.forApp(appId), providerId, model)) { allowed ->
                 if (allowed) SubappGrants.setGranted(activity, appId, SubappCapability.AI, true)
                 onResult(allowed)
             }

@@ -31,6 +31,15 @@ object SubappDataBackup {
 
     data class ExportResult(val fileName: String, val bytes: ByteArray)
 
+    /**
+     * A backup file that cannot be restored, with a stable [code] a subapp can explain in its own language:
+     * `too_large`, `invalid_file` (not UTF-8 strict JSON, wrong shape or entries), `unsupported_format`,
+     * `wrong_app` (another app's backup), `empty` (no files) or `unavailable` (the app declares no data files).
+     */
+    class BackupFileException(val code: String, message: String) : IllegalArgumentException(message)
+
+    private fun reject(code: String, message: String): Nothing = throw BackupFileException(code, message)
+
     fun hasSeedJsonFiles(workspaceDir: File): Boolean =
         runCatching { readSpec(workspaceDir).seedJsonPaths.isNotEmpty() }.getOrDefault(false)
 
@@ -100,39 +109,36 @@ object SubappDataBackup {
         bytes: ByteArray,
         defaultSeedReader: ((String) -> String?)? = null
     ): Map<String, String> {
-        require(bytes.size <= MAX_BACKUP_BYTES) { "Backup file is too large." }
-        val textUtf8 = WorkspaceFiles.decodeUtf8(bytes) ?: throw IllegalArgumentException("Backup file must be valid UTF-8.")
-        val root = parseStrictJson(textUtf8)
-        require(root.isJsonObject) { "Backup file must be a JSON object." }
+        if (bytes.size > MAX_BACKUP_BYTES) reject("too_large", "Backup file is too large.")
+        val textUtf8 = WorkspaceFiles.decodeUtf8(bytes) ?: reject("invalid_file", "Backup file must be valid UTF-8.")
+        val root = try { parseStrictJson(textUtf8) } catch (e: BackupFileException) { throw e } catch (e: Exception) { reject("invalid_file", e.message ?: "Backup file is not valid JSON.") }
+        if (!root.isJsonObject) reject("invalid_file", "Backup file must be a JSON object.")
         val backup = root.asJsonObject
         val formatElem = backup.get("format")
-        require(
-            formatElem != null && formatElem.isJsonPrimitive && formatElem.asJsonPrimitive.isNumber &&
-                formatElem.asNumber.toDouble() == FORMAT.toDouble()
-        ) { "Unsupported backup format." }
+        if (!(formatElem != null && formatElem.isJsonPrimitive && formatElem.asJsonPrimitive.isNumber &&
+                formatElem.asNumber.toDouble() == FORMAT.toDouble())
+        ) reject("unsupported_format", "Unsupported backup format.")
         val spec = readSpec(workspaceDir)
-        require(spec.seedJsonPaths.isNotEmpty()) { "This app has no restorable JSON data files." }
+        if (spec.seedJsonPaths.isEmpty()) reject("unavailable", "This app has no restorable JSON data files.")
         val backupAppId = backup.get("appID")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
-        require(backupAppId == spec.appId) { "Backup belongs to a different app." }
+        if (backupAppId != spec.appId) reject("wrong_app", "Backup belongs to a different app.")
         val files = backup.get("files")?.takeIf { it.isJsonObject }?.asJsonObject
-            ?: throw IllegalArgumentException("Backup contains no files.")
-        require(files.size() > 0) { "Backup contains no files." }
+            ?: reject("empty", "Backup contains no files.")
+        if (files.size() == 0) reject("empty", "Backup contains no files.")
 
         val changes = linkedMapOf<String, String>()
         for ((path, entry) in files.entrySet()) {
-            require(path in spec.seedJsonPaths) { "Backup path is not a declared data file: $path" }
-            require(entry.isJsonPrimitive && entry.asJsonPrimitive.isString) { "Invalid backup entry for $path." }
+            if (path !in spec.seedJsonPaths) reject("invalid_file", "Backup path is not a declared data file: $path")
+            if (!(entry.isJsonPrimitive && entry.asJsonPrimitive.isString)) reject("invalid_file", "Invalid backup entry for $path.")
             val raw = entry.asString
-            require(raw.toByteArray(Charsets.UTF_8).size <= MAX_FILE_BYTES) { "File is too large: $path" }
-            val parsed = parseStrictJson(raw)
-            require(parsed.isJsonArray || parsed.isJsonObject) { "Data file must be a JSON object or array: $path" }
+            if (raw.toByteArray(Charsets.UTF_8).size > MAX_FILE_BYTES) reject("too_large", "File is too large: $path")
+            val parsed = try { parseStrictJson(raw) } catch (e: BackupFileException) { throw e } catch (e: Exception) { reject("invalid_file", e.message ?: "Invalid JSON in $path.") }
+            if (!(parsed.isJsonArray || parsed.isJsonObject)) reject("invalid_file", "Data file must be a JSON object or array: $path")
 
             val expected = expectedTopLevelType(workspaceDir, spec, path, defaultSeedReader)
             if (expected != null) {
-                require(
-                    (parsed.isJsonArray && expected.isJsonArray) ||
-                        (parsed.isJsonObject && expected.isJsonObject)
-                ) { "JSON structure does not match expected type for $path." }
+                if (!((parsed.isJsonArray && expected.isJsonArray) || (parsed.isJsonObject && expected.isJsonObject)))
+                    reject("invalid_file", "JSON structure does not match expected type for $path.")
             }
             changes[path] = raw
         }

@@ -97,7 +97,7 @@ object AiCredentialSheet {
         keyUrl: String,
         save: suspend (String) -> Unit
     ): AlertDialog {
-        val layout = fieldLayout(ui, activity.getString(R.string.ai_sheet_key_hint_named, providerName), password = true)
+        val layout = fieldLayout(ui, ui.getString(R.string.ai_sheet_key_hint_named, providerName), password = true)
         val field = layout.input
         val form = padded(ui).apply {
             addView(layout)
@@ -108,8 +108,8 @@ object AiCredentialSheet {
         return verifyDialog(
             activity = activity,
             ui = ui,
-            title = activity.getString(title, activity.getString(if (replacing) R.string.ai_sheet_replace else R.string.ai_sheet_add)),
-            message = activity.getString(R.string.ai_sheet_key_message, appName),
+            title = ui.getString(title, ui.getString(if (replacing) R.string.ai_sheet_replace else R.string.ai_sheet_add)),
+            message = ui.getString(R.string.ai_sheet_key_message, appName),
             form = form,
             errorField = { layout },
             verify = { save(field.text?.toString().orEmpty()) },
@@ -137,7 +137,7 @@ object AiCredentialSheet {
                 isClickable = true; isFocusable = true
                 setOnClickListener {
                     runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                        .onFailure { input.error = activity.getString(R.string.ai_sheet_no_browser) }
+                        .onFailure { input.error = ui.getString(R.string.ai_sheet_no_browser) }
                 }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (2 * density).toInt() })
         }
@@ -145,13 +145,13 @@ object AiCredentialSheet {
 
     private fun customEntry(activity: ComponentActivity, ui: Context, ai: SubappAiScope, appName: String, existing: CustomEndpoint?): AlertDialog {
         val editing = existing != null
-        val nameLayout = fieldLayout(ui, activity.getString(R.string.ai_sheet_name_hint))
+        val nameLayout = fieldLayout(ui, ui.getString(R.string.ai_sheet_name_hint))
         val nameField = nameLayout.input.apply { setText(existing?.displayName.orEmpty()) }
-        val urlLayout = fieldLayout(ui, activity.getString(R.string.ai_sheet_url_hint))
+        val urlLayout = fieldLayout(ui, ui.getString(R.string.ai_sheet_url_hint))
         val urlField = urlLayout.input.apply { setText(existing?.baseUrl.orEmpty()) }
         val keyLayout = fieldLayout(
             ui,
-            activity.getString(if (editing) R.string.ai_sheet_key_hint_edit else R.string.ai_sheet_key_hint),
+            ui.getString(if (editing) R.string.ai_sheet_key_hint_edit else R.string.ai_sheet_key_hint),
             password = true
         )
         val keyField = keyLayout.input
@@ -164,8 +164,8 @@ object AiCredentialSheet {
         return verifyDialog(
             activity = activity,
             ui = ui,
-            title = activity.getString(if (editing) R.string.ai_sheet_custom_edit else R.string.ai_sheet_custom_add),
-            message = activity.getString(R.string.ai_sheet_custom_message, appName),
+            title = ui.getString(if (editing) R.string.ai_sheet_custom_edit else R.string.ai_sheet_custom_add),
+            message = ui.getString(R.string.ai_sheet_custom_message, appName),
             form = form,
             errorField = { e -> if ((e as? ApiFailure)?.kind == ApiFailure.Kind.AUTHENTICATION) keyLayout else urlLayout },
             verify = {
@@ -249,7 +249,7 @@ object AiCredentialSheet {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        lastError = errorField(e).apply { error = e.message ?: activity.getString(R.string.ai_sheet_failed) }
+                        lastError = errorField(e).apply { error = e.message ?: ui.getString(R.string.ai_sheet_failed) }
                         save.isEnabled = true
                         save.setText(R.string.ai_sheet_verify)
                     }
