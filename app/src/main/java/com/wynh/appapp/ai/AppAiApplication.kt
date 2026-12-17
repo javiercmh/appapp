@@ -198,11 +198,33 @@ class AppAiApplication : Application(), RuntimeHost {
 
     override fun onCreate() {
         super.onCreate()
+        adoptSharedAiServices()
         ai = AppAiManager(this)
         Thread({ runCatching { com.wynh.appapp.share.ShareCache.sweep(cacheDir) } }, "share-cache-sweep").start()
         // At process start no save write or staging job of this process exists: interrupted ones are unknown and discarded.
         Thread({ runCatching { com.wynh.appapp.saveas.SaveAsStagingRoot.of(this).sweep(startup = true) } }, "save-staging-sweep").start()
         // No review or update of this new process owns a staged download yet, so any left are orphans.
         Thread({ runCatching { com.wynh.appapp.updates.GitHubUpdateDownloader.sweepStaged(cacheDir) } }, "update-cache-sweep").start()
+    }
+
+    /**
+     * Before 1.17.0 App² kept one set of AI services for every app. LingoMage was the only app
+     * using them, so it inherits them (the copy that follows its main branch first); other apps start
+     * empty. Runs before [AppAiManager] opens any app's services; does nothing once they are moved.
+     */
+    private fun adoptSharedAiServices() {
+        runCatching {
+            if (!LegacyAiServices.present(this)) return
+            val target = com.wynh.appapp.workspace.SubappRepository(this).list()
+                .mapNotNull { record -> WorkspaceUpdater(record.directory).installed()?.let { record to it } }
+                .filter { (_, installed) -> installed.appId == SHARED_AI_SERVICES_HEIR }
+                .sortedByDescending { (_, installed) -> installed.source.branch == "main" }
+                .firstOrNull()?.first ?: return
+            LegacyAiServices.moveTo(this, target.id)
+        }
+    }
+
+    private companion object {
+        const val SHARED_AI_SERVICES_HEIR = "com.wynh.lingomage"
     }
 }
