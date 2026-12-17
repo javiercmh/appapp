@@ -15,7 +15,7 @@ import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AppCompatActivity
+import com.wynh.appapp.runtime.RuntimeActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -34,13 +34,13 @@ import com.wynh.appapp.workspace.WorkspaceActionController
 import com.wynh.appapp.workspace.WorkspaceManager
 
 /** Standalone document task bound to the app ID encoded in its launch URI. */
-class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
+class SubappRuntimeActivity : RuntimeActivity(), UpdatableSubappSession {
     private var runtimeSession: com.wynh.appapp.runtime.RuntimeSession? = null
     private var webView: WebView? = null
     private var activeId: String? = null
     private var activeRecord: SubappRecord? = null
     private var autoUpdateChecker: SubappAutoUpdateChecker? = null
-    private var historyBackPending = false
+    override fun currentRuntimeWebView() = webView
     private var didInitialResume = false
     private var explicitThemeOverride = false
     private var activeDarkUi = true
@@ -128,7 +128,7 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
             return
         }
         if (activeId == record.id && webView != null) return
-        historyBackPending = false
+        resetWebHistoryBack()
         explicitThemeOverride = false
         activeId?.let { SubappSessionRegistry.unregister(it, this) }
         runtimeSession?.close()
@@ -190,27 +190,6 @@ class SubappRuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
         web.loadUrl(SubappWebViews.entryUrl(record.id, manager))
         NativeStorageBridge.reschedulePersistedAlarms(this, record.id)
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) checker.onStart(record)
-    }
-
-    /** Android WebView does not consistently include History API entries in canGoBack(). */
-    private fun installWebHistoryTracking(view: WebView?) {
-        view?.evaluateJavascript(
-            """(function(){if(window.__app2HistoryTracking)return;window.__app2HistoryTracking=true;window.__app2HistoryDepth=0;var original=history.pushState;history.pushState=function(){var value=original.apply(this,arguments);window.__app2HistoryDepth++;return value;};addEventListener('popstate',function(){window.__app2HistoryDepth=Math.max(0,window.__app2HistoryDepth-1);});})();""",
-            null
-        )
-    }
-
-    private fun handleWebHistoryBack(view: WebView?) {
-        if (view == null || historyBackPending) return
-        historyBackPending = true
-        view.evaluateJavascript(
-            "(function(){if((window.__app2HistoryDepth||0)>0){history.back();return true;}return false;})()"
-        ) { result ->
-            historyBackPending = false
-            if (webView !== view || isFinishing || result == "true") return@evaluateJavascript
-            if (view.canGoBack()) view.goBack()
-            else finish()
-        }
     }
 
     // A session's idle window runs only while its page is on screen (see AppAiManager.setTaskVisible).

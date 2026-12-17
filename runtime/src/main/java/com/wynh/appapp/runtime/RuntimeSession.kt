@@ -16,8 +16,6 @@ import com.wynh.appapp.SelectionAwareWebView
 import com.wynh.appapp.host.runtimeHost
 import com.wynh.appapp.ai.AiWebMessageBridge
 import com.wynh.appapp.bridge.NativeStorageBridge
-import com.wynh.appapp.grants.SubappCapability
-import com.wynh.appapp.grants.SubappGrants
 import com.wynh.appapp.settings.SettingsWebMessageBridge
 import com.wynh.appapp.speech.SpeechSession
 import com.wynh.appapp.translation.TranslationSession
@@ -62,9 +60,7 @@ class RuntimeSession(
             override fun onProgressChanged(view: WebView?, value: Int) { progress(value) }
             override fun onShowFileChooser(view: WebView?, callback: android.webkit.ValueCallback<Array<android.net.Uri>>?, params: FileChooserParams?): Boolean = chooser.open(callback, params)
         }
-        web.webViewClient = object : SubappWebViewClient(activity, record.id, { manager }, log, {
-            SubappGrants.isGranted(activity, record.id, SubappCapability.NETWORK)
-        }) {
+        web.webViewClient = object : SubappWebViewClient(activity, record.id, { manager }, log, { true }) {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 chooser.complete(null); speech.pageChanged(); share.pageChanged(); save.pageChanged(); web.selectionMenuSuppressed = false; storage.pageStarted()
                 // A new page cannot hold the previous page's session; a running request keeps running.

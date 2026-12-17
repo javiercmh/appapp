@@ -1,6 +1,8 @@
 # App²
 
-**Run web apps on your Android phone.** Pick an app from the curated Discover list or import one from GitHub or a ZIP file, launch it from your home screen, and back it up on your phone. Apps can use Android features like notifications and text-to-speech, and even AI through your own account.
+**App² is a thin native layer for web apps on Android, with iOS support planned.** App² Stable and Dev are for running stable and development versions of subapps side by side in their respective hosts. The roadmap makes standalone chimeras, each bundling one web app, the main way end users install apps. See the [vision plan](docs/VISION_PLAN.md).
+
+In the current Android release, pick an app from the curated Discover list or import one from GitHub or a ZIP file, launch it from your home screen, and back it up on your phone. Apps can use Android features like notifications and text-to-speech, and even AI through your own account.
 
 <p align="center">
   <img src="docs/images/appapp-library-phone.png" width="26%" alt="Your apps: installed subapps with unified top-bar refresh, import, settings and drag-to-reorder">
@@ -17,7 +19,7 @@ Get the latest APK from [Releases](https://github.com/javiercmh/appapp/releases/
 
 1. Open App². Swipe to **Discover** (or tap it in the bottom bar) to browse curated apps, and tap **Install** to add one.
 2. To add something else, tap **+ Import** in the top bar. Import a ZIP file, paste a public GitHub repository or folder link, or start from the **Starter Demo** template.
-3. Tap an app to run it. Its menu has **Add to home screen**, **Configure app**, **Backup & Restore**, **Permissions**, **Update app** and **Delete**. Hold and drag any app in **Your apps** to reorder.
+3. Tap an app to run it. Its menu has **Add to home screen**, **Configure app**, **Backup & Restore**, **Update app** and **Delete**. Hold and drag any app in **Your apps** to reorder.
 
 ## What you can do
 
@@ -32,7 +34,6 @@ Get the latest APK from [Releases](https://github.com/javiercmh/appapp/releases/
 | 💾 **Save files** | Each app has its own private folder for notes, settings, photos and other data. |
 | 🔔 **Use Android** | Notifications, scheduled reminders, photo and file selection, sharing, Save as and text-to-speech. |
 | ✨ **Use AI** | Connect ChatGPT, OpenRouter, Gemini, Claude or any OpenAI-compatible endpoint once in **Settings → AI**. Every app can use it; your credentials never enter an app’s files. |
-| 🔒 **Permissions** | Apps start offline, without AI or notifications. You allow each one per app, and can revoke it in the app menu → **Permissions**. |
 
 ## Apps in Discover
 

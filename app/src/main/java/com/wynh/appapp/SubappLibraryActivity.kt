@@ -783,7 +783,6 @@ class SubappLibraryActivity : AppCompatActivity() {
             },
             onBackup = { record -> showAppBackup(record, recordDisplayName(record, state.app.name)) },
             onConfigure = ::showConfigure,
-            onPermissions = { record -> showPermissions(record, recordDisplayName(record, state.app.name)) },
             onDelete = { record -> confirmDelete(record, recordDisplayName(record, state.app.name)) },
             onUpdate = { record -> reviewUpdates(listOf(record)) },
             onShowCopies = { showCopiesInLibrary(state.installedRecords) },
@@ -1058,7 +1057,7 @@ class SubappLibraryActivity : AppCompatActivity() {
                     if (!AppIdentityManager(this@SubappLibraryActivity, record).requestInstall())
                         Toast.makeText(this@SubappLibraryActivity, R.string.shortcut_request_failed, Toast.LENGTH_LONG).show()
                 }
-                content.findViewById<View>(R.id.permissions_app).setOnClickListener { popup.dismiss(); showPermissions(record, name) }
+                content.findViewById<View>(R.id.permissions_app).visibility = View.GONE
                 content.findViewById<View>(R.id.backup_app).setOnClickListener { popup.dismiss(); showAppBackup(record, name) }
                 content.findViewById<View>(R.id.configure_app).setOnClickListener { popup.dismiss(); showConfigure(record) }
                 popup.showAsDropDown(anchor, 0, 0, android.view.Gravity.END)
@@ -1067,16 +1066,6 @@ class SubappLibraryActivity : AppCompatActivity() {
     }
 
     private fun notificationsAllowed() = NotificationManagerCompat.from(this).areNotificationsEnabled()
-
-    /** Lets the user grant or revoke each capability of one subapp. */
-    private fun showPermissions(record: com.wynh.appapp.workspace.SubappRecord, name: String) {
-        SubappPermissionsDialog.show(
-            activity = this,
-            record = record,
-            name = name,
-            notificationsAllowed = notificationsAllowed()
-        )
-    }
 
     private fun finishReorder(commit: Boolean) {
         val original = reorderOriginal

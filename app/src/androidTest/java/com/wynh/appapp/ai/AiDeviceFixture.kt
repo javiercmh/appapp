@@ -12,8 +12,6 @@ import com.wynh.appapp.SubappRuntimeActivity
 import com.wynh.appapp.ai.network.ApiFailure
 import com.wynh.appapp.ai.network.InferenceRepository
 import com.wynh.appapp.ai.network.ModelChoice
-import com.wynh.appapp.grants.SubappCapability
-import com.wynh.appapp.grants.SubappGrants
 import com.wynh.appapp.workspace.SubappRepository
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
@@ -114,7 +112,6 @@ abstract class AiDeviceFixture {
     protected fun newApp(name: String): String {
         val record = repository.createStarter()
         java.io.File(record.workspaceDir, "manifest.json").writeText("""{"name":"$name","main":"index.html"}""")
-        SubappGrants.setGranted(context, record.id, SubappCapability.AI, true)
         created += record.id
         return record.id
     }

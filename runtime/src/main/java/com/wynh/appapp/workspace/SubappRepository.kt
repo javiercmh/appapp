@@ -29,8 +29,7 @@ class SubappRepository(private val context: Context) {
         if (LibraryIndex(index).read() == LibraryState.Missing) LibraryIndex(index).write(emptyList())
         if (!migrationMarker.exists()) migrateLegacyWorkspace()
         migrationMarker.takeIf { it.isFile }?.readText()?.let(::cleanupLegacyStorage)
-        // Runs the one-time grant migration now that the library (and any legacy reminders) exist.
-        com.wynh.appapp.grants.SubappGrants.store(context)
+        com.wynh.appapp.grants.SubappGrants.clearLegacyStorage(context)
         return@synchronized list()
     }
 
@@ -103,7 +102,6 @@ class SubappRepository(private val context: Context) {
             context.getSharedPreferences("runtime_app_state_$id", Context.MODE_PRIVATE).edit().clear().commit()
             context.getSharedPreferences("runtime_scheduled_alarms_$id", Context.MODE_PRIVATE).edit().clear().commit()
             context.getSharedPreferences("runtime_notifications_$id", Context.MODE_PRIVATE).edit().clear().commit()
-            com.wynh.appapp.grants.SubappGrants.clear(context, id)
             com.wynh.appapp.saveas.SaveAsStagingRoot.of(context).deleteApp(id)
             com.wynh.appapp.updates.SubappUpdateIndicators.of(context).clear(id)
             com.wynh.appapp.updates.UpdatePreloads.of(context).clear(id)

@@ -174,22 +174,8 @@ class AiServices(
         return null
     }
 
-    /**
-     * Turning paid models off applies at once. Turning them on asks natively first, unless the app manages its
-     * own permissions ([SubappGrants.managesOwnPermissions]): then the page has asked the user itself.
-     */
     fun setAllowPaid(allow: Boolean): String? {
-        val scope = ai
-        if (!allow || SubappGrants.managesOwnPermissions(activity, appId)) { scope.setAllowPaid(allow); return null }
-        if (!visible()) return "not_visible"
-        val name = SubappGrants.displayName(activity, appId)
-        val ui = SubappGrants.uiContext(activity)
-        MaterialAlertDialogBuilder(ui)
-            .setTitle(ui.getString(R.string.ai_paid_title, name))
-            .setMessage(ui.getString(R.string.ai_paid_message, name))
-            .setPositiveButton(R.string.permission_allow) { _, _ -> scope.setAllowPaid(true) }
-            .setNegativeButton(R.string.permission_deny, null)
-            .show()
+        ai.setAllowPaid(allow)
         return null
     }
 

@@ -15,8 +15,6 @@ import com.wynh.appapp.SubappRuntimeActivity
 import com.wynh.appapp.ai.network.ApiFailure
 import com.wynh.appapp.ai.network.InferenceRepository
 import com.wynh.appapp.ai.network.ModelChoice
-import com.wynh.appapp.grants.SubappCapability
-import com.wynh.appapp.grants.SubappGrants
 import com.wynh.appapp.workspace.SubappRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -87,7 +85,6 @@ class AiRequestNotificationDeviceTest {
     private fun newApp(name: String): String {
         val record = repository.createStarter()
         java.io.File(record.workspaceDir, "manifest.json").writeText("""{"name":"$name","main":"index.html"}""")
-        SubappGrants.setGranted(context, record.id, SubappCapability.AI, true)
         created += record.id
         return record.id
     }
@@ -217,15 +214,15 @@ class AiRequestNotificationDeviceTest {
         instrumentation.removeMonitor(monitor)
     }
 
-    @Test fun closingOneTaskCancelsOnlyItsRequestsAndRevocationCancelsUnfinished() {
+    @Test fun closingOneTaskCancelsOnlyItsRequestsAndAppCancellationCancelsUnfinished() {
         val a = newApp("Task One"); val b = newApp("Task Two")
         val one = start(a, 9501, "t1"); val two = start(b, 9502, "t2")
         eventually("notifications") { if (posted().size == 2) true else null }
         instrumentation.runOnMainSync { manager.cancelTask(9501) }
         eventually("task one cleanup") { gone("Task One") }
         assertNull(manager.result(one)); assertEquals(false, manager.result(two)?.done)
-        instrumentation.runOnMainSync { SubappGrants.setGranted(context, b, SubappCapability.AI, false) }
-        eventually("revocation cleanup") { gone("Task Two") }
+        instrumentation.runOnMainSync { manager.cancelUnfinished(b) }
+        eventually("app cancellation cleanup") { gone("Task Two") }
         assertNull(manager.result(two))
     }
 

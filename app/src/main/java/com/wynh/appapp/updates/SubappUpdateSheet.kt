@@ -136,7 +136,7 @@ class SubappUpdateSheet(
         val shown = listOfNotNull(controller.hostAdvice()) + warnings
         view.subappUpdateWarningCard.isVisible = shown.isNotEmpty()
         view.subappUpdateWarning.text = shown.joinToString("\n\n")
-        view.subappUpdateFacts.text = listOf(value.source.display, UpdateReviewCopy.permissionSummary(controller.granted()),
+        view.subappUpdateFacts.text = listOf(value.source.display,
             activity.getString(R.string.subapp_update_backup)).joinToString("\n")
         view.subappUpdateDetailsToggle.isVisible = true
         view.subappUpdateAction.text = controller.confirmLabel(value)

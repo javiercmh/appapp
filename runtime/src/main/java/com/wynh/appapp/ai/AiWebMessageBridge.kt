@@ -15,8 +15,6 @@ import com.google.gson.JsonParser
 import androidx.lifecycle.Lifecycle
 import com.wynh.appapp.runtime.R
 import com.wynh.appapp.host.runtimeHost
-import com.wynh.appapp.grants.SubappCapability
-import com.wynh.appapp.grants.SubappGrants
 
 /** Origin-limited asynchronous AI interface; the JavaScript side never receives credentials. */
 class AiWebMessageBridge(
@@ -28,7 +26,6 @@ class AiWebMessageBridge(
 ) {
     private val origin = "https://${appId}.app.local"
     private val listenerName = "AppAI"
-    private var prompting = false
 
     fun install(): Boolean {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
@@ -78,13 +75,7 @@ class AiWebMessageBridge(
                 if (input.length > 100_000 || instructions.length > 100_000) { fail(reply, id, "invalid_request", "Request input or instructions are too large."); return }
                 val images = try { AiImages.parse(data.get("images")) }
                 catch (e: com.wynh.appapp.ai.network.ApiFailure) { fail(reply, id, "invalid_request", e.userMessage); return }
-                val begin = { start(reply, id, providerId, model, instructions, input, effort, title.value, body.value, session.value, images) }
-                if (SubappGrants.isGranted(activity, appId, SubappCapability.AI)) begin()
-                else if (SubappGrants.managesOwnPermissions(activity, appId)) fail(reply, id, "permission", "AI is turned off for this app.")
-                else askForAi(providerId, model) { allowed ->
-                    if (!allowed) fail(reply, id, "permission", "AI was not allowed for this app. Allow it in the library: app menu → Permissions.")
-                    else begin()
-                }
+                start(reply, id, providerId, model, instructions, input, effort, title.value, body.value, session.value, images)
             }
             // Capability probe: hosts without sessions answer every unknown action with invalid_request.
             // idle "visible": a session's idle window runs only while the app is on screen.
@@ -104,13 +95,7 @@ class AiWebMessageBridge(
                 if (model.length > 8192 || providerId.length > 32) { fail(reply, id, "invalid_request", "Invalid AI provider or model."); return }
                 // Checked on this activity at this moment, before any disclosure; no provider is contacted.
                 if (!resumed()) { fail(reply, id, "background_service", "Background work can only be started while the app is on screen."); return }
-                val begin = { beginSession(reply, id, providerId, model, title.value, body.value) }
-                if (SubappGrants.isGranted(activity, appId, SubappCapability.AI)) begin()
-                else if (SubappGrants.managesOwnPermissions(activity, appId)) fail(reply, id, "permission", "AI is turned off for this app.")
-                else askForAi(providerId, model) { allowed ->
-                    if (!allowed) fail(reply, id, "permission", "AI was not allowed for this app. Allow it in the library: app menu → Permissions.")
-                    else begin()
-                }
+                beginSession(reply, id, providerId, model, title.value, body.value)
             }
             "endSession" -> {
                 val sessionId = request.getAsJsonObject("data")?.get("sessionId")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
@@ -142,7 +127,7 @@ class AiWebMessageBridge(
                 if (!resumed() || activity.isFinishing) { fail(reply, id, "not_visible", "AI settings can only be opened while the app is on screen."); return }
                 // Replies at once (the user may stay longer than the wrapper's command wait); the
                 // permission question follows when they leave the screen.
-                host.openAiSettings(activity, appId) { offerAiPermission() }
+                host.openAiSettings(activity, appId) {}
                 respond(reply, id, "result", "true")
             }
             "servicesList" -> respond(reply, id, "result", services.list().toString())
@@ -212,16 +197,6 @@ class AiWebMessageBridge(
         }
     }
 
-    /**
-     * After "Set up AI": once the exposed provider is connected, ask for this app's AI permission right away
-     * (the same disclosure as the first ai.start), so the user's first generation is not interrupted by it.
-     * Nothing is asked when no provider is connected, when the app already has the grant, or when the
-     * activity is no longer on screen (askForAi refuses then). A refusal is not stored: ai.start asks again.
-     */
-    private fun offerAiPermission() {
-        offerAiPermissionIfNeeded(activity, appId, manager)
-    }
-
     private class OptionalText(val value: String?)
 
     /** Absent or null is allowed; any other non-string value is invalid. Length is bounded natively. */
@@ -264,17 +239,6 @@ class AiWebMessageBridge(
         }
     }
 
-    /** One native disclosure dialog at a time; nothing is sent to a provider before Allow. */
-    private fun askForAi(providerId: String, model: String, onResult: (Boolean) -> Unit) {
-        if (prompting || activity.isFinishing || activity.isDestroyed ||
-            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) { onResult(false); return }
-        prompting = true
-        askAiPermissionDialog(activity, appId, manager, providerId, model) { allowed ->
-            prompting = false
-            onResult(allowed)
-        }
-    }
-
     private fun respond(reply: JavaScriptReplyProxy, id: String, type: String, data: String) {
         reply.postMessage("""{"id":${quote(id)},"type":${quote(type)},"data":$data}""")
     }
@@ -286,78 +250,7 @@ class AiWebMessageBridge(
         """{"code":${quote(code)},"message":${quote(message)}}"""
 
     private fun quote(value: String): String = com.google.gson.Gson().toJson(value)
-
-    companion object {
-        fun offerAiPermissionIfNeeded(
-            activity: ComponentActivity,
-            appId: String,
-            manager: AppAiManager,
-            onDone: () -> Unit = {}
-        ) {
-            val exposed = manager.forApp(appId).registry.exposed()
-            if (!exposed.connected || SubappGrants.isGranted(activity, appId, SubappCapability.AI) ||
-                SubappGrants.managesOwnPermissions(activity, appId) ||
-                activity.isFinishing || activity.isDestroyed ||
-                !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-            ) {
-                onDone()
-                return
-            }
-            askAiPermissionDialog(activity, appId, manager, exposed.id, "") { onDone() }
-        }
-
-        private fun askAiPermissionDialog(
-            activity: ComponentActivity,
-            appId: String,
-            manager: AppAiManager,
-            providerId: String,
-            model: String,
-            onResult: (Boolean) -> Unit
-        ) {
-            val name = SubappGrants.displayName(activity, appId)
-            SubappGrants.ask(activity, SubappGrants.uiContext(activity).getString(R.string.permission_ai_title, name), aiDisclosure(name, manager.forApp(appId), providerId, model)) { allowed ->
-                if (allowed) SubappGrants.setGranted(activity, appId, SubappCapability.AI, true)
-                onResult(allowed)
-            }
-        }
-
-        private fun aiDisclosure(name: String, appAi: SubappAiScope, providerId: String, model: String): String {
-            val paid = appAi.allowPaidModels
-            val exposedCustom = appAi.customEndpoint(appAi.exposure)
-            val provider = when {
-                appAi.exposure == "chatgpt" -> "ChatGPT"
-                appAi.exposure == "openrouter" -> "OpenRouter"
-                appAi.exposure == "gemini" -> "Gemini (Google AI Studio)"
-                appAi.exposure == "claude" -> "Claude (Claude API)"
-                com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(appAi.exposure) ->
-                    "your custom AI endpoint" + (exposedCustom?.alias?.let { " \u201c$it\u201d" } ?: "") + " (${exposedCustom?.baseUrl ?: "not set"})"
-                else -> "App² AI (Combined: all connected providers)"
-            }
-            val route = runCatching { appAi.registry.route(providerId, model).provider }.getOrNull()
-            val destination = route?.name
-            val routeCustom = route?.id?.let(appAi::customEndpoint)
-            val openRouterCost = if (paid) "OpenRouter models use your OpenRouter quota and can spend OpenRouter credits, because paid models are enabled."
-                else "OpenRouter models use your OpenRouter quota; only free models are enabled."
-            val cost = when {
-                appAi.exposure == "chatgpt" -> "Requests consume your ChatGPT plan usage."
-                appAi.exposure == "openrouter" -> openRouterCost
-                appAi.exposure == "gemini" -> "Requests use your Google AI Studio quota or billing."
-                appAi.exposure == "claude" -> "Requests use your Claude Console credits."
-                com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(appAi.exposure) ->
-                    "Requests use whatever quota or billing your custom endpoint applies."
-                else -> "ChatGPT models consume your ChatGPT plan usage. $openRouterCost Gemini models use your Google AI Studio quota or billing. Claude models use your Claude Console credits. Custom endpoint requests use that service's own billing."
-            }
-            return buildString {
-                append("$name will send the prompt text, instructions and any photos it supplies to $provider, using the AI service configured for this app.")
-                if (destination != null && appAi.exposure == "combined") append(" This request goes to $destination" +
-                    (if (providerId == "combined" && routeCustom != null) " (${routeCustom.baseUrl})" else "") + ".")
-                append("\n\n$cost")
-                append("\n\nThis permission covers future AI requests from this app. Running requests can be cancelled from their notification. You can revoke it in this app's permissions or in the App² library.")
-            }
-        }
-    }
 }
-
 internal object AiOriginPolicy {
     fun allows(sourceOrigin: String, isMainFrame: Boolean, expectedOrigin: String): Boolean =
         isMainFrame && sourceOrigin == expectedOrigin

@@ -14,7 +14,6 @@ import com.google.gson.JsonParser
 import com.wynh.appapp.ai.AiOriginPolicy
 import com.wynh.appapp.bridge.NativeStorageBridge
 import com.wynh.appapp.grants.SubappCapability
-import com.wynh.appapp.grants.SubappGrants
 import com.wynh.appapp.host.HostSettingsCapabilities
 import com.wynh.appapp.host.runtimeHost
 import com.wynh.appapp.workspace.DataBackupOutcome
@@ -53,14 +52,8 @@ class SettingsWebMessageBridge(
                 },
                 grants = object : PermissionAccess {
                     override fun state() = permissionState(activity, record.id)
-                    override fun set(capability: SubappCapability, allowed: Boolean): JsonObject {
-                        val before = SubappGrants.isGranted(activity, record.id, capability)
-                        SubappGrants.setBySubapp(activity, record.id, capability, allowed)
-                        return permissionState(activity, record.id).apply {
-                            // Internet access is applied when the page loads, so the page reloads itself.
-                            addProperty("reload", capability == SubappCapability.NETWORK && before != allowed)
-                        }
-                    }
+                    override fun set(capability: SubappCapability, allowed: Boolean): JsonObject =
+                        permissionState(activity, record.id).apply { addProperty("reload", false) }
                 },
                 isVisible = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                     !activity.isFinishing && !activity.isDestroyed,
@@ -98,7 +91,8 @@ class SettingsWebMessageBridge(
         const val CHANNEL_NAME = "AppSettings"
 
         fun permissionState(context: android.content.Context, appId: String): JsonObject = JsonObject().apply {
-            SubappCapability.entries.forEach { addProperty(it.key, SubappGrants.isGranted(context, appId, it)) }
+            addProperty("notifications", NotificationManagerCompat.from(context).areNotificationsEnabled())
+            addProperty("exactAlarms", NativeStorageBridge.canScheduleExact(context))
             addProperty("androidNotifications", NotificationManagerCompat.from(context).areNotificationsEnabled())
         }
         private const val MAX_MESSAGE_CHARS = 2048
@@ -180,7 +174,7 @@ class SettingsWebMessageBridge(
                     }
                 }
                 "permissionState", "setPermission" -> {
-                    if (!caps.permissions || grants == null) errorReply(id, "unavailable", "Permissions are unavailable.")
+                    if (grants == null) errorReply(id, "unavailable", "Permissions are unavailable.")
                     else if (action == "permissionState") valueReply(id, grants.state())
                     else {
                         val capability = options?.let { stringProp(it, "capability") }?.let(SubappCapability::fromKey)
@@ -273,8 +267,7 @@ class SettingsWebMessageBridge(
         }
 
         private fun dispatchNotificationsClosed(activity: AppCompatActivity, web: WebView, appId: String) {
-            val notifGranted = SubappGrants.isGranted(activity, appId, SubappCapability.NOTIFICATIONS) &&
-                NotificationManagerCompat.from(activity).areNotificationsEnabled()
+            val notifGranted = NotificationManagerCompat.from(activity).areNotificationsEnabled()
             val alarmGranted = NativeStorageBridge.canScheduleExact(activity)
             web.post {
                 web.evaluateJavascript(
@@ -288,8 +281,7 @@ class SettingsWebMessageBridge(
         }
 
         private fun dispatchPermissionsClosed(activity: AppCompatActivity, web: WebView, appId: String) {
-            val notifGranted = SubappGrants.isGranted(activity, appId, SubappCapability.NOTIFICATIONS) &&
-                NotificationManagerCompat.from(activity).areNotificationsEnabled()
+            val notifGranted = NotificationManagerCompat.from(activity).areNotificationsEnabled()
             web.post {
                 web.evaluateJavascript(
                     "window.dispatchEvent(new Event('app2:settings'));" +

@@ -18,6 +18,9 @@ object UpdateReviewCopy {
         return kept
     }
 
+    fun identityWarning(mismatch: String): String =
+        "⚠ This update doesn't match the installed app:\n$mismatch\n\nOnly continue if you trust this repository."
+
     /** Shown first in the review when the package declares a different publisher ID or GitHub source. */
     fun identityWarning(mismatch: String, granted: Set<SubappCapability>): String =
         "⚠ This update doesn't match the installed app:\n$mismatch\n\n" +

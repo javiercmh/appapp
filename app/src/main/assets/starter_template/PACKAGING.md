@@ -373,22 +373,13 @@ The native host binds requests to the exact subapp HTTPS origin and main frame a
 
 ChatGPT requests use native Responses streaming with `store:false`; text succeeds only after `response.completed`. OpenRouter and custom endpoints use native Chat Completions; subapps receive completed text through the same wrapper. There is no whole-request time limit below 30 minutes (see request limits above). Switching apps or opening the sign-in browser allows the active request to continue under a foreground notification. Rotation preserves the native request. A page reload releases its operation session but leaves an already-running request available; recover it using a persisted request ID. Final screen closure, deletion and swiping the owning task from Recent Apps cancel its requests; closing another task does not. Completed results remain available until acknowledgement or task closure. Process death, force-stop and reboot do not restart inference. Persisted IDs can become `not_found`. Web workflows after inference (validation and auto-save) resume when the web app runs again; the foreground service does not execute the whole web app in the background.
 
-## Permissions and offline mode
+## Native permissions
 
-The user grants capabilities to each app in the library (app menu → Permissions) or inside the
-app when it exposes `hostSettings.openPermissions()`. Without a grant:
-- **AI**: the first `ai.start` opens a native dialog (App² also asks when the user leaves Settings → AI
-  opened with `ai.openSettings()` with a provider connected); if refused it rejects with `code: 'permission'`.
-  Expect that failure and show a retry affordance. Generation starts are limited to six per minute.
-  Apps that set their own permissions (`hostSettings.setPermission`, level 14) get no dialog: the call fails at once.
-- **Notifications**: `showNotification`, `showNotificationWithId` and `scheduleNotification` return
-  `false` and the host asks the user. `hasNotificationPermission()` stays `false` until allowed.
-- **Internet**: the app runs offline. Everything must come from files in the workspace; remote
-  scripts, fonts, images, `fetch` and WebSockets are blocked without the grant
-  (the reason is written to `app.log`). Bundle libraries and assets inside the app instead. Apps that
-  truly need web APIs ask the user to enable Internet in Permissions; it applies on the next launch.
+Request notifications through the bridge and use `hasNotificationPermission()` to read the OS state. Use the exact alarm bridge below for Android special access. AI uses the configured provider and Internet access uses the host’s Android Internet permission. Bundle assets locally if your app must work offline.
 
-Imported apps start with no permissions. GitHub updates keep the user's existing permission decisions and never grant a capability the user has not allowed.
+## Becoming a chimera
+
+A chimera packages one web app with its own native identity and the App² runtime. Its `chimera.json` supplies build configuration. The planned GitHub build can update itself, while store builds receive updates through the store. Test the same packaged web assets in App² Stable before shipping the chimera.
 
 ## Scheduled notifications
 

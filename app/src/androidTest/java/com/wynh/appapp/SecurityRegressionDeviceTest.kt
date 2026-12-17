@@ -6,8 +6,6 @@ import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.wynh.appapp.grants.SubappCapability
-import com.wynh.appapp.grants.SubappGrants
 import com.wynh.appapp.workspace.SubappRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -55,17 +53,15 @@ class SecurityRegressionDeviceTest {
         f.srcdoc = '<script>var r="none";try{r=typeof AndroidStorage}catch(e){} try{r+="|"+__app2NativeBridge.call("","readFile","[\\"data/audit.txt\\"]")}catch(e){r+="|threw"} parent.postMessage("frame:"+r,"*")<\/script>';
         window.addEventListener('message', function(e){ if (String(e.data).indexOf('frame:')==0) window.results.frame = e.data; });
         document.body.appendChild(f);
-        fetch('https://example.com/').then(function(){ window.results.net='allowed'; }).catch(function(){ window.results.net='blocked'; });
         window.results.ready = true;
         </script></body>"""
 
-    @Test fun bridgeNavigationAndNetworkPolicy() {
+    @Test fun bridgeOriginAndNavigationPolicy() {
         val context = instrumentation.targetContext
         val repository = SubappRepository(context); repository.ensureMigrated()
         val record = repository.createStarter()
         try {
             java.io.File(record.workspaceDir, "index.html").writeText(page)
-            SubappGrants.setGranted(context, record.id, SubappCapability.NETWORK, false)
             val intents = listOf(
                 Intent(context, SubappRuntimeActivity::class.java).setData(Uri.parse("appapp://subapp/${record.id}"))
             )
@@ -75,7 +71,7 @@ class SecurityRegressionDeviceTest {
                     scenario.onActivity { activity ->
                         web = findWeb(activity.findViewById(android.R.id.content))!!
                     }
-                    await(web, "window.results && window.results.ready === true && !!window.results.frame && !!window.results.net")
+                    await(web, "window.results && window.results.ready === true && !!window.results.frame")
                     val r = { key: String -> js(web, "String(window.results.$key)") }
                     assertEquals("\"SENTINEL\"", r("own"))               // existing bridge API still works in the app's own page
                     assertEquals("\"object/object\"", r("memoryAlias"))
@@ -83,7 +79,6 @@ class SecurityRegressionDeviceTest {
                     assertEquals("\"|\"", r("escape"))                   // traversal returns nothing
                     val frame = r("frame")                               // opaque iframe: no wrapper, and the raw object rejects a tokenless call
                     assertTrue(frame, frame.startsWith("\"frame:undefined|") && !frame.contains("SENTINEL"))
-                    assertEquals("\"blocked\"", r("net"))                // offline by default
                     // Even a direct load of an external page returns to the app, with the bridge intact only there.
                     // Do not let the old document satisfy the wait while navigation has only been queued.
                     js(web, "window.results = null")

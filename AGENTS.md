@@ -8,6 +8,8 @@ This document provides architectural context, coding standards, and operational 
 
 **AppApp** (stylized as **App²**) is an Android application written in **Kotlin** that allows dynamic runtime creation, editing, and execution of modular web applications (`index.html`, `style.css`, `app.js`, `manifest.json`, and custom data files) inside a hardware-accelerated Android `WebView`, while providing direct platform access via a JavaScript bridge (`window.AndroidStorage`, also aliased as `window.AndroidMemory` and `window.AndroidNotification`).
 
+Keep device integration in the shared runtime used by App² and chimeras. App² Stable and Dev correspond to their subapps’ stable and development tracks. Route permission requests to the OS and preserve workspace and origin isolation. See the [vision plan](docs/VISION_PLAN.md) for the rollout.
+
 ### Core Modules & Packages
 
 | Package / File | Purpose |

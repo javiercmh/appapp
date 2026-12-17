@@ -292,7 +292,6 @@ internal object MarketplaceUi {
         onCreateShortcut: (SubappRecord) -> Unit,
         onBackup: (SubappRecord) -> Unit,
         onConfigure: (SubappRecord) -> Unit,
-        onPermissions: (SubappRecord) -> Unit,
         onDelete: (SubappRecord) -> Unit,
         onUpdate: (SubappRecord) -> Unit,
         onShowCopies: () -> Unit,
@@ -425,7 +424,6 @@ internal object MarketplaceUi {
                         onCreateShortcut = onCreateShortcut,
                         onBackup = onBackup,
                         onConfigure = onConfigure,
-                        onPermissions = onPermissions,
                         onDelete = onDelete,
                     )
                 }
@@ -515,7 +513,6 @@ internal object MarketplaceUi {
         onCreateShortcut: (SubappRecord) -> Unit,
         onBackup: (SubappRecord) -> Unit,
         onConfigure: (SubappRecord) -> Unit,
-        onPermissions: (SubappRecord) -> Unit,
         onDelete: (SubappRecord) -> Unit,
     ): PopupWindow {
         val binding = PopupLibraryActionsBinding.inflate(activity.layoutInflater)
@@ -556,11 +553,7 @@ internal object MarketplaceUi {
             onConfigure(installedRecord)
         }
 
-        binding.permissionsApp.setOnClickListener {
-            popup.dismiss()
-            onDismissSheet()
-            onPermissions(installedRecord)
-        }
+        binding.permissionsApp.visibility = View.GONE
 
         binding.deleteApp.setOnClickListener {
             popup.dismiss()

@@ -28,8 +28,6 @@ import com.wynh.appapp.SubappRuntimeActivity
 import com.wynh.appapp.ai.auth.AuthPhase
 import com.wynh.appapp.ai.network.InferenceRepository
 import com.wynh.appapp.ai.network.ModelChoice
-import com.wynh.appapp.grants.SubappCapability
-import com.wynh.appapp.grants.SubappGrants
 import com.wynh.appapp.workspace.SubappRecord
 import com.wynh.appapp.workspace.SubappRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -174,7 +172,6 @@ class AiSubappIsolationDeviceTest {
         try {
             val recordA = newApp("Isolation A")
             val recordB = newApp("Isolation B")
-            SubappGrants.setGranted(context, recordB.id, SubappCapability.AI, true)
 
             val appAiA = manager.forApp(recordA.id)
             val appAiB = manager.forApp(recordB.id)
@@ -287,8 +284,6 @@ class AiSubappIsolationDeviceTest {
 
         val recordA = newApp("Cancel A")
         val recordB = newApp("Cancel B")
-        SubappGrants.setGranted(context, recordA.id, SubappCapability.AI, true)
-        SubappGrants.setGranted(context, recordB.id, SubappCapability.AI, true)
 
         lateinit var reqA: String
         lateinit var reqB: String
@@ -369,43 +364,10 @@ class AiSubappIsolationDeviceTest {
     }
 
     @Test
-    fun libraryHasNoAiServicesManagementAndPermissionsReflectOwnAi() {
-        val server = LoopbackOpenAiServer()
-        val beforeOrder = repository.list().map { it.id }
-        try {
-            val recordA = newApp("Iso Alpha")
-            val recordB = newApp("Iso Beta")
-            runBlocking { manager.forApp(recordA.id).saveCustomEndpoint(server.baseUrl, "sk-alpha", "Alpha Endpoint") }
-            val appAiB = manager.forApp(recordB.id)
-            val deadline = SystemClock.uptimeMillis() + 5_000
-            while (SystemClock.uptimeMillis() < deadline && (
-                appAiB.openRouterRestoring || appAiB.geminiRestoring || appAiB.claudeRestoring ||
-                    appAiB.customRestoring || appAiB.auth.state.value.phase == AuthPhase.RESTORING
-                )
-            ) {
-                SystemClock.sleep(50)
-            }
-            repository.reorder(listOf(recordA.id, recordB.id) + beforeOrder)
-
-            ActivityScenario.launch(SubappLibraryActivity::class.java).use {
-                // App² manages no AI services itself: not in Settings, not in a subapp's menu (each subapp does it in its own UI).
-                onView(withId(R.id.action_settings)).perform(click())
-                onView(withId(R.id.settings_ai_header)).inRoot(isDialog()).check(doesNotExist())
-                onView(withId(R.id.settings_btn_close)).inRoot(isDialog()).perform(click())
-
-                // Permissions dialog AI summary reflects each subapp's own AI state.
-                onView(withContentDescription(context.getString(R.string.library_menu, "Iso Alpha"))).perform(click())
-                onView(withText(R.string.library_permissions)).inRoot(isPlatformPopup()).perform(click())
-                onView(withText(R.string.library_permission_ai_summary)).inRoot(isDialog()).check(matches(isDisplayed()))
-                onView(withText(R.string.cancel)).inRoot(isDialog()).perform(click())
-
-                onView(withContentDescription(context.getString(R.string.library_menu, "Iso Beta"))).perform(click())
-                onView(withText(R.string.library_permissions)).inRoot(isPlatformPopup()).perform(click())
-                onView(withText(R.string.library_permission_ai_setup)).inRoot(isDialog()).check(matches(isDisplayed()))
-                onView(withText(R.string.cancel)).inRoot(isDialog()).perform(click())
-            }
-        } finally {
-            server.close()
+    fun libraryHasNoAiServicesManagement() {
+        ActivityScenario.launch(SubappLibraryActivity::class.java).use {
+            onView(withId(R.id.action_settings)).perform(click())
+            onView(withId(R.id.settings_ai_header)).inRoot(isDialog()).check(doesNotExist())
         }
     }
 }

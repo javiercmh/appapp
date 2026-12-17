@@ -9,13 +9,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import com.wynh.appapp.BuildConfig
 import com.wynh.appapp.R
-import com.wynh.appapp.SubappNotificationsDialog
-import com.wynh.appapp.SubappPermissionsDialog
 import com.wynh.appapp.SubappRuntimeActivity
 import com.wynh.appapp.ai.network.ClaudeInferenceRepository
 import com.wynh.appapp.ai.network.CustomEndpoint
-import com.wynh.appapp.grants.SubappCapability
-import com.wynh.appapp.grants.SubappGrants
 import com.wynh.appapp.host.HostProviderStatus
 import com.wynh.appapp.host.HostSettingsCapabilities
 import com.wynh.appapp.host.RuntimeHost
@@ -123,10 +119,10 @@ class AppAiApplication : Application(), RuntimeHost {
         return HostSettingsCapabilities(
             providers = builtIn + customSaved + customAdd,
             active = appAi.exposure,
-            aiGranted = SubappGrants.isGranted(context, record.id, SubappCapability.AI),
+            aiGranted = true,
             notifications = true,
             backup = SubappDataBackup.hasSeedJsonFiles(record.workspaceDir),
-            permissions = true
+            permissions = false
         )
     }
 
@@ -136,11 +132,7 @@ class AppAiApplication : Application(), RuntimeHost {
         providerId: String,
         onClosed: () -> Unit
     ) {
-        AiSettingsController.showProviderDialog(activity, record.id, providerId, uiContext = uiContextOf(activity)) {
-            AiWebMessageBridge.offerAiPermissionIfNeeded(activity, record.id, ai) {
-                onClosed()
-            }
-        }
+        AiSettingsController.showProviderDialog(activity, record.id, providerId, uiContext = uiContextOf(activity), onClosed = onClosed)
     }
 
     override fun openNotificationSettings(
@@ -148,15 +140,19 @@ class AppAiApplication : Application(), RuntimeHost {
         record: SubappRecord,
         onClosed: () -> Unit
     ) {
-        val runtime = activity as? SubappRuntimeActivity
-        SubappNotificationsDialog.show(
-            activity = activity,
-            record = record,
-            onRequestNotificationPermission = { runtime?.requestNotificationPermissionFromDialog() },
-            onPermissionCallbackRegistrar = { callback -> runtime?.onPermissionUpdate = callback },
-            uiContext = uiContextOf(activity),
-            onClosed = onClosed
-        )
+        try {
+            activity.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.packageName)
+            )
+        } catch (_: android.content.ActivityNotFoundException) {
+            activity.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(android.net.Uri.fromParts("package", activity.packageName, null))
+            )
+        } finally {
+            onClosed()
+        }
     }
 
     override fun openBackupSettings(
@@ -167,26 +163,6 @@ class AppAiApplication : Application(), RuntimeHost {
         (activity as? SubappRuntimeActivity)?.let {
             it.dataBackupLauncher.show(record, uiContext = it.uiContext(), onClosed = onClosed)
         } ?: onClosed()
-    }
-
-    override fun openPermissionsSettings(
-        activity: AppCompatActivity,
-        record: SubappRecord,
-        onClosed: () -> Unit
-    ) {
-        val runtime = activity as? SubappRuntimeActivity
-        val name = SubappGrants.displayName(activity, record.id)
-        val notificationsAllowed = NotificationManagerCompat.from(activity).areNotificationsEnabled()
-        SubappPermissionsDialog.show(
-            activity = activity,
-            record = record,
-            name = name,
-            notificationsAllowed = notificationsAllowed,
-            fromRuntime = runtime != null,
-            onNetworkChanged = runtime?.let { { it.reloadSubapp() } },
-            uiContext = uiContextOf(activity),
-            onClosed = onClosed
-        )
     }
 
     override fun onSubappThemeChanged(activity: AppCompatActivity, theme: String, followSystem: Boolean) {

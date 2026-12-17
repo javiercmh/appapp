@@ -431,7 +431,6 @@ class UpdateController(
         else -> "⚠ ${preview.edited.size} code files you edited or removed will be replaced by the publisher's versions."
     }
 
-    internal fun granted() = com.wynh.appapp.grants.SubappGrants.store(activity).granted(record.id)
 
     /** What the user must see before installing [update]; an update with any of these is never installed unseen. */
     /**
@@ -457,7 +456,7 @@ class UpdateController(
 
     internal fun warnings(update: Pending): List<String> = listOfNotNull(
         channelSwitch(update)?.let(::channelNote)
-            ?: updater.identityMismatch(update.pkg, update.source)?.let { UpdateReviewCopy.identityWarning(it, granted()) },
+            ?: updater.identityMismatch(update.pkg, update.source)?.let { UpdateReviewCopy.identityWarning(it) },
         if (isOlder(update) && channelSwitch(update) == null) UpdateReviewCopy.versionLine(updater.currentVersion(), update.pkg.version) else null,
         update.note,
         editedWarning(update.preview),
@@ -477,13 +476,12 @@ class UpdateController(
         // A picked Stable/Dev switch is expected, so it is described instead of warned about.
         val mismatch = updater.identityMismatch(update.pkg, update.source).takeIf { channel == null }
         val installedVersion = updater.currentVersion()
-        val granted = granted()
         val latest = UpdateReviewCopy.whatsNew(update.pkg, installedVersion, update.comparison)
         // What changes comes first; the safety details follow in smaller, muted text.
         val text = android.text.SpannableStringBuilder().apply {
             fun bold(value: String) { val start = length; append(value); setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, length, 0) }
             hostAdvice()?.let { append(it).append("\n\n") }
-            if (mismatch != null) append(UpdateReviewCopy.identityWarning(mismatch, granted)).append("\n\n")
+            if (mismatch != null) append(UpdateReviewCopy.identityWarning(mismatch)).append("\n\n")
             if (channel != null) append(channelNote(channel)).append("\n\n")
             // App² offers any change to managed files, so say whether the version goes up or stays.
             bold(UpdateReviewCopy.versionLine(installedVersion.takeUnless { preview.adoption }, update.pkg.version))
@@ -494,8 +492,7 @@ class UpdateController(
             editedWarning(preview)?.let { append("\n$it\n") }
         }.trimEnd()
         // The fine print follows the changed files, so expanding the list opens right below What's new.
-        val footer = "A recovery backup will be saved in App² → Backup & Restore → Versions." +
-            if (mismatch == null) "\n\n" + UpdateReviewCopy.permissionSummary(granted) else ""
+        val footer = "A recovery backup will be saved in App² → Backup & Restore → Versions."
         var accepted = false
         showUpdateDialog("Review app update", text, content = changedFilesView(preview), footer = footer,
             primary = Action(confirmLabel(update)) { dialog ->
@@ -820,7 +817,6 @@ class UpdateController(
                 add("removed", strings(update.preview.removed))
             })
             add("editedFiles", strings(update.preview.edited))
-            add("permissions", strings(granted().map { it.key }))
             addProperty("autoCheck", AppSettingsManager(activity).autoCheckUpdates)
         }
     }

@@ -7,8 +7,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.wynh.appapp.SubappRuntimeActivity
 import com.wynh.appapp.ai.network.ApiFailure
-import com.wynh.appapp.grants.SubappCapability
-import com.wynh.appapp.grants.SubappGrants
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -134,11 +132,8 @@ class AiSessionDeviceTest : AiDeviceFixture() {
         assertEquals(0, counting.starts.get()); assertEquals(0, fake.calls.get()); assertFalse(AiRequestService.isRunning())
     }
 
-    @Test fun beginNeverCallsTheProviderAndNeedsAValidGrant() {
+    @Test fun beginNeverCallsTheProvider() {
         val app = newApp("Grant")
-        onMain { SubappGrants.setGranted(context, app, SubappCapability.AI, false) }
-        assertEquals(ApiFailure.Kind.PERMISSION, begin(app, 9871).second?.kind)
-        onMain { SubappGrants.setGranted(context, app, SubappCapability.AI, true) }
         beginOk(app, 9871)
         assertEquals("Beginning a session is not inference", 0, fake.calls.get())
     }
@@ -341,13 +336,12 @@ class AiSessionDeviceTest : AiDeviceFixture() {
         assertNull("Legacy requests keep their existing cancel behaviour", manager.result(legacy))
     }
 
-    @Test fun revokingAiEndsAnIdleSessionEvenWithoutARequest() {
+    @Test fun cancellingUnfinishedEndsAnIdleSessionEvenWithoutARequest() {
         val app = newApp("Revoke")
         val session = beginOk(app, 9961)
         eventually("session notification") { forApp("Revoke") }
-        onMain { SubappGrants.setGranted(context, app, SubappCapability.AI, false) }
+        onMain { manager.cancelUnfinished(app) }
         eventually("notification gone") { gone("Revoke") }
-        onMain { SubappGrants.setGranted(context, app, SubappCapability.AI, true) }
         assertEquals(ApiFailure.Kind.SESSION_CANCELLED, failureOf { start(app, 9961, "after", session) }.kind)
         assertEquals(0, fake.calls.get())
     }
@@ -436,10 +430,9 @@ class AiSessionDeviceTest : AiDeviceFixture() {
     @Test fun notificationCancelDuringTheHandshakeFailsBeginWithoutALateSession() =
         cancelledDuringHandshake("Handshake Cancel", 9311, ApiFailure.Kind.SESSION_CANCELLED) { _, id -> onMain { manager.cancelFromNotification("lease:$id") } }
 
-    @Test fun revocationDuringTheHandshakeFailsBeginWithoutALateSession() =
+    @Test fun cancellingUnfinishedDuringHandshakeFailsBeginWithoutALateSession() =
         cancelledDuringHandshake("Handshake Revoke", 9312, ApiFailure.Kind.SESSION_CANCELLED) { app, _ ->
-            onMain { SubappGrants.setGranted(context, app, SubappCapability.AI, false) }
-            onMain { SubappGrants.setGranted(context, app, SubappCapability.AI, true) }
+            onMain { manager.cancelUnfinished(app) }
         }
 
     @Test fun finalCloseDuringTheHandshakeFailsBeginWithoutALateSession() =

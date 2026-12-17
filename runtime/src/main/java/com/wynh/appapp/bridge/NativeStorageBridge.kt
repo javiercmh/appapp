@@ -18,8 +18,6 @@ import org.json.JSONObject
 import java.io.File
 import com.wynh.appapp.workspace.BridgeWorkspaceFiles
 import com.wynh.appapp.workspace.SubappRepository
-import com.wynh.appapp.grants.SubappCapability
-import com.wynh.appapp.grants.SubappGrants
 
 /**
  * Native side of `window.AndroidStorage`, `window.AndroidMemory` and `window.AndroidNotification`.
@@ -381,32 +379,14 @@ class NativeStorageBridge(
 
     // --- Native Notifications Bridge ---
 
-    /** True only when Android allows App² notifications and the user allowed this subapp. */
-    fun hasNotificationPermission(): Boolean = systemNotificationsEnabled() && notificationsGranted()
+    fun hasNotificationPermission(): Boolean =
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-    /**
-     * Asks for this subapp's notification grant first (once per page load), then for Android's
-     * runtime permission as before. Returns true only when both are already in place.
-     */
     fun requestNotificationPermission(): Boolean {
-        if (!notificationsGranted()) {
-            askNotificationGrant()
-            return false
-        }
-        return if (systemNotificationsEnabled()) {
-            true
-        } else {
-            onRequestNotificationPermission?.invoke()
-            false
-        }
+        if (hasNotificationPermission()) return true
+        onRequestNotificationPermission?.invoke()
+        return false
     }
-
-    private fun systemNotificationsEnabled() = NotificationManagerCompat.from(context).areNotificationsEnabled()
-
-    private fun notificationsGranted() =
-        SubappGrants.isGranted(context, subappId, SubappCapability.NOTIFICATIONS)
-
-    @Volatile private var notificationGrantAsked = false
 
     /**
      * The start script of a new document reports here before any page script runs. [pageStarted]
@@ -422,42 +402,9 @@ class NativeStorageBridge(
         return version.toString()
     }
 
-    /** Call from the WebView's onPageStarted: each page load may ask for the grant once. */
+    /** Call from the WebView's onPageStarted. */
     fun pageStarted() {
         workspaceVersion = com.wynh.appapp.workspace.WorkspaceOperations.version(appWorkspaceDir)
-        notificationGrantAsked = false
-    }
-
-    /**
-     * Shows the native grant dialog on the UI thread, at most once per page load, so a script
-     * calling a notification method in a loop cannot stack prompts. Allow stores the grant and then
-     * continues with Android's runtime permission; the web app retries the call itself.
-     */
-    private fun askNotificationGrant() {
-        if (notificationGrantAsked) return
-        // An app that sets its own permissions asked the user itself; a capability it left off just fails.
-        if (SubappGrants.managesOwnPermissions(context, subappId)) {
-            log("[Notification] Notifications are turned off for this app.")
-            return
-        }
-        val activity = context as? android.app.Activity ?: run {
-            log("[Notification Warning] Notifications are not allowed for this app; allow them in the library: app menu → Permissions.")
-            return
-        }
-        notificationGrantAsked = true
-        activity.runOnUiThread {
-            val name = SubappGrants.displayName(activity, subappId)
-            SubappGrants.ask(
-                activity,
-                SubappGrants.uiContext(activity).getString(com.wynh.appapp.runtime.R.string.permission_notifications_title, name),
-                SubappGrants.uiContext(activity).getString(com.wynh.appapp.runtime.R.string.permission_notifications_message, name)
-            ) { allowed ->
-                if (!allowed) { log("[Notification] Notifications were not allowed for this app."); return@ask }
-                SubappGrants.setGranted(activity, subappId, SubappCapability.NOTIFICATIONS, true)
-                log("[Notification] Notifications allowed for this app.")
-                if (!systemNotificationsEnabled()) onRequestNotificationPermission?.invoke()
-            }
-        }
     }
 
     /**
@@ -508,11 +455,6 @@ class NativeStorageBridge(
 
     fun showNotificationWithId(id: Int, title: String, message: String): Boolean {
         return try {
-            if (!notificationsGranted()) {
-                log("[Notification Warning] Cannot post notification: not allowed for this app yet.")
-                askNotificationGrant()
-                return false
-            }
             if (!hasNotificationPermission()) {
                 log("[Notification Warning] Cannot post notification: permission not granted.")
                 onRequestNotificationPermission?.invoke()
@@ -566,11 +508,7 @@ class NativeStorageBridge(
             log("[Notification Warning] Ignored schedule #$id: trigger time is missing or in the past.")
             return false
         }
-        if (!notificationsGranted()) {
-            log("[Notification Warning] Cannot schedule #$id: notifications are not allowed for this app yet.")
-            askNotificationGrant()
-            return false
-        }
+        if (!hasNotificationPermission()) return false
         val scheduled = scheduleAlarm(context, subappId, id, at, title, message)
         log(
             if (scheduled) "[Notification] Scheduled #$id for $at: '$title'"
@@ -706,9 +644,8 @@ class NativeStorageBridge(
             SubappRepository(context).ensureMigrated().forEach { reschedulePersistedAlarms(context, it.id) }
         }
 
-        /** Ungranted subapps are skipped; revocation already removed their persisted alarms. */
+        /** Restore the alarms stored for this subapp. */
         fun reschedulePersistedAlarms(context: Context, subappId: String) {
-            if (!SubappGrants.isGranted(context, subappId, SubappCapability.NOTIFICATIONS)) return
             synchronized(alarmLock) {
                 val prefs = alarmPreferences(context, subappId)
                 val stored = JSONObject(prefs.getString(ALARM_PREFS, "{}") ?: "{}")

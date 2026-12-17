@@ -116,9 +116,6 @@ class AppAiManager(context: Context, private val legacySingleAppId: String? = nu
         if (com.wynh.appapp.workspace.WorkspaceOperations.isBusy(File(app.filesDir, "subapps/$appId/workspace")))
             throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "The app workspace is being changed. Try again after it finishes.")
         val route = forApp(appId).registry.route(providerId, model)
-        // Defense in depth: the web bridge asks first, but nothing generates without the grant.
-        if (!com.wynh.appapp.grants.SubappGrants.isGranted(app, appId, com.wynh.appapp.grants.SubappCapability.AI))
-            throw ApiFailure(ApiFailure.Kind.PERMISSION, "AI is not allowed for this app. Allow it when asked, or in the library: app menu → Permissions.")
         val lease = sessionId?.let { liveLease(appId, taskId, it) }
         val id = UUID.randomUUID().toString()
         val presentation = AiPresentation(
@@ -303,8 +300,6 @@ class AppAiManager(context: Context, private val legacySingleAppId: String? = nu
             if (com.wynh.appapp.workspace.WorkspaceOperations.isBusy(File(app.filesDir, "subapps/$appId/workspace")))
                 throw ApiFailure(ApiFailure.Kind.INVALID_REQUEST, "The app workspace is being changed. Try again after it finishes.")
             forApp(appId).registry.route(providerId, model)
-            if (!com.wynh.appapp.grants.SubappGrants.isGranted(app, appId, com.wynh.appapp.grants.SubappCapability.AI))
-                throw ApiFailure(ApiFailure.Kind.PERMISSION, "AI is not allowed for this app. Allow it when asked, or in the library: app menu → Permissions.")
             if (!resumed) throw ApiFailure(ApiFailure.Kind.BACKGROUND_SERVICE, "Background work can only be started while the app is on screen.")
         } catch (e: ApiFailure) { done(null, e); return }
         val adopt = ledger.unfinished().any { it.second.appId == appId && it.second.taskId == taskId }

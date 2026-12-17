@@ -1,5 +1,8 @@
 # App² architecture
 
+App² Stable and Dev run multiple web apps on their corresponding tracks. A chimera packages one web app with its own native identity. Both use the shared runtime for workspace isolation and device integration. The [vision plan](VISION_PLAN.md) describes the work to unify the runtime screens and leave permission decisions to the OS.
+
+
 App² is the native runner for plain-file web apps. Subapp domain behavior belongs to each workspace, not to the host.
 
 ## Ownership

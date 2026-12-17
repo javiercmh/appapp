@@ -227,24 +227,18 @@ class SettingsWebMessageBridgeTest {
     }
 
     @Test
-    fun appsSetTheirOwnPermissionsWithoutAHostScreen() {
-        val granted = mutableMapOf<SubappCapability, Boolean>()
-        var opened = false
+    fun legacyPermissionSetterReportsStateWithoutChangingIt() {
         val grants = object : SettingsWebMessageBridge.PermissionAccess {
-            override fun state() = JsonObject().apply { SubappCapability.entries.forEach { addProperty(it.key, granted[it] == true) } }
-            override fun set(capability: SubappCapability, allowed: Boolean) = state().also { granted[capability] = allowed }.let { state() }
+            override fun state() = JsonObject().apply { addProperty("notifications", false) }
+            override fun set(capability: SubappCapability, allowed: Boolean) = state()
         }
-        val caps = sampleCaps.copy(permissions = true)
+        val caps = sampleCaps.copy(permissions = false)
         fun value(reply: String?) = JsonParser.parseString(reply).asJsonObject.getAsJsonObject("value")
-        assertTrue(value(call("""{"id":"p0","action":"status"}""", caps = caps, grants = grants)).get("selfPermissions").asBoolean)
-        assertFalse(value(call("""{"id":"p1","action":"permissionState"}""", caps = caps, grants = grants)).get("ai").asBoolean)
-        assertTrue(value(call("""{"id":"p2","action":"setPermission","options":{"capability":"ai","allowed":true}}""", caps = caps, grants = grants)).get("ai").asBoolean)
-        assertEquals(true, granted[SubappCapability.AI])
+        assertFalse(value(call("""{"id":"p0","action":"status"}""", caps = caps, grants = grants)).get("selfPermissions").asBoolean)
+        assertFalse(value(call("""{"id":"p2","action":"setPermission","options":{"capability":"notifications","allowed":true}}""", caps = caps, grants = grants)).get("notifications").asBoolean)
         assertEquals("invalid_request", errorCode(call("""{"id":"p3","action":"setPermission","options":{"capability":"camera","allowed":true}}""", caps = caps, grants = grants)!!))
         assertEquals("invalid_request", errorCode(call("""{"id":"p4","action":"setPermission","options":{"capability":"ai"}}""", caps = caps, grants = grants)!!))
         assertEquals("not_visible", errorCode(call("""{"id":"p5","action":"setPermission","options":{"capability":"ai","allowed":false}}""", caps = caps, visible = false, grants = grants)!!))
-        assertEquals("unavailable", errorCode(call("""{"id":"p6","action":"permissionState"}""", caps = caps.copy(permissions = false), grants = grants)!!))
         assertFalse(value(call("""{"id":"p7","action":"status"}""", caps = caps)).get("selfPermissions").asBoolean)
-        assertFalse(opened)
     }
 }
