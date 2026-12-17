@@ -109,6 +109,12 @@ interface RuntimeHost {
 
     /** Syncs native dialog / system bar theme with the subapp's `"light"` / `"dark"` appearance. */
     fun onSubappThemeChanged(activity: AppCompatActivity, theme: String, followSystem: Boolean) {}
+
+    /**
+     * The context native dialogs over [activity] are built with, carrying the subapp's current day/night choice.
+     * An activity that handles uiMode itself can keep a stale theme after a local night-mode change.
+     */
+    fun dialogContext(activity: androidx.activity.ComponentActivity): android.content.Context = activity
 }
 
 /** The embedding app's host, or null in a process without one (for example plain unit tests). */

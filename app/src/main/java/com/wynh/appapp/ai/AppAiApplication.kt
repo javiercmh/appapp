@@ -193,6 +193,9 @@ class AppAiApplication : Application(), RuntimeHost {
         (activity as? SubappRuntimeActivity)?.applySubappTheme(theme, followSystem)
     }
 
+    override fun dialogContext(activity: androidx.activity.ComponentActivity): android.content.Context =
+        (activity as? SubappRuntimeActivity)?.uiContext() ?: activity
+
     override fun onCreate() {
         super.onCreate()
         ai = AppAiManager(this)

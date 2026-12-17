@@ -26,6 +26,7 @@ import com.google.android.material.textfield.TextInputLayout
 import com.wynh.appapp.ai.network.ApiFailure
 import com.wynh.appapp.ai.network.ClaudeInferenceRepository
 import com.wynh.appapp.ai.network.CustomEndpoint
+import com.wynh.appapp.host.runtimeHost
 import com.wynh.appapp.runtime.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -52,23 +53,26 @@ object AiCredentialSheet {
         if (activity.isFinishing || activity.isDestroyed) return false
         if (open[activity]?.isShowing == true) return false
         val existing = if (providerId == NEW_CUSTOM) null else ai.customEndpoint(providerId)
+        // Views and colours come from the host's dialog context: the activity's own theme can still hold the
+        // day/night state from before the subapp chose its theme (the activity handles uiMode itself).
+        val ui = activity.runtimeHost?.dialogContext(activity) ?: activity
         val dialog = when {
-            providerId == "openrouter" -> keyEntry(activity, appName, R.string.ai_sheet_openrouter, "OpenRouter", ai.openRouterConnected,
+            providerId == "openrouter" -> keyEntry(activity, ui, appName, R.string.ai_sheet_openrouter, "OpenRouter", ai.openRouterConnected,
                 "OpenRouter", "https://openrouter.ai/settings/keys") { key ->
                 ai.saveOpenRouterKey(key)
                 if (!ai.registry.exposed().connected) ai.setExposure("openrouter")
             }
-            providerId == "gemini" -> keyEntry(activity, appName, R.string.ai_sheet_gemini, "Gemini", ai.geminiConnected,
+            providerId == "gemini" -> keyEntry(activity, ui, appName, R.string.ai_sheet_gemini, "Gemini", ai.geminiConnected,
                 "AI Studio", "https://aistudio.google.com/apikey") { key ->
                 ai.saveGeminiKey(key)
                 if (!ai.registry.exposed().connected) ai.setExposure("gemini")
             }
-            providerId == ClaudeInferenceRepository.ID -> keyEntry(activity, appName, R.string.ai_sheet_claude, "Claude", ai.claudeConnected,
+            providerId == ClaudeInferenceRepository.ID -> keyEntry(activity, ui, appName, R.string.ai_sheet_claude, "Claude", ai.claudeConnected,
                 "Claude Console", "https://platform.claude.com/settings/keys") { key ->
                 ai.saveClaudeKey(key)
                 if (!ai.registry.exposed().connected) ai.setExposure(ClaudeInferenceRepository.ID)
             }
-            providerId == NEW_CUSTOM || CustomEndpoint.isCustomProviderId(providerId) -> customEntry(activity, ai, appName, existing)
+            providerId == NEW_CUSTOM || CustomEndpoint.isCustomProviderId(providerId) -> customEntry(activity, ui, ai, appName, existing)
             else -> return false
         }
         dialog.setOnDismissListener {
@@ -84,6 +88,7 @@ object AiCredentialSheet {
 
     private fun keyEntry(
         activity: ComponentActivity,
+        ui: Context,
         appName: String,
         title: Int,
         providerName: String,
@@ -92,16 +97,17 @@ object AiCredentialSheet {
         keyUrl: String,
         save: suspend (String) -> Unit
     ): AlertDialog {
-        val layout = fieldLayout(activity, activity.getString(R.string.ai_sheet_key_hint_named, providerName), password = true)
+        val layout = fieldLayout(ui, activity.getString(R.string.ai_sheet_key_hint_named, providerName), password = true)
         val field = layout.input
-        val form = padded(activity).apply {
+        val form = padded(ui).apply {
             addView(layout)
-            addView(helperRow(activity, linkLabel, keyUrl, layout), LinearLayout.LayoutParams(-1, -2).apply {
+            addView(helperRow(activity, ui, linkLabel, keyUrl, layout), LinearLayout.LayoutParams(-1, -2).apply {
                 topMargin = (4 * resources.displayMetrics.density).toInt()
             })
         }
         return verifyDialog(
             activity = activity,
+            ui = ui,
             title = activity.getString(title, activity.getString(if (replacing) R.string.ai_sheet_replace else R.string.ai_sheet_add)),
             message = activity.getString(R.string.ai_sheet_key_message, appName),
             form = form,
@@ -112,22 +118,22 @@ object AiCredentialSheet {
     }
 
     /** "Need an API key? <Link> ↗", as in App²'s own key dialogs. */
-    private fun helperRow(activity: ComponentActivity, label: String, url: String, input: TextInputLayout): View {
+    private fun helperRow(activity: ComponentActivity, ui: Context, label: String, url: String, input: TextInputLayout): View {
         val density = activity.resources.displayMetrics.density
-        val muted = MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0)
-        val accent = MaterialColors.getColor(activity, androidx.appcompat.R.attr.colorPrimary, 0)
-        return LinearLayout(activity).apply {
+        val muted = MaterialColors.getColor(ui, com.google.android.material.R.attr.colorOnSurfaceVariant, 0)
+        val accent = MaterialColors.getColor(ui, androidx.appcompat.R.attr.colorPrimary, 0)
+        return LinearLayout(ui).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = (44 * density).toInt()
-            addView(TextView(activity).apply {
+            addView(TextView(ui).apply {
                 setText(R.string.ai_sheet_need_key); textSize = 13f; setTextColor(muted)
             })
-            addView(TextView(activity).apply {
+            addView(TextView(ui).apply {
                 text = "$label ↗"; textSize = 13f; setTypeface(typeface, Typeface.BOLD); setTextColor(accent)
                 setPadding((6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt())
                 val outValue = TypedValue()
-                if (activity.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)) setBackgroundResource(outValue.resourceId)
+                if (ui.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)) setBackgroundResource(outValue.resourceId)
                 isClickable = true; isFocusable = true
                 setOnClickListener {
                     runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -137,26 +143,27 @@ object AiCredentialSheet {
         }
     }
 
-    private fun customEntry(activity: ComponentActivity, ai: SubappAiScope, appName: String, existing: CustomEndpoint?): AlertDialog {
+    private fun customEntry(activity: ComponentActivity, ui: Context, ai: SubappAiScope, appName: String, existing: CustomEndpoint?): AlertDialog {
         val editing = existing != null
-        val nameLayout = fieldLayout(activity, activity.getString(R.string.ai_sheet_name_hint))
+        val nameLayout = fieldLayout(ui, activity.getString(R.string.ai_sheet_name_hint))
         val nameField = nameLayout.input.apply { setText(existing?.displayName.orEmpty()) }
-        val urlLayout = fieldLayout(activity, activity.getString(R.string.ai_sheet_url_hint))
+        val urlLayout = fieldLayout(ui, activity.getString(R.string.ai_sheet_url_hint))
         val urlField = urlLayout.input.apply { setText(existing?.baseUrl.orEmpty()) }
         val keyLayout = fieldLayout(
-            activity,
+            ui,
             activity.getString(if (editing) R.string.ai_sheet_key_hint_edit else R.string.ai_sheet_key_hint),
             password = true
         )
         val keyField = keyLayout.input
         val gap = (8 * activity.resources.displayMetrics.density).toInt()
-        val form = padded(activity).apply {
+        val form = padded(ui).apply {
             addView(nameLayout)
             addView(urlLayout, LinearLayout.LayoutParams(-1, -2).apply { topMargin = gap })
             addView(keyLayout, LinearLayout.LayoutParams(-1, -2).apply { topMargin = gap })
         }
         return verifyDialog(
             activity = activity,
+            ui = ui,
             title = activity.getString(if (editing) R.string.ai_sheet_custom_edit else R.string.ai_sheet_custom_add),
             message = activity.getString(R.string.ai_sheet_custom_message, appName),
             form = form,
@@ -204,6 +211,7 @@ object AiCredentialSheet {
 
     private fun verifyDialog(
         activity: ComponentActivity,
+        ui: Context,
         title: String,
         message: String,
         form: View,
@@ -211,7 +219,7 @@ object AiCredentialSheet {
         verify: suspend () -> Unit,
         onClosed: () -> Unit
     ): AlertDialog {
-        val builder = MaterialAlertDialogBuilder(activity).setTitle(title).setMessage(message).setView(form)
+        val builder = MaterialAlertDialogBuilder(ui).setTitle(title).setMessage(message).setView(form)
             .setNegativeButton(R.string.ai_sheet_cancel, null)
             .setPositiveButton(R.string.ai_sheet_verify, null)
         val entry = builder.create()
@@ -222,13 +230,13 @@ object AiCredentialSheet {
             val save = entry.getButton(AlertDialog.BUTTON_POSITIVE)
             val density = activity.resources.displayMetrics.density
             (save as? MaterialButton)?.apply {
-                backgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(activity, androidx.appcompat.R.attr.colorPrimary, 0))
-                setTextColor(MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnPrimary, 0))
+                backgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(ui, androidx.appcompat.R.attr.colorPrimary, 0))
+                setTextColor(MaterialColors.getColor(ui, com.google.android.material.R.attr.colorOnPrimary, 0))
                 cornerRadius = (24 * density).toInt()
                 setPadding((18 * density).toInt(), paddingTop, (18 * density).toInt(), paddingBottom)
             }
             (entry.getButton(AlertDialog.BUTTON_NEGATIVE) as? MaterialButton)
-                ?.setTextColor(MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0))
+                ?.setTextColor(MaterialColors.getColor(ui, com.google.android.material.R.attr.colorOnSurfaceVariant, 0))
             save.setOnClickListener {
                 lastError?.error = null
                 save.isEnabled = false
