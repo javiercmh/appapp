@@ -11,6 +11,9 @@ final class RuntimeController: UIViewController, RuntimeHost {
     private(set) var session: RuntimeSession?
     private var keyboardVisible = false
     private var channels: [RuntimeChannel] = []
+    #if CHIMERA_STANDALONE
+    private var pageLoaded = false
+    #endif
 
     init(record: SubappRecord, model: AppModel) {
         self.record = record
@@ -30,14 +33,21 @@ final class RuntimeController: UIViewController, RuntimeHost {
         #endif
         channels = HostChannels.make(for: record, model: model, presenter: self, aiAvailable: aiAvailable)
         #if CHIMERA_STANDALONE
-        if model.config?.ui?.settingsEntry == "integrated" {
-            channels.append(SettingsChannel(model: model, presenter: self))
-        }
+        channels.append(SettingsChannel(record: record, host: StandaloneSettingsHost(record: record, model: model, presenter: self)))
         #endif
         let session = RuntimeSession(record: record, notifications: model.notifications,
                                      storageDirectory: model.root, channels: channels)
         session.host = self
-        session.onPageFinished = { [weak self] _ in self?.publishInsets() }
+        session.onPageFinished = { [weak self] _ in
+            self?.publishInsets()
+            #if CHIMERA_STANDALONE
+            self?.pageLoaded = true
+            self?.openRequestedSettings()
+            #endif
+        }
+        #if CHIMERA_STANDALONE
+        NotificationCenter.default.addObserver(self, selector: #selector(openRequestedSettings), name: SettingsShortcut.requested, object: nil)
+        #endif
         self.session = session
         Task {
             let web = await session.makeWebView()
@@ -56,6 +66,15 @@ final class RuntimeController: UIViewController, RuntimeHost {
         NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
     }
+
+    #if CHIMERA_STANDALONE
+    /// The Home Screen "Settings" action asks the page for its settings, as Android's shortcut does.
+    @objc private func openRequestedSettings() {
+        guard pageLoaded, SettingsShortcut.pending else { return }
+        SettingsShortcut.pending = false
+        session?.requestSettings()
+    }
+    #endif
 
     func close() {
         for channel in channels { (channel as? ClosableChannel)?.close() }

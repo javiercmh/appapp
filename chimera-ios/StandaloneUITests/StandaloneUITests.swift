@@ -7,35 +7,26 @@ final class StandaloneUITests: XCTestCase {
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["app_card"].exists)
-        let settings = app.buttons["standalone_settings"]
+        // The page draws every settings screen; the host shows only the key field.
+        XCTAssertFalse(app.buttons["standalone_settings"].exists)
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "HostConfig", withExtension: "json"))
         let config = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
-        if config?["settingsEntry"] as? String == "integrated" {
-            XCTAssertFalse(settings.exists)
-            web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Profile'")).firstMatch.tap()
-            web.buttons["Settings"].tap()
-            let page = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'AI services and models'")).firstMatch
-            XCTAssertTrue(page.waitForExistence(timeout: 8))
-            page.tap()
-            // With nothing connected, the services header opens the picker.
-            let services = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'No services added'")).firstMatch
-            XCTAssertTrue(services.waitForExistence(timeout: 8))
-            services.tap()
-            let add = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'Add AI service'")).firstMatch
-            XCTAssertTrue(add.waitForExistence(timeout: 8))
-            // WebKit does not report the picker rows inside the dialog as buttons.
-            let provider = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'OpenRouter'")).firstMatch
-            XCTAssertTrue(provider.waitForExistence(timeout: 8))
-            provider.tap()
-            XCTAssertTrue(app.navigationBars["OpenRouter"].waitForExistence(timeout: 5))
-            app.buttons["Done"].tap()
-            return
-        }
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tap()
-        XCTAssertTrue(app.navigationBars["App settings"].waitForExistence(timeout: 5))
-        app.buttons["Done"].tap()
-        XCTAssertTrue(web.waitForExistence(timeout: 5))
+        try XCTSkipUnless(config?["appId"] as? String == "com.wynh.lingomage")
+        web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Profile'")).firstMatch.tap()
+        web.buttons["Settings"].tap()
+        let page = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'AI services and models'")).firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 8))
+        page.tap()
+        // With nothing connected, the services header opens the picker.
+        let services = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'No services added'")).firstMatch
+        XCTAssertTrue(services.waitForExistence(timeout: 8))
+        services.tap()
+        // WebKit does not report the picker rows inside the dialog as buttons.
+        let provider = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'OpenRouter'")).firstMatch
+        XCTAssertTrue(provider.waitForExistence(timeout: 8))
+        provider.tap()
+        let key = web.secureTextFields.firstMatch
+        XCTAssertTrue(key.waitForExistence(timeout: 8))
     }
 
     func testLingoMageLibrary() throws {

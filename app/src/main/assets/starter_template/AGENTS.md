@@ -217,8 +217,8 @@ The `js/bridge.js` wrapper exposes asynchronous AI methods: `ai.providers()`, `a
 updates (`updates`). The host owns provider credentials, routing, model requests, notification
 settings, and completed response text. Subapps expose host-managed AI
 providers, theme sync, notifications, cross-platform JSON data backup, permissions, and update
-review inside their own Settings UI through `hostSettings` and `updates`, with `ai.openSettings()` as
-the fallback on older hosts. When the host supports `ai.services`, the subapp draws its own AI services UI
+review inside their own Settings UI through `hostSettings` and `updates`; every subapp draws its own
+settings, and `ai.openSettings()` is only the fallback on older hosts. When the host supports `ai.services`, the subapp draws its own AI services UI
 (list, toggles, model selection, disconnect) and the host only shows a native credential sheet for `connect()`;
 App² itself has no screen for adding or removing AI services. AI services are strictly isolated per subapp; subapps never
 see or use another subapp's connections, and receive model choices and completed response text only. AI requests

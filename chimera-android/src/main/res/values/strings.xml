@@ -1,5 +1,4 @@
 <resources>
-    <string name="chimera_settings_button">Settings</string>
     <string name="chimera_settings_title">Settings</string>
     <string name="chimera_settings_shortcut_short">Settings</string>
     <string name="chimera_settings_shortcut_long">App settings</string>

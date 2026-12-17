@@ -3,6 +3,7 @@
 
 import * as store from './store.js';
 import * as bridge from './bridge.js';
+import { createBackupDialog } from './backup.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -17,6 +18,15 @@ const PROMPTS = [
 let pendingPhoto = null;   // filename of a photo saved but not yet attached to a note
 let toastTimer = null;
 let onToastExpire = null;
+
+const backupDialog = createBackupDialog({
+  hostSettings: bridge.hostSettings,
+  toast: (message) => toast(message),
+  classes: {
+    dialog: 'picker-sheet', body: 'picker-panel', actions: 'sheet-actions',
+    primary: 'btn btn-primary', secondary: 'btn btn-ghost', danger: 'btn btn-danger'
+  }
+});
 
 // --- Toast (replaces alert/confirm — see AGENTS.md §4) ---
 
@@ -530,6 +540,26 @@ function openProvider(id) {
   return open.catch((err) => toast(err.message));
 }
 
+// With ai.services this page also offers removal, which is how the user withdraws this app's AI access.
+function manageProvider(provider) {
+  if (!servicesListing) return openProvider(provider.id);
+  const dialog = $('settings-ai-manage');
+  $('settings-ai-manage-title').textContent = provider.name;
+  const change = $('settings-ai-manage-change');
+  change.textContent = provider.id === 'chatgpt' ? 'Sign in again' : 'Change key';
+  change.onclick = () => { dialog.close(); openProvider(provider.id); };
+  $('settings-ai-manage-remove').onclick = async () => {
+    dialog.close();
+    try {
+      await bridge.ai.services.disconnect(provider.id);
+    } catch (err) {
+      toast(err.message);
+    }
+    refreshHostSettings();
+  };
+  dialog.showModal();
+}
+
 export async function refreshHostSettings() {
   const aiHeader = $('settings-ai-header');
   const aiSummary = $('settings-ai-summary');
@@ -590,7 +620,7 @@ export async function refreshHostSettings() {
           state.textContent = !p.enabled ? 'Hidden' : activeChoice ? 'Active' : 'Connected';
           text.append(title, state);
           row.append(makeProviderBadge(p.id, 'settings-service-icon'), text, makeIcon('m9 6 6 6-6 6', false, 'settings-chevron'));
-          row.onclick = () => openProvider(p.id);
+          row.onclick = () => manageProvider(p);
           connectedRows.push(row);
         } else {
           const kind = p.id.startsWith('custom') ? 'custom' : p.id;
@@ -650,7 +680,9 @@ export async function refreshHostSettings() {
       }
       if (backupBtn) {
         backupBtn.hidden = !status.backup;
-        backupBtn.onclick = () => bridge.hostSettings.openBackup(currentThemePayload()).catch((err) => toast(err.message));
+        backupBtn.onclick = status.dataBackup
+          ? () => backupDialog.open()
+          : () => bridge.hostSettings.openBackup(currentThemePayload()).catch((err) => toast(err.message));
       }
       if (permBtn) {
         permBtn.hidden = !status.permissions;
@@ -714,6 +746,8 @@ export async function refreshHostSettings() {
 }
 
 export function initSettings() {
+  $('settings-ai-manage-cancel')?.addEventListener('click', () => $('settings-ai-manage').close());
+  if (bridge.hostSettings.available) backupDialog.report();
   document.querySelectorAll('[data-theme-mode]').forEach((btn) => {
     btn.onclick = () => {
       const mode = store.setTheme(btn.dataset.themeMode);

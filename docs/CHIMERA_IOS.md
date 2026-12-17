@@ -47,9 +47,17 @@ editor, GitHub installation, App Intents and executable ZIP imports. A changed p
 rebuilds the workspace in a staging directory. Existing data files survive replacement and
 the host recovers an interrupted directory swap on launch. The bridge permits writes to
 unprotected JSON, text, JPEG, PNG, WebP, MP3, M4A and WAV files. Managed resources are
-protected. Standalone disk capacity is shown only in native settings.
+protected. The bridge reports no disk capacity.
 
-Settings exports a plain JSON envelope containing the app ID, format version and the
+## Settings
+
+The host has no settings screen or button: the subapp draws settings over the `AppSettings` and
+`AppAI` bridges. The host shows only system pickers, the system notification settings, the AI
+key prompt and the AI consent prompt. `openProvider` and `openBackup` reply `unavailable`, and
+there is no `ai.openSettings`. With `ui.settingsEntry: "integrated"` (default) the app icon has a
+**Settings** quick action that sends the page `app2:open-settings`; `none` omits it.
+
+A data backup is a plain JSON envelope containing the app ID, format version and the
 manifest's JSON seed files. A restore requires the same app ID, known seed paths and
 matching top-level JSON types. It replaces only the included files after confirmation.
 It excludes credentials, native preferences, permissions, attachments and application code.
@@ -59,7 +67,8 @@ for Android transfers. Test both directions before release.
 The AI channel is available only for declared, supported providers. OpenRouter and custom
 HTTPS Chat Completions endpoints use device-only Keychain credentials. The host checks the OpenRouter key or requests the custom
 endpoint’s model list to verify the chosen connection. Inference requires separate prompt consent. Changing providers,
-credentials or paid-model access revokes consent. ChatGPT sign-in is unavailable. Requests
+credentials or paid-model access revokes consent, and removing the AI service is how the user
+withdraws it. The host adds no request rate limit. ChatGPT sign-in is unavailable. Requests
 return complete responses. Background time is limited. The active process retains an expiration
 error for a resumed page. Process termination discards the native request ledger.
 

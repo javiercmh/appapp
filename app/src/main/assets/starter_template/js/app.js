@@ -153,9 +153,10 @@ initAiDemo(bridge, store);
 ['app2:settings', 'chimera:settings', 'app2:ai:connection', 'app2:updates', 'app2:notifperm', 'app2:alarmperm'].forEach((name) => {
   addEventListener(name, () => ui.refreshHostSettings());
 });
-addEventListener('app2:open-settings', () => {
-  document.querySelector('.tab[data-pane="settings"]')?.click();
-});
+const openSettingsTab = () => document.querySelector('.tab[data-pane="settings"]')?.click();
+addEventListener('app2:open-settings', openSettingsTab);
+// The request can arrive before this module runs; the host leaves a flag for that case.
+if (window.app2OpenSettingsRequested) openSettingsTab();
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) ui.refreshHostSettings();
 });

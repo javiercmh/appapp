@@ -87,29 +87,51 @@ public enum StandaloneWorkspace {
         }
     }
 
-    public static func restore(_ data: Data, to record: SubappRecord) throws {
-        guard data.count <= maxBackupBytes, let policy = record.standalonePolicy else {
-            throw WorkspaceError.failed("Unsupported backup")
+    /// Why a chosen backup cannot be restored; `code` is what `hostSettings.chooseRestore()` reports.
+    public struct BackupError: Error, Equatable {
+        public let code: String
+        public let message: String
+    }
+
+    /// Whether the app has JSON data to back up.
+    public static func canBackup(_ record: SubappRecord) -> Bool {
+        record.standalonePolicy?.seeds.contains { $0.hasSuffix(".json") } == true
+    }
+
+    /// Checks a backup without changing anything; returns how many files a restore would write.
+    @discardableResult
+    public static func inspect(_ data: Data, for record: SubappRecord) throws -> Int {
+        try validated(data, for: record).count
+    }
+
+    private static func validated(_ data: Data, for record: SubappRecord) throws -> [String: String] {
+        guard data.count <= maxBackupBytes else { throw BackupError(code: "too_large", message: "The backup is too large.") }
+        guard let policy = record.standalonePolicy else { throw BackupError(code: "unavailable", message: "Data backup is unavailable for this app.") }
+        guard let backup = try? JSONDecoder().decode(Backup.self, from: data) else {
+            throw BackupError(code: "invalid_file", message: "This is not a data backup.")
         }
-        let backup = try JSONDecoder().decode(Backup.self, from: data)
-        guard backup.format == 1, backup.appID == policy.appID, !backup.files.isEmpty,
-              Set(backup.files.keys).isSubset(of: policy.seeds) else {
-            throw WorkspaceError.failed("This backup is not compatible with this app")
-        }
+        guard backup.format == 1 else { throw BackupError(code: "unsupported_format", message: "This backup format is not supported.") }
+        guard backup.appID == policy.appID else { throw BackupError(code: "wrong_app", message: "This backup belongs to another app.") }
+        guard !backup.files.isEmpty else { throw BackupError(code: "empty", message: "The backup has no data.") }
         let defaults = WorkspaceFiles(root: policy.payload)
         for (path, text) in backup.files {
-            guard path.hasSuffix(".json"), policy.allows(path), text.utf8.count <= BridgeFileLimits.maxTextBytes,
+            guard policy.seeds.contains(path), path.hasSuffix(".json"), policy.allows(path), text.utf8.count <= BridgeFileLimits.maxTextBytes,
                   let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
                   let existing = try? JSONSerialization.jsonObject(with: defaults.readBytes(path)),
                   (object is [Any]) == (existing is [Any]) else {
-                throw WorkspaceError.failed("Invalid backup data for \(path)")
+                throw BackupError(code: "invalid_file", message: "Invalid backup data for \(path)")
             }
         }
+        return backup.files
+    }
+
+    public static func restore(_ data: Data, to record: SubappRecord) throws {
+        let chosen = try validated(data, for: record)
         try WorkspaceOperations.shared.run(record.workspace) {
             try WorkspaceOperations.replace(record.workspace) { staged in
                 try WorkspaceFiles.copyTree(from: record.workspace, to: staged)
                 let files = WorkspaceFiles(root: staged)
-                for (path, text) in backup.files { try files.writeText(path, text) }
+                for (path, text) in chosen { try files.writeText(path, text) }
             }
         }
     }

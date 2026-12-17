@@ -86,7 +86,7 @@ Run only one virtual device at a time (Android emulator or iOS Simulator) on the
 | Permissions: OS notification authorization only; consent before sending content to AI | Done |
 | Notifications and scheduled reminders | Done (UserNotifications) |
 | Share, Save as, text to speech, translation sheet | Done |
-| AI: OpenRouter and custom endpoint, sessions, rate limit, consent | Done |
+| AI: OpenRouter and custom endpoint, sessions, consent | Done |
 | AI: ChatGPT sign-in | Not yet |
 | Native GitHub updates (`app2Update`, `window.AppUpdates`) | Not yet |
 | App icon crop editor | Not yet |

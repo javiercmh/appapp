@@ -747,8 +747,6 @@ export const selectionMenu = {
 // Features available in this document, independent of host version numbering.
 export const host = {
   capabilities: () => ({
-    ai: Boolean(window.AppAI),
-    settings: Boolean(window.AppSettings),
     storage: Boolean(window.AndroidStorage || window.AndroidMemory),
     notifications: typeof window.AndroidStorage?.requestNotificationPermission === 'function',
     exactAlarms: typeof window.AndroidStorage?.openExactAlarmSettings === 'function',

@@ -109,11 +109,12 @@
           ]
         },
         "settingsEntry": {
+          "description": "integrated (default): the app icon offers a Settings shortcut to the app's own settings; none: no shortcut. menu and button are deprecated aliases of integrated.",
           "enum": [
             "integrated",
+            "none",
             "menu",
-            "button",
-            "none"
+            "button"
           ]
         }
       }

@@ -170,7 +170,7 @@ export function initAiDemo(bridge, store) {
     for (const effort of model?.reasoningLevels || []) effortSelect.add(new Option(effort, effort));
     $('ai-reasoning-field').hidden = !model?.reasoningLevels?.length;
   }
-  // Hosts that support it open Settings → AI over this app; older hosts only get the status text.
+  // "Set up AI" goes to this app's own Settings tab, or to the host's screen on hosts without ai.services.
   let canOpenSettings = false;
   const renderSetup = (state) => {
     $('ai-setup').hidden = !canOpenSettings || state.connected || state.loading || state.storageError;
@@ -213,8 +213,16 @@ export function initAiDemo(bridge, store) {
   $('ai-generate').onclick = () => session.generate(modelSelect.value, effortSelect.value);
   $('ai-cancel').onclick = () => session.cancel();
   $('ai-retry-save').onclick = () => session.retrySaving();
-  $('ai-setup').onclick = () => bridge.ai.openSettings().catch((error) => { $('ai-status').textContent = error.message; });
-  bridge.ai.settingsSupported?.().then((supported) => { canOpenSettings = supported; renderSetup(session.state); }, () => {});
+  let ownSettings = false;
+  $('ai-setup').onclick = () => {
+    if (ownSettings) document.querySelector('.tab[data-pane="settings"]')?.click();
+    else bridge.ai.openSettings().catch((error) => { $('ai-status').textContent = error.message; });
+  };
+  Promise.resolve(bridge.ai.services?.supported()).then(async (supported) => {
+    ownSettings = !!supported;
+    canOpenSettings = ownSettings || !!(await bridge.ai.settingsSupported?.());
+    renderSetup(session.state);
+  }).catch(() => {});
   addEventListener('app2:ai:connection', () => session.refresh());
   addEventListener('app2:ai:status', (event) => {
     if (event.detail.id === session.state.pending?.id) session.resume();

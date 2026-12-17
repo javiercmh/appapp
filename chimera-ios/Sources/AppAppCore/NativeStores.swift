@@ -97,11 +97,6 @@ public final class HostSettings: @unchecked Sendable {
         set { store.update { $0["maxHistorySnapshots"] = newValue } }
     }
 
-    public var aiStartLimitPerMinute: Int {
-        get { store.value("aiStartLimit") as? Int ?? 6 }
-        set { store.update { $0["aiStartLimit"] = newValue } }
-    }
-
     public var aiExposure: String {
         get { store.value("aiExposure") as? String ?? "chatgpt" }
         set { store.update { $0["aiExposure"] = newValue } }
@@ -110,6 +105,16 @@ public final class HostSettings: @unchecked Sendable {
     public var openRouterAllowPaid: Bool {
         get { store.value("openRouterAllowPaid") as? Bool ?? false }
         set { store.update { $0["openRouterAllowPaid"] = newValue } }
+    }
+
+    public var disabledAIProviders: Set<String> {
+        get { Set(store.value("aiDisabled") as? [String] ?? []) }
+        set { store.update { $0["aiDisabled"] = newValue.sorted() } }
+    }
+
+    public func allowedAIModels(_ providerId: String) -> [String]? { store.value("aiModels.\(providerId)") as? [String] }
+    public func setAllowedAIModels(_ providerId: String, _ models: [String]?) {
+        store.update { $0["aiModels.\(providerId)"] = models }
     }
 
     public func string(_ key: String) -> String? { store.value(key) as? String }

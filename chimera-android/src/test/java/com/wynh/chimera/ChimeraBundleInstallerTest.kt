@@ -51,7 +51,7 @@ class ChimeraBundleInstallerTest {
 
             aiProviders = listOf("chatgpt", "openrouter"),
             orientation = "any",
-            settingsEntry = "menu",
+            settingsEntry = "integrated",
             files = assets.keys.sorted()
         )
         var firstInstallCount = 0
@@ -107,7 +107,7 @@ class ChimeraBundleInstallerTest {
 
             aiProviders = listOf("openrouter"),
             orientation = "any",
-            settingsEntry = "menu",
+            settingsEntry = "integrated",
             files = v1Assets.keys.sorted()
         )
         val record = ChimeraBundleInstaller.ensureInstalled(
@@ -159,7 +159,7 @@ class ChimeraBundleInstallerTest {
 
         aiProviders = listOf("openrouter"),
         orientation = "any",
-        settingsEntry = "menu",
+        settingsEntry = "integrated",
         files = assets.keys.sorted()
     )
 

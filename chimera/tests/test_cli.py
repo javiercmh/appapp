@@ -166,7 +166,7 @@ class IosTest(unittest.TestCase):
         host = api["read_object"](project / "HostConfig.json")
         self.assertEqual(host["identity"]["name"], "Starter // $Demo")
         self.assertEqual(host["appId"], "com.example.starter-demo")
-        self.assertEqual(host["ui"], {"orientation": "landscape", "settingsEntry": "button"})
+        self.assertEqual(host["ui"], {"orientation": "landscape", "settingsEntry": "integrated"})
         self.assertNotIn("signing", host)
         identity = (project / "Identity.xcconfig").read_text(encoding="utf-8")
         self.assertIn("CHIMERA_NAME = Starter $(CHIMERA_SLASH)$(CHIMERA_SLASH) $(CHIMERA_DOLLAR)Demo$()\n", identity)

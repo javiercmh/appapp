@@ -16,8 +16,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var record: SubappRecord?
     @Published private(set) var launchError: String?
     @Published var dialogScheme: ColorScheme?
-    var settingsSection: String?
-    @Published var showSettings = false
     let root: URL
     let settings: HostSettings
     let grants: SubappGrants
@@ -28,6 +26,15 @@ final class AppModel: ObservableObject {
     private var opening = false
     var providers: [String] { ai.providers.map(\.id) }
     var aiAvailable: Bool { !providers.isEmpty }
+    var dialogStyle: UIUserInterfaceStyle { dialogScheme == .dark ? .dark : dialogScheme == .light ? .light : .unspecified }
+    private(set) lazy var services = AIServiceList(
+        engine: ai, store: aiCredentials,
+        verify: { [aiCredentials] provider, key, url in
+            if provider == "custom" { _ = try await CustomEndpointProvider(credentials: aiCredentials).verify(base: url ?? "", key: key) }
+            else { try await OpenRouterProvider(credentials: aiCredentials).verify(key: key) }
+        },
+        revokeConsent: { [unowned self] in revokeAI() },
+        changed: { [unowned self] in connectionChanged() })
     var name: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "App" }
 
     init() {
@@ -54,7 +61,6 @@ final class AppModel: ObservableObject {
             NotificationCenter.default.post(name: .aiFinished, object: nil, userInfo: ["id": id])
         }
         notifications.displayName = { [weak self] _ in self?.name ?? "This app" }
-        notifications.onOpen = { [weak self] _ in self?.showSettings = false }
         notifications.presenter = {
             let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             var top = scenes.first { $0.activationState == .foregroundActive }?.keyWindow?.rootViewController
@@ -78,12 +84,9 @@ final class AppModel: ObservableObject {
             let installed = try await Task.detached {
                 try StandaloneWorkspace.open(payload: payload, root: root)
             }.value
-            if !providers.contains(settings.aiExposure) {
-                grants.set(installed.id, .ai, false)
-                guard !grants.isGranted(installed.id, .ai) else { throw CocoaError(.fileWriteUnknown) }
-                if let first = providers.first { settings.aiExposure = first }
-            }
             record = installed
+            services.refreshExposure()
+            UIApplication.shared.shortcutItems = config.ui?.settingsEntry == "none" ? [] : [SettingsShortcut.item]
             notifications.refreshAuthorization()
         } catch {
             launchError = error.localizedDescription
@@ -105,6 +108,7 @@ final class AppModel: ObservableObject {
 
 @main
 struct StandaloneApp: App {
+    @UIApplicationDelegateAdaptor(StandaloneDelegate.self) private var delegate
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var phase
 
@@ -136,35 +140,10 @@ struct StandaloneApp: App {
 private struct StandaloneScreen: View {
     @ObservedObject var model: AppModel
     let record: SubappRecord
-    @State private var revision = 0
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !["none", "integrated"].contains(model.config?.ui?.settingsEntry ?? "menu") {
-                HStack {
-                    Spacer()
-                    Button { model.showSettings = true } label: {
-                        Image(systemName: "gearshape").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("App settings")
-                    .accessibilityIdentifier("standalone_settings")
-                }
-                .padding(.horizontal, 4)
-                .background(.bar)
-            }
-            StandaloneRuntime(record: record, model: model)
-                .id(revision)
-                .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
-        }
-        .sheet(isPresented: $model.showSettings, onDismiss: {
-            model.settingsSection = nil
-            model.connectionChanged()
-        }) {
-            StandaloneSettings(model: model, record: record) {
-                revision += 1
-            }
-            .preferredColorScheme(model.dialogScheme)
-        }
+        StandaloneRuntime(record: record, model: model)
+            .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
     }
 }
 

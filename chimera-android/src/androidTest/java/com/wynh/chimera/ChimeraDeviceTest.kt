@@ -67,23 +67,15 @@ class ChimeraDeviceTest {
     }
 
     @Test
-    fun settingsIntentOpensConfiguredEntry() {
+    fun settingsIntentAsksThePageForItsSettings() {
         val context = instrumentation.targetContext
         val intent = Intent(context, ChimeraMainActivity::class.java)
             .putExtra(ChimeraMainActivity.EXTRA_OPEN_SETTINGS, true)
 
         ActivityScenario.launch<ChimeraMainActivity>(intent).use { scenario ->
-            if (ChimeraConfig.load(context).settingsEntry == "integrated") {
-                lateinit var web: WebView
-                scenario.onActivity { activity ->
-                    web = activity.webView!!
-                    assertFalse(activity.findViewById<android.view.View>(R.id.chimera_btn_settings).isShown)
-                }
-                assertEquals("true", await(web, "Boolean(window.AppSettings && window.chimeraSettingsRequested)"))
-                return@use
-            }
-            // Other entries only dispatch the settings event to the page; there is no native settings dialog any more.
-            scenario.onActivity { assertTrue(it.webView != null) }
+            lateinit var web: WebView
+            scenario.onActivity { web = it.webView!! }
+            assertEquals("true", await(web, "Boolean(window.AppSettings && window.chimeraSettingsRequested)"))
         }
     }
 }

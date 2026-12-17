@@ -259,6 +259,18 @@ await speech.stop();</pre>
       <p id="settings-updates-note" class="muted">Opens native App² update review without leaving this app.</p>
     </div>
 
+    <dialog id="settings-ai-manage" class="picker-sheet" aria-labelledby="settings-ai-manage-title">
+      <div class="picker-panel">
+        <h2 id="settings-ai-manage-title">AI service</h2>
+        <p>Removing a service also withdraws this app’s permission to use AI through it.</p>
+        <div class="sheet-actions">
+          <button type="button" id="settings-ai-manage-cancel" class="btn btn-ghost">Cancel</button>
+          <button type="button" id="settings-ai-manage-change" class="btn btn-ghost">Change key</button>
+          <button type="button" id="settings-ai-manage-remove" class="btn btn-danger">Remove</button>
+        </div>
+      </div>
+    </dialog>
+
     <dialog id="settings-ai-picker" class="picker-sheet" aria-labelledby="settings-ai-picker-title">
       <div class="picker-panel">
         <div class="picker-head">

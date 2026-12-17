@@ -1,12 +1,9 @@
 package com.wynh.chimera
 
 import android.content.Context
-import androidx.webkit.WebViewFeature
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
-import android.view.ViewGroup
-import android.widget.ImageButton
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.VisibleForTesting
@@ -53,15 +50,7 @@ class ChimeraMainActivity : RuntimeActivity() {
         setContentView(R.layout.activity_chimera_main)
         val root = findViewById<View>(R.id.chimera_root)
         val web = findViewById<SelectionAwareWebView>(R.id.chimera_web_view)
-        val settingsButton = findViewById<ImageButton>(R.id.chimera_btn_settings)
         webView = web
-
-        settingsButton.visibility = if (config.settingsEntry == "menu" || config.settingsEntry == "button") {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
-        settingsButton.setOnClickListener { openSettings() }
 
         ChimeraUpdateHooks.onLaunch(this, record, config.name, root as android.widget.FrameLayout)
         WorkspaceOperationUi.bind(this)
@@ -69,17 +58,11 @@ class ChimeraMainActivity : RuntimeActivity() {
         updateTaskAppearance(manager)
         SubappSessionRegistry.register(record.id, this)
 
-        val baseMargin = (8 * resources.displayMetrics.density).toInt()
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
             val density = resources.displayMetrics.density
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             web.evaluateJavascript(insetsScript(insets.top / density, insets.right / density,
                 insets.bottom / density, insets.left / density, windowInsets.isVisible(WindowInsetsCompat.Type.ime())), null)
-            (settingsButton.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
-                lp.topMargin = insets.top + baseMargin
-                lp.marginEnd = insets.right + baseMargin
-                settingsButton.layoutParams = lp
-            }
             windowInsets
         }
 
@@ -90,34 +73,22 @@ class ChimeraMainActivity : RuntimeActivity() {
             }
             ViewCompat.requestApplyInsets(root)
         }
-        if (config.settingsEntry == "integrated" &&
-            !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-        ) {
-            settingsButton.visibility = View.VISIBLE
-        }
         loadRuntime(web, record, manager)
 
-        if (shouldOpenSettings(intent)) {
-            if (config.settingsEntry == "integrated" && settingsButton.visibility == View.GONE) pendingSettings = true
-            else root.post { openSettings() }
-        }
+        if (shouldOpenSettings(intent)) pendingSettings = true
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (shouldOpenSettings(intent)) {
-            if (config.settingsEntry == "integrated" && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-                showIntegratedSettings()
-            } else openSettings()
-        }
+        if (shouldOpenSettings(intent)) showIntegratedSettings()
     }
 
+    /** Settings belong to the app's own page: ask it to show them. */
     private fun showIntegratedSettings() {
         webView?.evaluateJavascript(
             "window.app2OpenSettingsRequested=true;window.chimeraSettingsRequested=true;" +
-                "window.dispatchEvent(new Event('app2:open-settings'));" +
-                "window.dispatchEvent(new Event('lingomage:services'));",
+                "window.dispatchEvent(new Event('app2:open-settings'));",
             null
         )
     }
@@ -127,11 +98,12 @@ class ChimeraMainActivity : RuntimeActivity() {
 
     override val runtimeThemeResource get() = R.style.Theme_Chimera
 
-    /** Settings belong to the app's own page: ask it to show them. */
-    private fun openSettings() = showIntegratedSettings()
-
     private fun registerSettingsShortcut() {
         runCatching {
+            if (config.settingsEntry == "none") {
+                ShortcutManagerCompat.removeAllDynamicShortcuts(this)
+                return
+            }
             val shortcut = ShortcutInfoCompat.Builder(this, "chimera_settings")
                 .setShortLabel(getString(R.string.chimera_settings_shortcut_short))
                 .setLongLabel(getString(R.string.chimera_settings_shortcut_long))

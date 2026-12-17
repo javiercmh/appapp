@@ -102,7 +102,7 @@ Move the build path into App². Retire the separate repo after replacement build
 - **Reusable workflow**: `appapp/.github/workflows/chimera.yml` (`workflow_call`) builds from the pinned revisions.
   - On a `v*` tag: build a signed GitHub chimera and a store bundle (AAB), then attach both to the subapp's release.
   - On a `chimera-dev-*` tag: build the Dev chimera.
-- **`chimera.json`** keeps only the build-time facts: identity (application ID, bundle ID, name, icon), AI provider list, orientation, settings entry and signing reference.
+- **`chimera.json`** keeps only the build-time facts: identity (application ID, bundle ID, name, icon), AI provider list, orientation, settings entry (`integrated` or `none`; subapps draw their own settings) and signing reference.
 - **Done (code):** the separate `chimera` repo is retired. Its Android and iOS build code now lives in `appapp/chimera`, `appapp/chimera-android` and `appapp/chimera-ios`; its `dev` branch holds only a README pointing here. **Pending (owner):** archive `javiercmh/chimera` on GitHub.
 
 ### 5. Two chimera flavors (`chimera-android`)
@@ -126,7 +126,7 @@ Move the build path into App². Retire the separate repo after replacement build
 - **Migration for current App² end users** (in the same release): no need for explicit guidance. They can already export their data and restore it from the chimera that supports it through the existing `chooseRestore`/`applyRestore`. AI credentials are not transferred; the chimera asks the user to connect again.
 
 ### 7. iOS in the same repo
-**Done**, with one deviation: iOS keeps a consent prompt before content is sent to a third-party AI provider (App Store guideline 5.1.2). Parity tests cover storage and notifications; AI, sharing and Save as are not automated on iOS.
+**Done**, with one deviation: iOS keeps a consent prompt before content is sent to a third-party AI provider (App Store guideline 5.1.2), withdrawn by removing the AI service. iOS has no host settings screens. Parity tests cover storage and notifications; AI, sharing and Save as are not automated on iOS.
 
 - **Done:** `chimera/ios` (`AppAppCore`, `AppAppRuntime`, the library prototype and the standalone target) moved to `appapp/chimera-ios`, with the guide in [CHIMERA_IOS.md](CHIMERA_IOS.md). `./chimera/chimera build --platform ios` uses it directly from the same App² checkout, with no submodule or pinned version.
 - Keep one bridge contract and level for both platforms.

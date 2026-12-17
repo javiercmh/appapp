@@ -24,8 +24,7 @@ private final class LingoMageAIChannel: RuntimeChannel {
               let id = request["id"] as? String, let action = request["action"] as? String else { return }
         let data: Any
         switch action {
-        case "capabilities": data = ["sessions": 1, "idle": "visible", "maxOutputUnits": 1000, "settings": ["ai"]]
-        case "openSettings": data = true
+        case "capabilities": data = ["sessions": 1, "idle": "visible", "maxOutputUnits": 1000, "services": 2]
         case "providers": data = ["providers": [["id": "openrouter", "name": "OpenRouter", "connected": true]]]
         case "models": data = ["models": [["id": "test-model", "name": "Test model", "reasoningLevels": []]]]
         case "start": data = "request-smoke-1"
@@ -91,8 +90,7 @@ private final class LingoMageAIChannel: RuntimeChannel {
         #expect(try await waitFor(session, "import('./js/bridge.js').then(b => b.isNative)") as? Bool == true)
         #expect(try await session.evaluate("typeof window.AndroidStorage.writeFile") as? String == "function")
 
-        #expect(try await waitFor(session, "import('./js/bridge.js').then(b => b.ai.settingsSupported())") as? Bool == true)
-        #expect(try await waitFor(session, "import('./js/bridge.js').then(b => b.ai.openSettings())") as? Bool == true)
+        #expect(try await waitFor(session, "import('./js/bridge.js').then(b => b.ai.services.supported())") as? Bool == true)
         // AI parity: providers/capabilities, request start and persisted result use AppAI messages.
         #expect(try await waitFor(session, "import('./js/bridge.js').then(async b => (await b.ai.providers()).providers[0].id)") as? String == "openrouter")
         #expect(try await waitFor(session, "import('./js/bridge.js').then(async b => (await b.ai.models('openrouter')).models[0].id)") as? String == "test-model")

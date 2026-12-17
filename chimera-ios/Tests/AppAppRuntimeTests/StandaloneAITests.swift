@@ -8,7 +8,6 @@ private final class FixtureCredentials: AICredentials {
     let allowPaidOpenRouter = false
     let customBaseURL: String? = "https://example.invalid/v1"
     let customKey: String? = "fixture"
-    let startLimitPerMinute = 2
 }
 
 private final class FixtureProvider: AIProvider {

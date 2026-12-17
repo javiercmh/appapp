@@ -12,7 +12,8 @@ final class KeychainCredentials: AICredentials {
 
     var exposure: String { settings.aiExposure }
     var allowPaidOpenRouter: Bool { settings.openRouterAllowPaid }
-    var startLimitPerMinute: Int { settings.aiStartLimitPerMinute }
+    var disabledProviders: Set<String> { settings.disabledAIProviders }
+    func allowedModels(_ providerId: String) -> [String]? { settings.allowedAIModels(providerId) }
     var openRouterKey: String? { Self.read("openrouter") }
     #if CHIMERA_STANDALONE
     private var connection: [String: String]? {
@@ -51,6 +52,22 @@ final class KeychainCredentials: AICredentials {
         return SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil) == errSecSuccess
     }
 }
+
+#if CHIMERA_STANDALONE
+extension KeychainCredentials: AIServiceStore {
+    func saveKey(_ key: String, url: String?, provider: String) -> Bool {
+        guard provider == "custom" else { return Self.write("openrouter", key) }
+        guard let url, let value = try? JSONEncoder().encode(["url": url, "key": key]) else { return false }
+        return Self.write("customConnection", String(decoding: value, as: UTF8.self))
+    }
+
+    func removeKey(_ provider: String) -> Bool { Self.write(provider == "custom" ? "customConnection" : "openrouter", nil) }
+    func setAllowPaid(_ allow: Bool) { settings.openRouterAllowPaid = allow }
+    func setExposure(_ exposure: String) { settings.aiExposure = exposure }
+    func setDisabledProviders(_ providers: Set<String>) { settings.disabledAIProviders = providers }
+    func setAllowedModels(_ models: [String]?, provider: String) { settings.setAllowedAIModels(provider, models) }
+}
+#endif
 
 extension Notification.Name {
     static let aiFinished = Notification.Name("app2.ai.finished")
@@ -118,16 +135,13 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
         case "capabilities":
             var features: [String: Any] = ["sessions": 1, "idle": "visible", "maxOutputUnits": AIEngine.maxOutputUnits]
             #if CHIMERA_STANDALONE
-            features["settings"] = ["ai"]
+            features["services"] = 2
             #endif
             respond(reply, id, "result", features)
         #if CHIMERA_STANDALONE
-        case "openSettings":
-            guard UIApplication.shared.applicationState == .active, presenter?.view.window != nil else {
-                fail(reply, id, "not_visible", "Open the app to change settings."); return
-            }
-            model.showSettings = true
-            respond(reply, id, "result", true)
+        case "servicesList", "servicesConnect", "servicesSetEnabled", "servicesSetModels", "servicesAllowPaid",
+             "servicesDisconnect", "servicesModels", "servicesSaveKey":
+            services(action, id: id, data: data, reply: reply)
         #endif
         case "start", "beginSession":
             for key in ["title", "body", "sessionId"] where data[key] != nil && !(data[key] is String) && !(data[key] is NSNull) {
@@ -186,6 +200,89 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
         }
     }
 
+    #if CHIMERA_STANDALONE
+    private func services(_ action: String, id: String, data: [String: Any], reply: @escaping (String) -> Void) {
+        let list = model.services
+        let providerId = data["providerId"] as? String ?? ""
+        let done = { self.respond(reply, id, "result", true) }
+        Task {
+            do {
+                switch action {
+                case "servicesList":
+                    respond(reply, id, "result", list.list())
+                case "servicesConnect":
+                    try connect(try list.resolve(providerId))
+                    done()
+                case "servicesSaveKey":
+                    let saved = try await list.saveKey(providerId, key: data["key"] as? String ?? "", url: data["url"] as? String)
+                    respond(reply, id, "result", ["providerId": saved])
+                case "servicesSetEnabled":
+                    guard let enabled = data["enabled"] as? Bool else { throw AIFailure("invalid_request", "Invalid request.") }
+                    try list.setEnabled(providerId, enabled)
+                    done()
+                case "servicesSetModels":
+                    let models = data["models"] as? [String]
+                    guard models != nil || data["models"] is NSNull, (models?.count ?? 0) <= 2000 else {
+                        throw AIFailure("invalid_request", "Invalid request.")
+                    }
+                    try list.setModels(providerId, models)
+                    done()
+                case "servicesAllowPaid":
+                    guard let allow = data["allow"] as? Bool else { throw AIFailure("invalid_request", "Invalid request.") }
+                    try list.setAllowPaid(allow)
+                    done()
+                case "servicesDisconnect":
+                    try list.disconnect(providerId)
+                    done()
+                default:
+                    let models = try await list.models(providerId)
+                    respond(reply, id, "result", ["models": models.map { ["id": $0.id, "name": $0.name, "reasoningLevels": $0.reasoningLevels] }])
+                }
+            } catch let failure as AIFailure {
+                fail(reply, id, failure.code, failure.message)
+            } catch {
+                fail(reply, id, "service", "Could not update AI services.")
+            }
+        }
+    }
+
+    /// The key is typed in a native field, so it never passes through the page.
+    private func connect(_ provider: String, problem: String? = nil) throws {
+        guard UIApplication.shared.applicationState == .active, let presenter, presenter.view.window != nil else {
+            throw AIFailure("not_visible", "Open the app to change settings.")
+        }
+        guard presenter.presentedViewController == nil else { throw AIFailure("busy", "Another window is open.") }
+        let custom = provider == "custom"
+        let alert = UIAlertController(title: custom ? "Custom endpoint" : "OpenRouter",
+                                      message: problem ?? "The key is stored in this device’s Keychain.", preferredStyle: .alert)
+        if custom {
+            alert.addTextField { [model] field in
+                field.placeholder = "https://host/v1"
+                field.text = model.aiCredentials.customBaseURL
+                field.keyboardType = .URL
+                field.autocapitalizationType = .none
+                field.autocorrectionType = .no
+            }
+        }
+        alert.addTextField { field in
+            field.placeholder = "API key"
+            field.isSecureTextEntry = true
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Verify and connect", style: .default) { [weak self, weak alert] _ in
+            let fields = alert?.textFields ?? []
+            let url = custom ? fields.first?.text : nil, key = fields.last?.text ?? ""
+            Task { @MainActor in
+                guard let self else { return }
+                do { _ = try await self.model.services.saveKey(provider, key: key, url: url) }
+                catch { try? self.connect(provider, problem: (error as? AIFailure)?.message ?? "Couldn’t verify this connection.") }
+            }
+        })
+        alert.overrideUserInterfaceStyle = model.dialogStyle
+        presenter.present(alert, animated: true)
+    }
+    #endif
+
     /// One native disclosure at a time; nothing is sent before Allow.
     private func ask(_ completion: @escaping (Bool) -> Void) {
         guard !prompting, let presenter, presenter.view.window != nil else { completion(false); return }
@@ -195,7 +292,7 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
         let cost = engine.exposure == "openrouter" ? (model.settings.openRouterAllowPaid ? "Requests can spend OpenRouter credits." : "Only free OpenRouter models are enabled.")
             : engine.exposure == "custom" ? "Requests use your endpoint's own billing." : "Requests consume your plan usage or credits."
         let alert = UIAlertController(title: "Allow AI for \(name)?",
-                                      message: "\(name) will send your prompts, selected text, story context and instructions to \(provider), using the account connected in AI settings.\n\n\(cost)\n\nYou can revoke this in the app’s settings.",
+                                      message: "\(name) will send your prompts, selected text, story context and instructions to \(provider), using the account connected in AI settings.\n\n\(cost)\n\nRemoving the AI service withdraws this permission.",
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Don't allow", style: .cancel) { [weak self] _ in self?.prompting = false; completion(false) })
         alert.addAction(UIAlertAction(title: "Allow", style: .default) { [weak self] _ in self?.prompting = false; completion(true) })
@@ -248,7 +345,6 @@ struct AISettingsSection: View {
     @State private var customURL = ""
     @State private var customKey = ""
     @State private var allowPaid = false
-    @State private var limit = 6
     @State private var status: String?
     @State private var verifying = false
 
@@ -268,8 +364,6 @@ struct AISettingsSection: View {
             TextField("Custom endpoint (https://host/v1)", text: $customURL).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
             SecureField("Custom endpoint API key", text: $customKey).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button(verifying ? "Verifying…" : "Verify and save custom endpoint") { verifyCustom() }.disabled(verifying || customURL.isEmpty || customKey.isEmpty)
-            Stepper(limit == 0 ? "No start limit" : "\(limit) starts per app per minute", value: $limit, in: 0...60)
-                .onChange(of: limit) { _, value in model.settings.aiStartLimitPerMinute = value }
             if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
         } header: { Text("AI") } footer: {
             Text("Keys are stored in this iPhone's Keychain and never in a subapp. ChatGPT sign-in is not available in this build yet.")
@@ -280,7 +374,6 @@ struct AISettingsSection: View {
             customURL = model.settings.string("customBaseURL") ?? ""
             customKey = KeychainCredentials.read("custom") ?? ""
             allowPaid = model.settings.openRouterAllowPaid
-            limit = model.settings.aiStartLimitPerMinute
         }
     }
 

@@ -29,7 +29,14 @@ public protocol AICredentials: AnyObject {
     var allowPaidOpenRouter: Bool { get }
     var customBaseURL: String? { get }
     var customKey: String? { get }
-    var startLimitPerMinute: Int { get }
+    /// Providers the user switched off for the app, and the models they limited one to (nil: all).
+    var disabledProviders: Set<String> { get }
+    func allowedModels(_ providerId: String) -> [String]?
+}
+
+public extension AICredentials {
+    var disabledProviders: Set<String> { [] }
+    func allowedModels(_ providerId: String) -> [String]? { nil }
 }
 
 /// One request ledger for every subapp, like Android's `AppAiManager`: requests are bound to the
@@ -50,7 +57,6 @@ public final class AIEngine {
     public let providers: [AIProvider]
     public let credentials: AICredentials
     public private(set) var requests: [String: Request] = [:]
-    private var starts: [String: [Date]] = [:]
     private var sessions: [String: (appId: String, ended: String?)] = [:]
     /// Called when a request finishes, so pages and notifications can update.
     public var onFinished: ((String, Request) -> Void)?
@@ -63,8 +69,16 @@ public final class AIEngine {
 
     public var exposure: String { credentials.exposure }
 
+    /// Connected providers the user left switched on.
+    var enabled: [AIProvider] { providers.filter { $0.connected && !credentials.disabledProviders.contains($0.id) } }
+
+    private func allowed(_ providerId: String, _ models: [AIModel]) -> [AIModel] {
+        guard let chosen = credentials.allowedModels(providerId) else { return models }
+        return models.filter { chosen.contains($0.id) }
+    }
+
     public func exposed() -> [String: Any] {
-        if exposure == "combined" { return ["id": "combined", "name": "App² AI", "connected": providers.contains { $0.connected }] }
+        if exposure == "combined" { return ["id": "combined", "name": "App² AI", "connected": !enabled.isEmpty] }
         guard let provider = providers.first(where: { $0.id == exposure }) else { return ["id": exposure, "name": exposure, "connected": false] }
         return ["id": provider.id, "name": provider.name, "connected": provider.connected]
     }
@@ -83,13 +97,13 @@ public final class AIEngine {
         if providerId != "combined" {
             guard let provider = providers.first(where: { $0.id == providerId }) else { throw AIFailure("provider", "Unsupported provider.") }
             guard provider.connected else { throw AIFailure("authentication", "Connect \(provider.name) in AI settings.") }
-            return try await provider.models()
+            return allowed(providerId, try await provider.models())
         }
-        let connected = providers.filter(\.connected)
+        let connected = enabled
         guard !connected.isEmpty else { throw AIFailure("authentication", "Connect an AI provider in AI settings.") }
         var all: [AIModel] = []
         for provider in connected {
-            all += try await provider.models().map {
+            all += allowed(provider.id, try await provider.models()).map {
                 AIModel(id: Self.combinedId(provider.id, $0.id), name: "\(provider.name) · \($0.name)", reasoningLevels: $0.reasoningLevels)
             }
         }
@@ -103,7 +117,8 @@ public final class AIEngine {
         var routed = model
         if providerId == "combined" {
             let parts = model.split(separator: ":", maxSplits: 2).map(String.init)
-            guard parts.count == 3, parts[0] == "v1", let p = providers.first(where: { $0.id == parts[1] }) else { throw invalid }
+            guard parts.count == 3, parts[0] == "v1", let p = providers.first(where: { $0.id == parts[1] }),
+                  !credentials.disabledProviders.contains(p.id) else { throw invalid }
             var base64 = parts[2].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
             while base64.count % 4 != 0 { base64 += "=" }
             guard let data = Data(base64Encoded: base64), let decoded = String(data: data, encoding: .utf8), !decoded.isEmpty,
@@ -115,18 +130,8 @@ public final class AIEngine {
         }
         guard let provider else { throw AIFailure("provider", "Unsupported provider.") }
         guard provider.connected else { throw AIFailure("authentication", "Connect \(provider.name) in AI settings.") }
+        guard credentials.allowedModels(provider.id)?.contains(routed) != false else { throw invalid }
         return (provider, routed)
-    }
-
-    func checkRate(_ appId: String) throws {
-        let limit = credentials.startLimitPerMinute
-        guard limit > 0 else { return }
-        let now = Date()
-        let recent = (starts[appId] ?? []).filter { now.timeIntervalSince($0) < 60 }
-        guard recent.count < limit else {
-            throw AIFailure("usage_limit", "This app started too many AI requests in the last minute. Wait a moment, or raise the limit in AI settings.")
-        }
-        starts[appId] = recent + [now]
     }
 
     public func beginSession(appId: String, providerId: String, model: String) throws -> String {
@@ -154,7 +159,6 @@ public final class AIEngine {
             if let ended = session.ended { throw AIFailure(ended == "session_ended" ? "session_ended" : ended, "This operation session has ended.") }
         }
         let (provider, routed) = try route(providerId, model)
-        try checkRate(appId)
         let id = "req-\(UUID().uuidString.lowercased())"
         var request = Request(appId: appId)
         request.sessionId = sessionId

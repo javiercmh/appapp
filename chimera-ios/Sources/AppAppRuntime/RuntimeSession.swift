@@ -109,6 +109,7 @@ public final class RuntimeSession: NSObject {
     }
 
     public func reload() {
+        guard webView != nil else { return }
         if webView.url?.host == SubappOrigin.host(record.id) { webView.reload() } else { load() }
     }
 
@@ -195,6 +196,10 @@ public final class RuntimeSession: NSObject {
     public func broadcast(_ json: String) {
         let script = "window.dispatchEvent(new MessageEvent('message',{data:\(JSON.quote(json)),origin:location.origin}));"
         webView?.evaluateJavaScript(script, in: nil, in: .page) { _ in }
+    }
+
+    public func requestSettings() {
+        webView?.evaluateJavaScript("window.app2OpenSettingsRequested=true;window.chimeraSettingsRequested=true;window.dispatchEvent(new Event('app2:open-settings'));", in: nil, in: .page) { _ in }
     }
 
     public func dispatch(event: String, detailJSON: String) {

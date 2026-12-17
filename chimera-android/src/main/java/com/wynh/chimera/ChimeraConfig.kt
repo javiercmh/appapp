@@ -39,7 +39,8 @@ data class ChimeraConfig(
                 minimumHostLevel = root.get("minimumHostLevel")?.asLong ?: 1L,
                 aiProviders = providers,
                 orientation = root.get("orientation")?.asString ?: "any",
-                settingsEntry = root.get("settingsEntry")?.asString ?: "menu",
+                // `menu` and `button` were the host's gear button; the page now draws its own settings.
+                settingsEntry = if (root.get("settingsEntry")?.asString == "none") "none" else "integrated",
                 files = files
             )
         }

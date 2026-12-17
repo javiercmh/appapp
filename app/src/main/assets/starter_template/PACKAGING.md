@@ -217,15 +217,18 @@ between versions add nothing. Version history covers known text formats (`.json`
 `.md` and similar), so restoring a version also restores `data/*.json` files unless the user
 restores app files only. `.jsonl` and `.log` files are not versioned and keep their current content
 on restore. Full version history and all-file ZIP export/restore live in App²; inside a subapp (and in
-Chimera standalone builds), `hostSettings.openBackup()` offers cross-platform data-only JSON backup
-covering `.json` files declared in `app2Update.seedFiles` without executable app code.
+Chimera standalone builds), your app offers cross-platform data-only JSON backup through
+`hostSettings.exportData()` / `chooseRestore()`, covering `.json` files declared in `app2Update.seedFiles`
+without executable app code. `js/backup.js` is the Starter Demo's dialog for it.
 
 ## Integrated host settings
 
 App² provides native functionality through the bridge and your app draws the interface: prefer the calls that
 return results (`exportData`, `chooseRestore`, `ai.services.saveKey`, `setPermission`, `updates.review`) over the
 host screens (`openBackup`, `openProvider`, `openPermissions`, `updates.open`), which remain as fallbacks. From level
-14 no App² screen is needed; only Android's own prompts, installer and pickers (and the ChatGPT browser sign-in) remain.
+14 no App² screen is needed; only the system's prompts, installer and pickers, the host's credential sheet for `ai.services.connect()` (and the ChatGPT browser sign-in) remain.
+
+iOS chimeras have no host settings screens at all: `openProvider()` and `openBackup()` reject with `unavailable`, `ai.settingsSupported()` is `false`, and your app draws AI services and backup itself. A chimera's Home Screen icon offers a **Settings** shortcut (Android and iOS) unless `ui.settingsEntry` is `none`: the host dispatches `app2:open-settings` and, for a cold start, also sets `window.app2OpenSettingsRequested`, so handle both. There is no host settings button.
 
 Both App² (host compatibility level 12+) and Chimera expose `window.AppSettings` via `hostSettings`
 in `js/bridge.js`, allowing each subapp to integrate host-managed settings natively into its own Settings
@@ -247,7 +250,7 @@ and permission changes also dispatch `app2:notifperm` and `app2:alarmperm`.
 
 The Starter Demo's **Settings** tab demonstrates theme sync, a minimal AI services list built on `ai.services`
 (status and Connect; LingoMage has the full version with details, model selection and Disconnect, and the
-`ai.openSettings()` fallback applies on older hosts), notifications, JSON data backup when applicable, permissions, and App updates.
+`ai.openSettings()` fallback applies on older hosts), service removal, notifications, JSON data backup when applicable, permissions, and App updates.
 
 Ordinary static browser previews use the wrapper's localStorage fallback, which is not real
 filesystem persistence and does not faithfully represent binary files or Android capabilities.
@@ -364,7 +367,7 @@ export async function generateExample() {
 
 The Starter Demo's `js/ai-demo.js` provides the complete recoverable workflow: `data/ai-demo.json` holds `pending` request metadata and one `latest` result containing its ID, provider, model, requested reasoning, prompt, timestamp and text. The request ID is the idempotency key. Save the JSON result first, then acknowledge, then clear pending metadata. A save failure retains the request and offers **Retry saving** without generating again. If the page is recreated or resumes, poll `ai.result(id)` for the persisted ID; `ai.wait(id)` cannot recover a prior page's ID. A missing request is interrupted; preserve any saved result and require deliberate generation. Release handled terminal failures with acknowledgement. Render generated text through `textContent`.
 
-**Sending the user to AI setup.** When no provider is connected (or the exposed one is not), offer a button such as **Set up AI** that calls `ai.openSettings()` from the click. App² then shows its Settings → AI card on top of your app, so the user can add or reconnect a service and go back without leaving it. Show the button only when `ai.settingsSupported()` resolves `true`; on older hosts keep a text hint naming the App² library → Settings → AI. The call only opens the screen: it changes nothing and returns before the user has done anything, so wait for `app2:ai:connection` and rediscover providers. When the user leaves that screen with a provider connected and your app has no AI permission yet, App² asks for it right away (the same dialog as the first `ai.start`), so the first generation is not interrupted; a refusal is not remembered, and `ai.start` asks again. The Starter Demo's AI card shows the pattern.
+**Sending the user to AI setup.** When no provider is connected (or the exposed one is not), offer a button such as **Set up AI**. Where `ai.services.supported()` resolves `true`, open your own settings screen and connect from there. Otherwise, when `ai.settingsSupported()` resolves `true` (older Android hosts), call `ai.openSettings()` from the click: App² shows its Settings → AI card on top of your app. Hosts with neither get a text hint naming the App² library → Settings → AI. The call only opens the screen: it changes nothing and returns before the user has done anything, so wait for `app2:ai:connection` and rediscover providers. When the user leaves that screen with a provider connected and your app has no AI permission yet, App² asks for it right away (the same dialog as the first `ai.start`), so the first generation is not interrupted; a refusal is not remembered, and `ai.start` asks again. The Starter Demo's AI card shows the pattern.
 
 Listen for `app2:ai:connection` with `event.detail = {providerId, connected}` and refresh provider/model discovery. `app2:ai:status` currently reports `{id, status: "running"}`; use result polling for completion/failure, rather than assuming a completion status event. Refresh/recover on `pageshow` and `visibilitychange` when visible. These events expose no account identifiers or credentials.
 
@@ -381,14 +384,12 @@ Use `host.capabilities()` from `js/bridge.js` to detect the bridge features avai
 | `host.capabilities()` | Android App² | Android chimera, GitHub | Android chimera, store | iOS chimera |
 | --- | --- | --- | --- | --- |
 | `storage` | yes | yes | yes | yes |
-| `ai` | yes | yes | yes | with OpenRouter or a custom endpoint declared |
-| `settings` | yes | with `ui.settingsEntry: "integrated"` | with `ui.settingsEntry: "integrated"` | with `ui.settingsEntry: "integrated"` |
 | `notifications` | yes | yes | yes | yes |
 | `exactAlarms` | yes | yes | yes | yes (always allowed, nothing to open) |
 | `updates` | yes | yes | no | no |
 | `speech`, `translation`, `share`, `saveAs` | yes | yes | yes | yes |
 
-`ai: true` means the channel exists, not that an account is connected. These rows describe current WebViews; feature-detect anyway. On iOS the only OS permission is notification authorization, requested by `notifications.requestPermission()`. Before the first AI request iOS chimeras also ask for consent to send content to the chosen provider, as App Review requires for third-party AI.
+AI and host settings are not listed: check `ai.available` (the channel exists, not that an account is connected; iOS chimeras have it only with OpenRouter or a custom endpoint declared) and `hostSettings.available`. These rows describe current WebViews; feature-detect anyway. On iOS the only OS permission is notification authorization, requested by `notifications.requestPermission()`. Before the first AI request iOS chimeras also ask for consent to send content to the chosen provider, as App Review requires for third-party AI. The user withdraws it by removing the AI service (`ai.services.disconnect()`), so an app using AI must offer removal.
 
 ## Becoming a chimera
 

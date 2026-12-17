@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.appcompat.app.AppCompatActivity
+import com.wynh.appapp.ai.AiCredentialSheet
 import com.wynh.appapp.ai.AppAiManager
 import com.wynh.appapp.host.RuntimeHost
 import com.wynh.appapp.saveas.SaveAsStagingRoot
@@ -37,8 +38,12 @@ class ChimeraApplication : Application(), RuntimeHost {
     override fun subappUpdates(activity: AppCompatActivity, record: SubappRecord): com.wynh.appapp.updates.SubappUpdateApi? =
         ChimeraUpdateHooks.api(activity, record)
 
-    override val supportsIntegratedSettings: Boolean
-        get() = config.settingsEntry == "integrated"
+    /** Every page gets `window.AppSettings`: the subapp draws its own settings. */
+    override val supportsIntegratedSettings: Boolean get() = true
+
+    override fun openProviderSettings(activity: AppCompatActivity, record: SubappRecord, providerId: String, onClosed: () -> Unit) {
+        AiCredentialSheet.show(activity, ai.forApp(record.id), config.name, providerId, onClosed)
+    }
 
     /** The providers chimera.json allows; `ai.services` lists and manages only these. */
     override fun allowedAiProviders(appId: String): Set<String>? =

@@ -9,6 +9,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import uuid
 from pathlib import Path
@@ -388,7 +389,10 @@ def bundle_metadata(info, app_id, commit, app_name=None):
     ai_providers = config.get("ai", {}).get("providers", ["chatgpt", "openrouter", "gemini", "claude", "custom"])
     ui = config.get("ui", {})
     orientation = ui.get("orientation", "any")
-    settings_entry = ui.get("settingsEntry", "menu")
+    settings_entry = ui.get("settingsEntry", "integrated")
+    if settings_entry in ("menu", "button"):
+        print(f'warning: ui.settingsEntry "{settings_entry}" is deprecated; the app draws its own settings, so use "integrated"', file=sys.stderr)
+        settings_entry = "integrated"
     subapp_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"chimera:{app_id}"))
 
     return {
