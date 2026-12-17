@@ -84,6 +84,8 @@ class AppAiApplication : Application(), RuntimeHost {
 
     override fun onCreate() {
         super.onCreate()
+        WorkspaceUpdater.trackBranch =
+            if (BuildConfig.BUILD_TYPE == "dev") WorkspaceUpdater.DEV_BRANCH else WorkspaceUpdater.STABLE_BRANCH
         adoptSharedAiServices()
         ai = AppAiManager(this)
         Thread({ runCatching { com.wynh.appapp.share.ShareCache.sweep(cacheDir) } }, "share-cache-sweep").start()

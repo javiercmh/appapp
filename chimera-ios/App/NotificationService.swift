@@ -8,14 +8,12 @@ import UserNotifications
 @MainActor
 final class NotificationService: NSObject, @preconcurrency NotificationHost, UNUserNotificationCenterDelegate {
     private let center = UNUserNotificationCenter.current()
-    private let grants: SubappGrants
     private(set) var systemAuthorized = false
     var displayName: (String) -> String = { _ in "This app" }
     var onOpen: ((String) -> Void)?
     var presenter: (() -> UIViewController?)?
 
-    init(grants: SubappGrants) {
-        self.grants = grants
+    override init() {
         super.init()
         center.delegate = self
     }
@@ -36,17 +34,6 @@ final class NotificationService: NSObject, @preconcurrency NotificationHost, UNU
                 completion(granted)
             }
         }
-    }
-
-    func askGrant(appId: String, completion: @escaping (Bool) -> Void) {
-        let name = displayName(appId)
-        let alert = UIAlertController(title: "Allow notifications for \(name)?",
-                                      message: "\(name) can show notifications and reminders, including while it is closed. You can change this later in the app's Permissions.",
-                                      preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Don't allow", style: .cancel) { _ in completion(false) })
-        alert.addAction(UIAlertAction(title: "Allow", style: .default) { _ in completion(true) })
-        guard let controller = presenter?() else { completion(false); return }
-        controller.present(alert, animated: true)
     }
 
     private func content(appId: String, title: String, message: String) -> UNMutableNotificationContent {
@@ -90,9 +77,6 @@ final class NotificationService: NSObject, @preconcurrency NotificationHost, UNU
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
         }
     }
-
-    /// Revoking the grant removes the app's pending reminders, as on Android.
-    func revoked(appId: String) { cancelAll(appId: appId) }
 
     func openSettings() -> Bool {
         guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return false }

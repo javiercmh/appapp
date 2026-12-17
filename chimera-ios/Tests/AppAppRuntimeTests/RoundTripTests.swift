@@ -18,8 +18,7 @@ import Testing
         let repository = SubappRepository(root: root.appendingPathComponent("subapps"), starterTemplate: nil)
         _ = try repository.ensureInitialized(seedStarter: false)
         let app = try repository.importZip(URL(fileURLWithPath: Self.input!))
-        let grants = SubappGrants(file: root.appendingPathComponent("grants.json"))
-        let session = try await launch(app, grants: grants, root: root)
+        let session = try await launch(app, root: root)
 
         #expect(try await waitFor(session, "document.getElementById('feed').textContent.includes('Written on Android')") != nil)
         #expect(try await waitFor(session, "import('./js/bridge.js').then(b => b.isNative)") as? Bool == true)

@@ -8,7 +8,6 @@ struct LibraryView: View {
     @State private var showNew = false
     @State private var showSettings = false
     @State private var importing = false
-    @State private var permissionsFor: AppModel.Item?
     @State private var exportFor: AppModel.Item?
     @State private var editFor: AppModel.Item?
     @State private var deleteFor: AppModel.Item?
@@ -49,7 +48,7 @@ struct LibraryView: View {
                 Button("Choose ZIP file") { importing = true }.accessibilityIdentifier("import_zip")
                 Button("Import from GitHub") { githubPrompt = true }.accessibilityIdentifier("import_github")
             } message: {
-                Text("Create an editable Starter Demo, or install an app archive. Imported apps start offline.")
+                Text("Create an editable Starter Demo, or install an app archive.")
             }
             .alert("Import from GitHub", isPresented: $githubPrompt) {
                 TextField("https://github.com/owner/repo/tree/main/folder", text: $githubLink)
@@ -71,7 +70,6 @@ struct LibraryView: View {
             .alert(model.notice ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
                 Button("OK", role: .cancel) {}
             }
-            .sheet(item: $permissionsFor) { item in PermissionsView(item: item) }
             .sheet(item: $exportFor) { item in ExportView(item: item) }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .fullScreenCover(item: $editFor) { item in EditorView(record: item.record) }
@@ -110,8 +108,6 @@ struct LibraryView: View {
             .accessibilityIdentifier("edit_app")
         Button { exportFor = item } label: { Label("Share", systemImage: "square.and.arrow.up") }
             .accessibilityIdentifier("share_app")
-        Button { permissionsFor = item } label: { Label("Permissions", systemImage: "hand.raised") }
-            .accessibilityIdentifier("permissions_app")
         Button(role: .destructive) { deleteFor = item } label: { Label("Delete", systemImage: "trash") }
     }
 }
@@ -132,44 +128,6 @@ struct AppIcon: View {
         }
         .frame(width: 48, height: 48)
         .clipShape(.rect(cornerRadius: 11))
-    }
-}
-
-struct PermissionsView: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    let item: AppModel.Item
-    @State private var granted: Set<SubappCapability> = []
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    toggle(.ai, "AI", "Use your connected AI provider. Requests may cost usage or credits.")
-                    toggle(.notifications, "Notifications", "Show notifications and reminders, also while closed.")
-                    toggle(.network, "Internet", "Load web content and call web services. Applies on the next launch.")
-                } footer: {
-                    Text("Imported apps start with every permission off.")
-                }
-            }
-            .navigationTitle(item.metadata.name)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onAppear { granted = model.grants.granted(item.id) }
-        }
-    }
-
-    private func toggle(_ capability: SubappCapability, _ title: String, _ detail: String) -> some View {
-        Toggle(isOn: Binding(get: { granted.contains(capability) }, set: { value in
-            model.grants.set(item.id, capability, value)
-            if capability == .notifications && !value { model.notifications.revoked(appId: item.id) }
-            granted = model.grants.granted(item.id)
-        })) {
-            VStack(alignment: .leading) {
-                Text(title)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityIdentifier("permission_\(capability.rawValue)")
     }
 }
 

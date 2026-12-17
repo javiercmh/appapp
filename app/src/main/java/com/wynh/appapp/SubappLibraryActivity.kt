@@ -43,11 +43,6 @@ import androidx.appcompat.app.AlertDialog
 import com.wynh.appapp.bridge.NativeStorageBridge
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.snackbar.Snackbar
-import com.wynh.appapp.marketplace.CatalogItemState
-import com.wynh.appapp.marketplace.DiscoverAdapter
-import com.wynh.appapp.marketplace.InstalledProvenance
-import com.wynh.appapp.marketplace.MarketplaceMatcher
-import com.wynh.appapp.marketplace.MarketplaceUi
 import com.wynh.appapp.workspace.LibraryController
 import com.wynh.appapp.workspace.SubappRecord
 import com.wynh.appapp.workspace.SubappRepository
@@ -72,7 +67,6 @@ import org.json.JSONObject
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
-import androidx.viewpager2.widget.ViewPager2
 import com.wynh.appapp.updates.GitHubSource
 import com.wynh.appapp.updates.SubappUpdateIndicators
 import com.wynh.appapp.updates.VersionUpdateChecker
@@ -98,7 +92,6 @@ class SubappLibraryActivity : AppCompatActivity() {
     private fun refreshUpdateIndicators() {
         if (rowsReady) {
             libraryAdapter.notifyItemRangeChanged(1, displayedRecords.size)
-            refreshDiscover()
         }
     }
     internal fun reviewUpdates(records: List<SubappRecord>, downloader: com.wynh.appapp.updates.GitHubUpdateDownloader = com.wynh.appapp.updates.GitHubUpdateDownloader(cacheDir),
@@ -212,21 +205,15 @@ class SubappLibraryActivity : AppCompatActivity() {
     private var rowsReady = false
     private val displayedRecords = mutableListOf<SubappRecord>()
     private lateinit var appList: LibraryRecyclerView
-    private lateinit var discoverList: RecyclerView
     private lateinit var header: LibraryHeaderBinding
     private lateinit var libraryAdapter: LibraryAdapter
-    private lateinit var discoverAdapter: DiscoverAdapter
     private lateinit var touchHelper: ItemTouchHelper
     private var reorderOriginal = emptyList<SubappRecord>()
     private var dragCancelled = false
     private val stableIds = mutableMapOf<String, Long>()
-    private var selectedTabId: Int = R.id.nav_your_apps
-    private var currentProvenance = emptyMap<String, InstalledProvenance>()
-    private var currentMarketplace = LibraryController.MarketplaceState()
     private var updateCheckJob: Job? = null
     private var updateCheckBusy = false
     private var hostUpdateRelease: VersionUpdateChecker.Release? = null
-    private var detailSheet: BottomSheetDialog? = null
     private var hostUpdateSheet: BottomSheetDialog? = null
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importApp(uri)
@@ -237,7 +224,6 @@ class SubappLibraryActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         repository = SubappRepository(this)
         pendingExportId = savedInstanceState?.getString("export_app_id")
-        selectedTabId = savedInstanceState?.getInt(STATE_SELECTED_TAB, R.id.nav_your_apps) ?: R.id.nav_your_apps
         val restoringConfig = savedInstanceState?.getString("config_record_id")?.let(repository::resolve)
         pendingConfigIcon = savedInstanceState?.getByteArray("config_icon")
         resetConfigIcon = savedInstanceState?.getBoolean("config_reset_icon") ?: false
@@ -285,19 +271,10 @@ class SubappLibraryActivity : AppCompatActivity() {
                         if (reorderOriginal.isEmpty() && rowsReady) applyCatalog(value)
                     }
                 } }
-                launch { library.marketplace.collect { state ->
-                    currentMarketplace = state
-                    state.refreshError?.let { errorMessage ->
-                        Toast.makeText(this@SubappLibraryActivity, errorMessage, Toast.LENGTH_LONG).show()
-                        library.clearMarketplaceRefreshError()
-                    }
-                    if (rowsReady) refreshDiscover()
-                } }
                 launch {
                     var shown = emptyMap<String, com.wynh.appapp.updates.SubappUpdateQueue.Status>()
                     updateQueue.state.collect { state ->
                         val changed = (shown.keys + state.apps.keys).filter { shown[it] != state.apps[it] }
-                        val moved = shown.keys != state.apps.keys
                         shown = state.apps
                         if (rowsReady) {
                             // A payload keeps the row's view, so progress does not flicker.
@@ -305,7 +282,6 @@ class SubappLibraryActivity : AppCompatActivity() {
                                 val row = displayedRecords.indexOfFirst { it.id == id }
                                 if (row >= 0) libraryAdapter.notifyItemChanged(row + 1, id)
                             }
-                            if (moved) refreshDiscover()
                         }
                         state.outcomes.forEach(::showUpdateOutcome)
                     }
@@ -313,7 +289,6 @@ class SubappLibraryActivity : AppCompatActivity() {
                 launch { library.task.collect { task ->
                     binding.libraryToolbar.menu.findItem(R.id.action_import).actionView?.isEnabled = !task.busy
                     header.emptyImportApp.isEnabled = !task.busy
-                    if (rowsReady) refreshDiscover()
                     if (task.busy && !task.showProgress) return@collect
                     if (task.busy) {
                         val detailText = task.detail.ifEmpty { getString(com.wynh.appapp.runtime.R.string.workspace_working) }
@@ -333,11 +308,8 @@ class SubappLibraryActivity : AppCompatActivity() {
                             SubappSessionRegistry.close(id)
                         }
                         if (task.message.isNotEmpty()) {
-                            if (task.installedFromCatalog != null) {
-                                showInstalledSnackbar(task.installedFromCatalog, task.installedName, task.message, task.installedOfflineNote)
-                            } else if (task.imported != null) {
-                                selectTab(R.id.nav_your_apps)
-                                showInstalledSnackbar(task.imported, null, task.message, false)
+                            if (task.imported != null) {
+                                showInstalledSnackbar(task.imported, task.message)
                             } else if (task.created != null) {
                                 showConfigure(task.created)
                             } else if (task.share != null) {
@@ -382,7 +354,6 @@ class SubappLibraryActivity : AppCompatActivity() {
         outState.putString("config_description", configDescriptionInput?.text?.toString() ?: configDescriptionDraft)
         outState.putString("backup_app_id", backupRecordId)
         outState.putString("export_app_id", pendingExportId)
-        outState.putInt(STATE_SELECTED_TAB, selectedTabId)
         super.onSaveInstanceState(outState)
     }
 
@@ -406,7 +377,6 @@ class SubappLibraryActivity : AppCompatActivity() {
     override fun onDestroy() {
         configDialog?.dismiss()
         backupDialog?.dismiss()
-        detailSheet?.dismiss(); detailSheet = null
         hostUpdateSheet?.dismiss(); hostUpdateSheet = null
         librarySettingsDialog?.dismiss(); librarySettingsDialog = null
         subappUpdateSheet?.dismiss(); subappUpdateSheet = null
@@ -414,11 +384,6 @@ class SubappLibraryActivity : AppCompatActivity() {
         backupProgress = null
         operationProgress?.dismiss(); libraryRecovery?.dismiss()
         super.onDestroy()
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_SHOW_YOUR_APPS, false)) selectTab(R.id.nav_your_apps)
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -445,6 +410,7 @@ class SubappLibraryActivity : AppCompatActivity() {
         enableEdgeToEdge()
         binding = ActivitySubappLibraryBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        val listPadding = binding.appList.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(binding.libraryRoot) { view, insets ->
             WindowInsetsControllerCompat(window, view).apply {
                 isAppearanceLightStatusBars = false
@@ -452,13 +418,8 @@ class SubappLibraryActivity : AppCompatActivity() {
             }
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, 0)
+            binding.appList.setPadding(0, 0, 0, listPadding + bars.bottom)
             insets
-        }
-        val initialNavBottom = binding.libraryBottomNav.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.libraryBottomNav) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, initialNavBottom + bars.bottom)
-            WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(binding.root)
         val toolbarImport = binding.libraryToolbar.menu.findItem(R.id.action_import).actionView
@@ -469,7 +430,7 @@ class SubappLibraryActivity : AppCompatActivity() {
                     showLibrarySettings()
                     true
                 }
-                R.id.action_refresh_catalog -> {
+                R.id.action_refresh -> {
                     refreshAll()
                     true
                 }
@@ -484,34 +445,12 @@ class SubappLibraryActivity : AppCompatActivity() {
             binding.hostUpdateBanner.visibility = View.GONE
         }
 
-        appList = layoutInflater.inflate(R.layout.page_library_apps, binding.libraryPager, false) as LibraryRecyclerView
-        discoverList = layoutInflater.inflate(R.layout.page_library_discover, binding.libraryPager, false) as RecyclerView
+        appList = binding.appList
         appList.layoutManager = LinearLayoutManager(this)
         header = LibraryHeaderBinding.inflate(layoutInflater, appList, false)
         libraryAdapter = LibraryAdapter()
         appList.adapter = libraryAdapter
         appList.onDragCancelled = { dragCancelled = true }
-
-        discoverList.layoutManager = LinearLayoutManager(this)
-        discoverAdapter = DiscoverAdapter(
-            inflater = layoutInflater,
-            onCardClick = { state -> showCatalogDetail(state) },
-            onPrimaryAction = { state -> handleCatalogPrimaryAction(state) },
-        )
-        discoverList.adapter = discoverAdapter
-
-        binding.libraryPager.offscreenPageLimit = 1
-        binding.libraryPager.adapter = LibraryPagerAdapter(listOf(appList, discoverList))
-        binding.libraryPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-            override fun onPageSelected(position: Int) {
-                val tabId = if (position == 1) R.id.nav_discover else R.id.nav_your_apps
-                if (tabId != R.id.nav_your_apps) finishReorder(commit = false)
-                selectedTabId = tabId
-                if (binding.libraryBottomNav.selectedItemId != tabId) {
-                    binding.libraryBottomNav.selectedItemId = tabId
-                }
-            }
-        })
 
         touchHelper = ItemTouchHelper(object : ItemTouchHelper.Callback() {
             override fun getMovementFlags(rv: RecyclerView, holder: RecyclerView.ViewHolder): Int =
@@ -543,7 +482,6 @@ class SubappLibraryActivity : AppCompatActivity() {
             override fun onSelectedChanged(holder: RecyclerView.ViewHolder?, actionState: Int) {
                 super.onSelectedChanged(holder, actionState)
                 if (actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
-                    binding.libraryPager.isUserInputEnabled = false
                     reorderOriginal = displayedRecords.toList()
                     dragCancelled = false
                     holder?.itemView?.translationZ = resources.displayMetrics.density * 12
@@ -553,66 +491,33 @@ class SubappLibraryActivity : AppCompatActivity() {
                     }
                     holder?.itemView?.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                 } else if (actionState == ItemTouchHelper.ACTION_STATE_IDLE) {
-                    binding.libraryPager.isUserInputEnabled = true
                     finishReorder(!dragCancelled)
                 }
             }
         })
         touchHelper.attachToRecyclerView(appList)
         header.emptyImportApp.setOnClickListener { showNewAppMenu() }
-        header.emptyBrowseApps.setOnClickListener { selectTab(R.id.nav_discover) }
-
-        binding.libraryBottomNav.selectedItemId = selectedTabId
-        binding.libraryBottomNav.setOnItemSelectedListener { item ->
-            selectTab(item.itemId)
-            true
-        }
-        binding.libraryBottomNav.setOnItemReselectedListener { item ->
-            if (item.itemId == R.id.nav_discover) discoverList.smoothScrollToPosition(0)
-            else appList.smoothScrollToPosition(0)
-        }
 
         rowsReady = true
-        applySelectedTab(smooth = false)
-        refreshDiscover()
         refreshRows()
     }
 
-    private fun selectTab(tabId: Int) {
-        if (selectedTabId == tabId) return
-        if (tabId != R.id.nav_your_apps) finishReorder(commit = false)
-        selectedTabId = tabId
-        if (binding.libraryBottomNav.selectedItemId != tabId) {
-            binding.libraryBottomNav.selectedItemId = tabId
-        }
-        applySelectedTab(smooth = true)
-    }
-
-    private fun applySelectedTab(smooth: Boolean = false) {
-        val target = if (selectedTabId == R.id.nav_discover) 1 else 0
-        if (binding.libraryPager.currentItem != target) {
-            binding.libraryPager.setCurrentItem(target, smooth)
-        }
-        updateCatalogRefreshIndicator()
-    }
-
-    private fun updateCatalogRefreshIndicator() {
-        val refresh = binding.libraryToolbar.menu.findItem(R.id.action_refresh_catalog) ?: return
-        val refreshing = currentMarketplace.refreshing || updateCheckBusy
+    private fun updateRefreshIndicator() {
+        val refresh = binding.libraryToolbar.menu.findItem(R.id.action_refresh) ?: return
+        val refreshing = updateCheckBusy
         refresh.isEnabled = !refreshing
         if (refreshing && refresh.actionView == null) {
-            refresh.actionView = layoutInflater.inflate(R.layout.action_catalog_refresh, binding.libraryToolbar, false)
+            refresh.actionView = layoutInflater.inflate(R.layout.action_refresh_spinner, binding.libraryToolbar, false)
         } else if (!refreshing) {
             refresh.actionView = null
         }
     }
 
-    /** Refreshes Discover and silently checks App² + installed subapps for updates. */
+    /** Silently checks App² and the installed subapps for updates. */
     private fun refreshAll() {
-        library.refreshMarketplace()
         if (updateCheckJob?.isActive == true) return
         updateCheckBusy = true
-        updateCatalogRefreshIndicator()
+        updateRefreshIndicator()
         val checker = VersionUpdateChecker()
         val indicators = SubappUpdateIndicators.of(this)
         updateCheckJob = lifecycleScope.launch {
@@ -675,7 +580,7 @@ class SubappLibraryActivity : AppCompatActivity() {
                 throw e
             } finally {
                 updateCheckBusy = false
-                updateCatalogRefreshIndicator()
+                updateRefreshIndicator()
             }
 
             when {
@@ -699,103 +604,9 @@ class SubappLibraryActivity : AppCompatActivity() {
         }
     }
 
-    private class LibraryPagerAdapter(private val pages: List<View>) : RecyclerView.Adapter<LibraryPagerAdapter.PageHolder>() {
-        class PageHolder(view: View) : RecyclerView.ViewHolder(view)
-        override fun getItemCount() = pages.size
-        override fun getItemViewType(position: Int) = position
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageHolder {
-            val page = pages[viewType]
-            (page.parent as? ViewGroup)?.removeView(page)
-            page.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            return PageHolder(page)
-        }
-        override fun onBindViewHolder(holder: PageHolder, position: Int) = Unit
-    }
-
-    private fun refreshDiscover() {
-        if (!rowsReady) return
-        updateCatalogRefreshIndicator()
-        val states = MarketplaceMatcher.match(
-            apps = currentMarketplace.apps,
-            records = displayedRecords,
-            provenance = currentProvenance,
-            updateAvailable = { !updateQueue.isActive(it.id) && updateIndicators.available(it) != null },
-        )
-        discoverAdapter.submit(
-            newItems = states,
-            icons = currentMarketplace.cachedIcons,
-            syncedAtMillis = currentMarketplace.syncedAtMillis,
-            isRefreshing = currentMarketplace.refreshing,
-            busy = library.task.value.busy,
-        )
-    }
-
-    private fun handleCatalogPrimaryAction(state: CatalogItemState) {
-        val copies = state.installedRecords
-        val updateRecord = state.updateRecord
-        when {
-            copies.size > 1 -> showCopiesInLibrary(copies)
-            updateRecord != null -> reviewUpdates(listOf(updateRecord))
-            copies.size == 1 -> open(copies.single())
-            state.hostCompatible -> library.installCatalogApp(state.app)
-            else -> showUpdates()
-        }
-    }
-
-    /** Several copies were added manually; each is managed from its own row in Your apps. */
-    private fun showCopiesInLibrary(copies: List<SubappRecord>) {
-        selectTab(R.id.nav_your_apps)
-        val first = displayedRecords.indexOfFirst { record -> copies.any { it.id == record.id } }
-        if (first < 0) return
-        val copyIds = copies.map { it.id }.toSet()
-        appList.scrollToPosition(first + 1)
-        appList.post {
-            for (index in 0 until appList.childCount) {
-                val holder = appList.getChildViewHolder(appList.getChildAt(index)) as? AppHolder ?: continue
-                val record = displayedRecords.getOrNull(holder.bindingAdapterPosition - 1) ?: continue
-                if (record.id !in copyIds) continue
-                val card = holder.row.appCard
-                card.strokeColor = ContextCompat.getColor(this, R.color.primary)
-                card.strokeWidth = (2 * resources.displayMetrics.density).toInt()
-                card.postDelayed({ if (reorderOriginal.isEmpty()) card.strokeWidth = 0 }, 1300)
-            }
-        }
-    }
-
-    private fun recordDisplayName(record: SubappRecord, fallback: String): String =
-        rowMetadata[record.id]?.name?.ifBlank { fallback } ?: fallback
-
-    private fun showCatalogDetail(state: CatalogItemState) {
-        detailSheet?.dismiss()
-        detailSheet = MarketplaceUi.showDetailSheet(
-            activity = this,
-            state = state,
-            cachedIcon = currentMarketplace.cachedIcons[state.app.id],
-            taskBusy = library.task.value.busy,
-            onInstall = { app -> library.installCatalogApp(app) },
-            onCheckHostUpdate = { showUpdates() },
-            onOpen = { record -> open(record) },
-            onCreateShortcut = { record ->
-                if (!AppIdentityManager(this, record).requestInstall()) {
-                    Toast.makeText(this, R.string.shortcut_request_failed, Toast.LENGTH_LONG).show()
-                }
-            },
-            onBackup = { record -> showAppBackup(record, recordDisplayName(record, state.app.name)) },
-            onConfigure = ::showConfigure,
-            onDelete = { record -> confirmDelete(record, recordDisplayName(record, state.app.name)) },
-            onUpdate = { record -> reviewUpdates(listOf(record)) },
-            onShowCopies = { showCopiesInLibrary(state.installedRecords) },
-        )
-    }
-
-    private fun showInstalledSnackbar(record: SubappRecord, installedName: String?, message: String, offlineNote: Boolean) {
-        val text = if (offlineNote && !installedName.isNullOrBlank()) {
-            getString(R.string.marketplace_installed_offline_notice, installedName)
-        } else {
-            message
-        }
-        Snackbar.make(binding.libraryContent, text, Snackbar.LENGTH_LONG)
-            .setAction(R.string.marketplace_action_open) { open(record) }
+    private fun showInstalledSnackbar(record: SubappRecord, message: String) {
+        Snackbar.make(binding.libraryContent, message, Snackbar.LENGTH_LONG)
+            .setAction(R.string.library_open) { open(record) }
             .show()
     }
 
@@ -938,12 +749,11 @@ class SubappLibraryActivity : AppCompatActivity() {
         })
         val hadFooter = previous.size >= 2
         val hasFooter = value.records.size >= 2
-        displayedRecords.clear(); displayedRecords.addAll(value.records); rowMetadata = value.metadata; currentProvenance = value.provenance
+        displayedRecords.clear(); displayedRecords.addAll(value.records); rowMetadata = value.metadata
         header.appCount.text = resources.getQuantityString(R.plurals.library_count, displayedRecords.size, displayedRecords.size)
         val emptyVis = if (displayedRecords.isEmpty()) View.VISIBLE else View.GONE
         header.emptyTitle.visibility = emptyVis
         header.emptyState.visibility = emptyVis
-        header.emptyBrowseApps.visibility = emptyVis
         header.emptyImportApp.visibility = emptyVis
         header.appCountRow.visibility = if (displayedRecords.isEmpty()) View.GONE else View.VISIBLE
         header.appCount.visibility = header.appCountRow.visibility
@@ -1370,7 +1180,5 @@ class SubappLibraryActivity : AppCompatActivity() {
     }
 
     companion object {
-        internal const val EXTRA_SHOW_YOUR_APPS = "show_your_apps"
-        private const val STATE_SELECTED_TAB = "library_selected_tab"
     }
 }

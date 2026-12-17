@@ -376,11 +376,23 @@ ChatGPT requests use native Responses streaming with `store:false`; text succeed
 
 Request notifications through the bridge and use `hasNotificationPermission()` to read the OS state. Use the exact alarm bridge below for Android special access. AI uses the configured provider and Internet access uses the host’s Android Internet permission. Bundle assets locally if your app must work offline.
 
-Use `host.capabilities()` from `js/bridge.js` to detect the bridge features available to the page. A store chimera reports `updates: false`.
+Use `host.capabilities()` from `js/bridge.js` to detect the bridge features available to the page instead of comparing host levels. Both platforms share one bridge contract and level.
+
+| `host.capabilities()` | Android App² | Android chimera, GitHub | Android chimera, store | iOS chimera |
+| --- | --- | --- | --- | --- |
+| `storage` | yes | yes | yes | yes |
+| `ai` | yes | with AI configured | with AI configured | with AI providers declared |
+| `settings` | yes | yes | yes | with `ui.settingsEntry: "integrated"` |
+| `notifications` | yes | yes | yes | yes |
+| `exactAlarms` | yes | yes | yes | yes (always allowed, nothing to open) |
+| `updates` | yes | yes | no | no |
+| `speech`, `translation`, `share`, `saveAs` | yes | yes | yes | yes |
+
+`ai: true` means the channel exists, not that an account is connected. These rows describe current WebViews; feature-detect anyway. On iOS the only OS permission is notification authorization, requested by `notifications.requestPermission()`. Before the first AI request iOS chimeras also ask for consent to send content to the chosen provider, as App Review requires for third-party AI.
 
 ## Becoming a chimera
 
-A chimera packages one web app with its own native identity and the App² runtime. Its `chimera.json` supplies build configuration. The planned GitHub build can update itself, while store builds receive updates through the store. Test the same packaged web assets in App² Stable before shipping the chimera.
+A chimera packages one web app with its own native identity and the App² runtime. Its `chimera.json` supplies build configuration. The GitHub build updates itself, while store builds receive updates through the store. Test the same packaged web assets in App² Stable before shipping the chimera.
 
 ## Scheduled notifications
 

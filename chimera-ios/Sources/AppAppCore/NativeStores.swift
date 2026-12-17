@@ -58,11 +58,12 @@ public final class SubappStateStore {
 }
 
 public enum SubappCapability: String, CaseIterable, Sendable {
-    case ai, notifications, network
+    case ai
 }
 
-/// Per-subapp capability grants keyed by stable ID, stored outside every workspace. Imported and
-/// new apps start with none; deletion clears them.
+/// The user's consent to send a subapp's prompts to a third-party AI provider, keyed by stable ID and
+/// stored outside every workspace (App Store guideline 5.1.2). Notifications follow the system
+/// permission and Internet access needs none, so neither has an app-level grant.
 public final class SubappGrants: @unchecked Sendable {
     let store: JSONFileStore
     public init(file: URL) { store = JSONFileStore(file: file) }

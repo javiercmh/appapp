@@ -74,7 +74,7 @@ and returns raw lines with confidences and top-left boxes; joining them is the s
 - Build from a clean App² checkout at the tested commit and record that commit with the release.
 - Test on a physical iPhone with a clean install and over a prior build containing stories.
   Check safe areas, keyboard, VoiceOver, Japanese ruby, selection, translation, speech and
-  interruptions. Check notification denial and revocation, offline reading and data restore.
+  interruptions. Check notification denial and revocation in iOS Settings, offline reading and data restore.
 - With authorized test accounts, verify provider connection, consent refusal, generation,
   cancellation, network loss and foreground recovery. Test free and paid limits separately.
 - Review vocabulary licensing before distribution. The current LingoMage repository documents

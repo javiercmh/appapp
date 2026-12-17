@@ -42,9 +42,6 @@
         <item name="trackDecorationTint">@color/switch_track_outline</item>
     </style>
 
-    <style name="Widget.AppApp.BottomNavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
-        <item name="android:color">@color/nav_active_indicator</item>
-    </style>
 
     <style name="ThemeOverlay.AppApp.BottomSheetDialog" parent="ThemeOverlay.Material3.BottomSheetDialog">
         <item name="bottomSheetStyle">@style/Widget.AppApp.BottomSheet</item>

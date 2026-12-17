@@ -14,10 +14,17 @@ final class StandaloneUITests: XCTestCase {
             XCTAssertFalse(settings.exists)
             web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Profile'")).firstMatch.tap()
             web.buttons["Settings"].tap()
+            let page = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'AI services and models'")).firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 8))
+            page.tap()
+            // With nothing connected, the services header opens the picker.
+            let services = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'No services added'")).firstMatch
+            XCTAssertTrue(services.waitForExistence(timeout: 8))
+            services.tap()
             let add = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'Add AI service'")).firstMatch
             XCTAssertTrue(add.waitForExistence(timeout: 8))
-            add.tap()
-            let provider = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'OpenRouter'")).firstMatch
+            // WebKit does not report the picker rows inside the dialog as buttons.
+            let provider = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'OpenRouter'")).firstMatch
             XCTAssertTrue(provider.waitForExistence(timeout: 8))
             provider.tap()
             XCTAssertTrue(app.navigationBars["OpenRouter"].waitForExistence(timeout: 5))

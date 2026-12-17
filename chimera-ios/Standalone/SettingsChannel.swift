@@ -23,6 +23,11 @@ final class SettingsChannel: RuntimeChannel {
             reply(ChannelMessages.value(request.id, true))
             return
         }
+        if request.action == "permissionState" {
+            // Calendar triggers are exact on iOS, so there is no separate alarm permission.
+            reply(ChannelMessages.value(request.id, ["notifications": model.notifications.systemAuthorized, "exactAlarms": true]))
+            return
+        }
         let providers = model.aiAvailable ? model.ai.providers : []
         if request.action == "status" {
             let items: [[String: Any]] = providers.map {
@@ -33,7 +38,8 @@ final class SettingsChannel: RuntimeChannel {
                 "providers": items,
                 "active": model.settings.aiExposure,
                 "aiGranted": aiGranted,
-                "notifications": model.notificationsAvailable,
+                "notifications": true,
+                "selfPermissions": false,
                 "backup": true,
                 "permissions": false
             ]))
@@ -42,7 +48,7 @@ final class SettingsChannel: RuntimeChannel {
         let provider = request.options["provider"] as? String ?? ""
         let section = request.action == "provider" ? provider : request.action
         let permitted = request.action == "backup" ||
-            (request.action == "notifications" && model.notificationsAvailable) ||
+            request.action == "notifications" ||
             (request.action == "provider" && providers.contains { $0.id == provider })
         guard permitted, !model.showSettings, UIApplication.shared.applicationState == .active,
               presenter?.view.window != nil, presenter?.presentedViewController == nil else {

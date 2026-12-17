@@ -24,10 +24,8 @@ final class RuntimeController: UIViewController, RuntimeHost {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         #if CHIMERA_STANDALONE
-        let notifications = model.notificationsAvailable ? model.notifications : nil
         let aiAvailable = model.aiAvailable
         #else
-        let notifications = model.notifications
         let aiAvailable = true
         #endif
         channels = HostChannels.make(for: record, model: model, presenter: self, aiAvailable: aiAvailable)
@@ -36,7 +34,7 @@ final class RuntimeController: UIViewController, RuntimeHost {
             channels.append(SettingsChannel(model: model, presenter: self))
         }
         #endif
-        let session = RuntimeSession(record: record, grants: model.grants, notifications: notifications,
+        let session = RuntimeSession(record: record, notifications: model.notifications,
                                      storageDirectory: model.root, channels: channels)
         session.host = self
         session.onPageFinished = { [weak self] _ in self?.publishInsets() }

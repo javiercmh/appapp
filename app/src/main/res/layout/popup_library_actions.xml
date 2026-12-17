@@ -35,7 +35,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="14dp"
                 android:layout_weight="1"
-                android:text="@string/marketplace_action_open"
+                android:text="@string/library_open"
                 android:textColor="@color/on_surface"
                 android:textSize="15sp" />
         </LinearLayout>
@@ -62,7 +62,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="14dp"
                 android:layout_weight="1"
-                android:text="@string/marketplace_menu_create_shortcut"
+                android:text="@string/library_create_shortcut"
                 android:textColor="@color/on_surface"
                 android:textSize="15sp" />
         </LinearLayout>

@@ -21,7 +21,6 @@ let args = CommandLine.arguments
 guard args.count >= 3 else { fail("usage: appapp-harness import|export|run|list <library> ...") }
 let libraryRoot = URL(fileURLWithPath: args[2])
 let repository = SubappRepository(root: libraryRoot.appendingPathComponent("subapps"), starterTemplate: nil)
-let grants = SubappGrants(file: libraryRoot.appendingPathComponent("grants.json"))
 
 do {
     switch args[1] {
@@ -42,7 +41,7 @@ do {
         guard args.count == 5, let record = repository.resolve(args[3]) else { fail("run <library> <id> <expression>") }
         let expression = args[4]
         Task { @MainActor in
-            let session = RuntimeSession(record: record, grants: grants, notifications: nil, storageDirectory: libraryRoot,
+            let session = RuntimeSession(record: record, notifications: nil, storageDirectory: libraryRoot,
                                          mirrorLog: { FileHandle.standardError.write(Data(("log: " + $0 + "\n").utf8)) })
             _ = await session.makeWebView()
             session.onPageFinished = { session in

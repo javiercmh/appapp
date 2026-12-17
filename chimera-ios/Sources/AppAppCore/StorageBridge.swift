@@ -9,8 +9,6 @@ public protocol NotificationHost: AnyObject {
     var systemAuthorized: Bool { get }
     /// Asks the system for permission; the answer arrives later.
     func requestSystemAuthorization(completion: @escaping (Bool) -> Void)
-    /// Shows the native "Allow notifications for <app>?" dialog.
-    func askGrant(appId: String, completion: @escaping (Bool) -> Void)
     func post(appId: String, id: Int32, title: String, message: String) -> Bool
     func schedule(appId: String, id: Int32, atMillis: Int64, title: String, message: String) -> Bool
     func cancelScheduled(appId: String, id: Int32)
@@ -26,7 +24,6 @@ public final class StorageBridge: @unchecked Sendable {
     public let appId: String
     public let workspace: URL
     let state: SubappStateStore
-    let grants: SubappGrants
     weak var notifications: NotificationHost?
     let log: (String) -> Void
     public var onSelectionMenuSuppressed: ((Bool) -> Void)?
@@ -34,15 +31,13 @@ public final class StorageBridge: @unchecked Sendable {
 
     private let policy: StandaloneWorkspace.Policy?
     private var workspaceVersion: Int64
-    private var notificationGrantAsked = false
 
-    public init(record: SubappRecord, grants: SubappGrants, notifications: NotificationHost?, storageDirectory: URL,
+    public init(record: SubappRecord, notifications: NotificationHost?, storageDirectory: URL,
                 log: @escaping (String) -> Void) {
         policy = record.standalonePolicy
         appId = record.id
         workspace = record.workspace
         state = SubappStateStore(record: record)
-        self.grants = grants
         self.notifications = notifications
         self.storageDirectory = storageDirectory
         self.log = log
@@ -53,7 +48,6 @@ public final class StorageBridge: @unchecked Sendable {
     /// re-arms the once-per-page notification prompt.
     public func pageStarted() {
         workspaceVersion = WorkspaceOperations.shared.version(workspace)
-        notificationGrantAsked = false
     }
 
     var unavailable: Bool {
@@ -208,29 +202,13 @@ public final class StorageBridge: @unchecked Sendable {
 
     // MARK: - Notifications
 
-    var notificationsGranted: Bool { grants.isGranted(appId, .notifications) }
+    func hasNotificationPermission() -> Bool { notifications?.systemAuthorized ?? false }
 
-    func hasNotificationPermission() -> Bool { (notifications?.systemAuthorized ?? false) && notificationsGranted }
-
-    /// Asks for this subapp's grant first (once per page load), then for the system permission.
-    /// Returns true only when both are already in place.
+    /// Shows the system prompt when needed. Returns true only when the permission is already there.
     func requestNotificationPermission() -> Bool {
-        if !notificationsGranted { askNotificationGrant(); return false }
         if notifications?.systemAuthorized == true { return true }
         notifications?.requestSystemAuthorization { _ in }
         return false
-    }
-
-    private func askNotificationGrant() {
-        guard !notificationGrantAsked, let host = notifications else { return }
-        notificationGrantAsked = true
-        host.askGrant(appId: appId) { [weak self] allowed in
-            guard let self else { return }
-            guard allowed else { self.log("[Notification] Notifications were not allowed for this app."); return }
-            self.grants.set(self.appId, .notifications, true)
-            self.log("[Notification] Notifications allowed for this app.")
-            if !host.systemAuthorized { host.requestSystemAuthorization { _ in } }
-        }
     }
 
     func setSelectionMenuSuppressed(_ suppressed: Bool) -> Bool {
@@ -244,11 +222,6 @@ public final class StorageBridge: @unchecked Sendable {
     }
 
     func showNotification(id: Int32, _ title: String, _ message: String) -> Bool {
-        guard notificationsGranted else {
-            log("[Notification Warning] Cannot post notification: not allowed for this app yet.")
-            askNotificationGrant()
-            return false
-        }
         guard let host = notifications, host.systemAuthorized else {
             log("[Notification Warning] Cannot post notification: permission not granted.")
             notifications?.requestSystemAuthorization { _ in }
@@ -269,9 +242,9 @@ public final class StorageBridge: @unchecked Sendable {
             log("[Notification Warning] Ignored schedule #\(id): trigger time is missing or in the past.")
             return false
         }
-        guard notificationsGranted else {
-            log("[Notification Warning] Cannot schedule #\(id): notifications are not allowed for this app yet.")
-            askNotificationGrant()
+        guard notifications?.systemAuthorized == true else {
+            log("[Notification Warning] Cannot schedule #\(id): permission not granted.")
+            notifications?.requestSystemAuthorization { _ in }
             return false
         }
         let scheduled = notifications?.schedule(appId: appId, id: id, atMillis: at, title: title, message: message) ?? false

@@ -48,7 +48,7 @@ final class StarterDemoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["app_card"].firstMatch.waitForExistence(timeout: 5))
     }
 
-    func testNewAppFromTemplateAndPermissions() {
+    func testNewAppFromTemplate() {
         let app = launch(reset: true)
         XCTAssertTrue(app.buttons["app_card"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["new_app"].tap()
@@ -57,16 +57,6 @@ final class StarterDemoUITests: XCTestCase {
         let cards = app.buttons.matching(identifier: "app_card")
         expectation(for: NSPredicate(format: "count == 2"), evaluatedWith: cards)
         waitForExpectations(timeout: 10)
-
-        // Permissions start off and persist when changed.
-        cards.element(boundBy: 1).press(forDuration: 1.0)
-        XCTAssertTrue(app.buttons["permissions_app"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["permissions_app"].firstMatch.tap()
-        let internet = app.switches["permission_network"]
-        XCTAssertTrue(internet.waitForExistence(timeout: 5))
-        XCTAssertEqual(internet.value as? String, "0")
-        internet.switches.firstMatch.exists ? internet.switches.firstMatch.tap() : internet.tap()
-        XCTAssertEqual(internet.value as? String, "1")
     }
 
     func testEditSaveRunAndRestore() {

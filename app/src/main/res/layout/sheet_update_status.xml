@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- An app's update status and the settings people change: where updates come from and automatic checks. -->
+<!-- An app's update status and the settings people change: the repository updates come from and automatic checks. -->
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -91,42 +91,9 @@
             android:textSize="12sp"
             android:textStyle="bold" />
 
-        <com.google.android.material.button.MaterialButtonToggleGroup
-            android:id="@+id/update_status_channel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            app:selectionRequired="true"
-            app:singleSelection="true">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/update_status_stable"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:minHeight="48dp"
-                android:text="@string/update_status_stable"
-                android:textColor="@color/update_segment_text"
-                app:backgroundTint="@color/update_segment_bg"
-                app:strokeColor="@color/border_color" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/update_status_dev"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:minHeight="48dp"
-                android:text="@string/update_status_dev"
-                android:textColor="@color/update_segment_text"
-                app:backgroundTint="@color/update_segment_bg"
-                app:strokeColor="@color/border_color" />
-        </com.google.android.material.button.MaterialButtonToggleGroup>
-
-        <!-- Shown instead of Stable/Dev when the app follows another repository or branch. -->
+        <!-- The repository and branch this app follows; the branch is fixed by the App² build. -->
         <LinearLayout
-            android:id="@+id/update_status_other"
+            android:id="@+id/update_status_source"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
@@ -135,8 +102,7 @@
             android:orientation="horizontal"
             android:paddingVertical="6dp"
             android:paddingStart="14dp"
-            android:paddingEnd="4dp"
-            android:visibility="gone">
+            android:paddingEnd="4dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -145,7 +111,7 @@
                 android:orientation="vertical">
 
                 <TextView
-                    android:id="@+id/update_status_other_repo"
+                    android:id="@+id/update_status_source_repo"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="@color/on_surface"
@@ -153,7 +119,7 @@
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/update_status_other_branch"
+                    android:id="@+id/update_status_source_branch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="@color/on_surface_muted"
@@ -161,7 +127,7 @@
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/update_status_other_change"
+                android:id="@+id/update_status_source_change"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -169,22 +135,14 @@
                 android:text="@string/update_status_change" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/update_status_channel_note"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:textColor="@color/on_surface_muted"
-            android:textSize="13sp" />
-
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/update_status_back_to_stable"
+            android:id="@+id/update_status_back_to_publisher"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="-12dp"
             android:minHeight="48dp"
-            android:text="@string/update_status_back_to_stable"
+            android:text="@string/update_status_back_to_publisher"
             android:visibility="gone" />
 
         <LinearLayout
@@ -236,12 +194,5 @@
             android:textColor="@color/on_primary"
             app:backgroundTint="@color/primary" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/update_status_other_source"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/update_status_other_source" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

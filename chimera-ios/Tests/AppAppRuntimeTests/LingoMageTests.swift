@@ -68,8 +68,7 @@ private final class LingoMageAIChannel: RuntimeChannel {
             try staged.writeBytes(path, JSONSerialization.data(withJSONObject: value))
         }
         let app = try StandaloneWorkspace.open(payload: workspace, root: root)
-        let grants = SubappGrants(file: root.appendingPathComponent("grants.json"))
-        let session = RuntimeSession(record: app, grants: grants, notifications: nil, storageDirectory: root,
+        let session = RuntimeSession(record: app, notifications: nil, storageDirectory: root,
                                      channels: [LingoMageAIChannel(), TextRecognitionChannel()])
         _ = await session.makeWebView()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in

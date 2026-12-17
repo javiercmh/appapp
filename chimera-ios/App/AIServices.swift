@@ -158,7 +158,7 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
             if model.grants.isGranted(record.id, .ai) { begin() } else {
                 ask { [self] allowed in
                     if allowed { model.grants.set(record.id, .ai, true); begin() } else {
-                        fail(reply, id, "permission", "AI was not allowed for this app. Check your AI permissions in settings.")
+                        fail(reply, id, "permission", "AI was not allowed for this app. Allow it in the app’s settings or try again.")
                     }
                 }
             }
@@ -195,7 +195,7 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
         let cost = engine.exposure == "openrouter" ? (model.settings.openRouterAllowPaid ? "Requests can spend OpenRouter credits." : "Only free OpenRouter models are enabled.")
             : engine.exposure == "custom" ? "Requests use your endpoint's own billing." : "Requests consume your plan usage or credits."
         let alert = UIAlertController(title: "Allow AI for \(name)?",
-                                      message: "\(name) will send your prompts, selected text, story context and instructions to \(provider), using the account connected in AI settings.\n\n\(cost)\n\nYou can revoke AI access in the app’s permission settings.",
+                                      message: "\(name) will send your prompts, selected text, story context and instructions to \(provider), using the account connected in AI settings.\n\n\(cost)\n\nYou can revoke this in the app’s settings.",
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Don't allow", style: .cancel) { [weak self] _ in self?.prompting = false; completion(false) })
         alert.addAction(UIAlertAction(title: "Allow", style: .default) { [weak self] _ in self?.prompting = false; completion(true) })

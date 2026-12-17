@@ -310,12 +310,10 @@ func temporaryDirectory() throws -> URL {
 
 final class FakeNotifications: NotificationHost {
     var systemAuthorized = true
-    var grantAnswer = true
     var posted: [(String, Int32)] = []
     var scheduled: [(String, Int32, Int64)] = []
     var asks = 0
-    func requestSystemAuthorization(completion: @escaping (Bool) -> Void) { completion(systemAuthorized) }
-    func askGrant(appId: String, completion: @escaping (Bool) -> Void) { asks += 1; completion(grantAnswer) }
+    func requestSystemAuthorization(completion: @escaping (Bool) -> Void) { asks += 1; completion(systemAuthorized) }
     func post(appId: String, id: Int32, title: String, message: String) -> Bool { posted.append((appId, id)); return true }
     func schedule(appId: String, id: Int32, atMillis: Int64, title: String, message: String) -> Bool { scheduled.append((appId, id, atMillis)); return true }
     func cancelScheduled(appId: String, id: Int32) { scheduled.removeAll { $0.0 == appId && $0.1 == id } }
@@ -324,19 +322,18 @@ final class FakeNotifications: NotificationHost {
 }
 
 @Suite struct StorageBridgeTests {
-    func makeBridge() throws -> (StorageBridge, SubappRecord, SubappGrants, FakeNotifications) {
+    func makeBridge() throws -> (StorageBridge, SubappRecord, FakeNotifications) {
         let root = try temporaryDirectory()
         let app = try SubappRepository(root: root, starterTemplate: starterTemplate).ensureInitialized()[0]
-        let grants = SubappGrants(file: root.appendingPathComponent("grants.json"))
         let notifications = FakeNotifications()
-        let bridge = StorageBridge(record: app, grants: grants, notifications: notifications, storageDirectory: root, log: { _ in })
-        return (bridge, app, grants, notifications)
+        let bridge = StorageBridge(record: app, notifications: notifications, storageDirectory: root, log: { _ in })
+        return (bridge, app, notifications)
     }
 
     func value(_ response: String) -> Any? { (JSON.object(response)?["ok"] as? Bool == true) ? JSON.object(response)?["value"] : nil }
 
     @Test func argumentValidationMatchesAndroid() throws {
-        let (bridge, _, _, _) = try makeBridge()
+        let (bridge, _, _) = try makeBridge()
         #expect(JSON.object(bridge.call(method: "readFile", argsJSON: "[null]"))?["ok"] as? Bool == false)
         #expect(JSON.object(bridge.call(method: "loadState", argsJSON: "[\"k\"]"))?["ok"] as? Bool == false)
         #expect(JSON.object(bridge.call(method: "nope", argsJSON: "[]"))?["error"] as? String == "Method not found")
@@ -347,24 +344,20 @@ final class FakeNotifications: NotificationHost {
     }
 
     @Test func stateIsPerAppAndSurvivesReload() throws {
-        let (bridge, app, grants, notifications) = try makeBridge()
+        let (bridge, app, notifications) = try makeBridge()
         #expect(value(bridge.call(method: "saveState", argsJSON: "[\"demo.accent\", \"#ff0000\"]")) as? Bool == true)
-        let reloaded = StorageBridge(record: app, grants: grants, notifications: notifications, storageDirectory: app.directory, log: { _ in })
+        let reloaded = StorageBridge(record: app, notifications: notifications, storageDirectory: app.directory, log: { _ in })
         #expect(value(reloaded.call(method: "loadState", argsJSON: "[\"demo.accent\", \"#3b82f6\"]")) as? String == "#ff0000")
         #expect(value(reloaded.call(method: "loadState", argsJSON: "[\"other\", \"fallback\"]")) as? String == "fallback")
     }
 
-    @Test func notificationsNeedTheSubappGrant() throws {
-        let (bridge, app, grants, notifications) = try makeBridge()
-        notifications.grantAnswer = false
+    @Test func notificationsFollowTheSystemPermission() throws {
+        let (bridge, _, notifications) = try makeBridge()
+        notifications.systemAuthorized = false
         #expect(value(bridge.call(method: "showNotification", argsJSON: "[\"t\", \"m\"]")) as? Bool == false)
-        #expect(value(bridge.call(method: "showNotification", argsJSON: "[\"t\", \"m\"]")) as? Bool == false)
-        #expect(notifications.asks == 1, "asks once per page load")
-        #expect(!grants.isGranted(app.id, .notifications))
-        bridge.pageStarted()
-        notifications.grantAnswer = true
         #expect(value(bridge.call(method: "requestNotificationPermission", argsJSON: "[]")) as? Bool == false)
-        #expect(grants.isGranted(app.id, .notifications))
+        #expect(notifications.asks == 2)
+        notifications.systemAuthorized = true
         #expect(value(bridge.call(method: "hasNotificationPermission", argsJSON: "[]")) as? Bool == true)
         let future = String(Int64(Date().timeIntervalSince1970 * 1000) + 60_000)
         #expect(value(bridge.call(method: "scheduleNotification", argsJSON: "[7, \"\(future)\", \"t\", \"m\"]")) as? Bool == true)
@@ -376,7 +369,7 @@ final class FakeNotifications: NotificationHost {
     }
 
     @Test func replacementFencesOldPages() throws {
-        let (bridge, app, _, _) = try makeBridge()
+        let (bridge, app, _) = try makeBridge()
         #expect(bridge.writeFile("data/x.json", "1"))
         try WorkspaceOperations.shared.run(app.workspace, replacement: true) {
             #expect(!bridge.writeFile("data/x.json", "2"), "busy during operation")

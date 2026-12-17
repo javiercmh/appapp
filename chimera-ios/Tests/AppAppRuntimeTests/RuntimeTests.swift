@@ -16,8 +16,8 @@ func temporaryDirectory() throws -> URL {
 
 /// Loads a subapp in a real WKWebView and waits for its first page.
 @MainActor
-func launch(_ record: SubappRecord, grants: SubappGrants, root: URL) async throws -> RuntimeSession {
-    let session = RuntimeSession(record: record, grants: grants, notifications: nil, storageDirectory: root)
+func launch(_ record: SubappRecord, root: URL, notifications: NotificationHost? = nil) async throws -> RuntimeSession {
+    let session = RuntimeSession(record: record, notifications: notifications, storageDirectory: root)
     _ = await session.makeWebView()
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
         var resumed = false
@@ -45,8 +45,7 @@ func waitFor(_ session: RuntimeSession, _ expression: String, timeout: Double = 
         let root = try temporaryDirectory()
         let repository = SubappRepository(root: root.appendingPathComponent("subapps"), starterTemplate: starterTemplate)
         let app = try repository.ensureInitialized()[0]
-        let grants = SubappGrants(file: root.appendingPathComponent("grants.json"))
-        let session = try await launch(app, grants: grants, root: root)
+        let session = try await launch(app, root: root)
 
         // The starter boots against the native bridge, not its browser fallback.
         #expect(try await waitFor(session, "document.getElementById('entry-count').textContent.startsWith('2')") != nil)
@@ -69,7 +68,7 @@ func waitFor(_ session: RuntimeSession, _ expression: String, timeout: Double = 
         #expect(log.contains("native bridge connected"))
 
         // A fresh session (as after an app restart) reloads the same data and preference.
-        let restarted = try await launch(app, grants: grants, root: root)
+        let restarted = try await launch(app, root: root)
         #expect(try await waitFor(restarted, "document.getElementById('entry-count').textContent.startsWith('3')") != nil)
         #expect(try await restarted.evaluate("window.AndroidStorage.loadState('demo.accent','')") as? String == "#ef4444")
         #expect(try await restarted.evaluate("document.getElementById('feed').textContent.includes('Written on iPhone')") as? Bool == true)
@@ -80,9 +79,8 @@ func waitFor(_ session: RuntimeSession, _ expression: String, timeout: Double = 
         let repository = SubappRepository(root: root.appendingPathComponent("subapps"), starterTemplate: starterTemplate)
         let a = try repository.ensureInitialized()[0]
         let b = try repository.createStarter()
-        let grants = SubappGrants(file: root.appendingPathComponent("grants.json"))
-        let first = try await launch(a, grants: grants, root: root)
-        let second = try await launch(b, grants: grants, root: root)
+        let first = try await launch(a, root: root)
+        let second = try await launch(b, root: root)
 
         _ = try await first.evaluate("localStorage.setItem('secret','A'); indexedDB.open('dbA'); window.AndroidStorage.saveState('k','A'); window.AndroidStorage.writeFile('data/only-a.txt','A')")
         #expect(try await second.evaluate("localStorage.getItem('secret')") is NSNull)
@@ -98,7 +96,7 @@ func waitFor(_ session: RuntimeSession, _ expression: String, timeout: Double = 
         #expect(crossRead as? String == "blocked")
 
         // localStorage persists for A in its own data store across sessions.
-        let again = try await launch(a, grants: grants, root: root)
+        let again = try await launch(a, root: root)
         #expect(try await waitFor(again, "localStorage.getItem('secret')") as? String == "A")
     }
 
@@ -107,8 +105,7 @@ func waitFor(_ session: RuntimeSession, _ expression: String, timeout: Double = 
         let repository = SubappRepository(root: root.appendingPathComponent("subapps"), starterTemplate: starterTemplate)
         let app = try repository.ensureInitialized()[0]
         try WorkspaceFiles(root: app.workspace).writeText("frame.html", "<script>parent.postMessage(typeof window.AndroidStorage, '*')</script>")
-        let grants = SubappGrants(file: root.appendingPathComponent("grants.json"))
-        let session = try await launch(app, grants: grants, root: root)
+        let session = try await launch(app, root: root)
         let results = try await waitFor(session, """
             new Promise(resolve => {
               const seen = [];
@@ -127,15 +124,35 @@ func waitFor(_ session: RuntimeSession, _ expression: String, timeout: Double = 
         #expect(!FileManager.default.fileExists(atPath: app.workspace.appendingPathComponent("data/forged.txt").path))
     }
 
-    @Test func offlineAppsCannotReachTheNetwork() async throws {
+    /// The Swift half of the Android Starter Demo parity test: the same bridge calls, the same answers.
+    @Test func parityNotificationsAndHostFeatures() async throws {
         let root = try temporaryDirectory()
         let repository = SubappRepository(root: root.appendingPathComponent("subapps"), starterTemplate: starterTemplate)
         let app = try repository.ensureInitialized()[0]
-        let grants = SubappGrants(file: root.appendingPathComponent("grants.json"))
-        let session = try await launch(app, grants: grants, root: root)
-        let result = try await waitFor(session, "fetch('https://example.com/').then(() => 'reached', () => 'blocked')")
-        #expect(result as? String == "blocked")
+        let notifications = FakeSystemNotifications()
+        let session = try await launch(app, root: root, notifications: notifications)
+        _ = try await session.evaluateAsync("import('./js/bridge.js').then(m => { window.parity = m; return true })")
+        #expect(try await session.evaluate("parity.hasNotificationPermission()") as? Bool == true)
+        #expect(try await session.evaluate("window.AndroidStorage.showNotification('Parity', 'Same bridge')") as? Bool == true)
+        #expect(notifications.posted == 1)
+        let features = try await session.evaluate("JSON.stringify(parity.host.capabilities())") as? String
+        let answer = try #require(features.flatMap { JSON.object($0) })
+        #expect(answer["storage"] as? Bool == true)
+        #expect(answer["notifications"] as? Bool == true)
+        #expect(answer["exactAlarms"] as? Bool == true)
+        #expect(answer["updates"] as? Bool == false)
     }
+}
+
+final class FakeSystemNotifications: NotificationHost {
+    var systemAuthorized = true
+    var posted = 0
+    func requestSystemAuthorization(completion: @escaping (Bool) -> Void) { completion(true) }
+    func post(appId: String, id: Int32, title: String, message: String) -> Bool { posted += 1; return true }
+    func schedule(appId: String, id: Int32, atMillis: Int64, title: String, message: String) -> Bool { true }
+    func cancelScheduled(appId: String, id: Int32) {}
+    func cancelDelivered(appId: String, id: Int32) {}
+    func openSettings() -> Bool { true }
 }
 
 @Suite struct OriginPolicyTests {
@@ -160,8 +177,7 @@ func waitFor(_ session: RuntimeSession, _ expression: String, timeout: Double = 
 
 @MainActor
 @Suite struct ContentRuleTests {
-    @Test func bothRuleListsCompile() async {
-        #expect(await RuntimeSession.contentRules(networkAllowed: false) != nil)
-        #expect(await RuntimeSession.contentRules(networkAllowed: true) != nil)
+    @Test func ruleListCompiles() async {
+        #expect(await RuntimeSession.contentRules() != nil)
     }
 }

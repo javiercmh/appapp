@@ -76,7 +76,6 @@ class SubappRuntimeActivity : RuntimeActivity() {
             content.findViewById<android.view.View>(R.id.open_your_apps).setOnClickListener {
                 startActivity(Intent(this, SubappLibraryActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra(SubappLibraryActivity.EXTRA_SHOW_YOUR_APPS, true)
                 })
                 finish()
             }

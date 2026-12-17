@@ -61,22 +61,6 @@
         android:visibility="gone" />
 
     <com.google.android.material.button.MaterialButton
-        android:id="@+id/empty_browse_apps"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginBottom="4dp"
-        android:minHeight="48dp"
-        android:text="@string/marketplace_browse_apps"
-        android:textAllCaps="false"
-        android:textColor="@color/on_primary"
-        android:visibility="gone"
-        app:backgroundTint="@color/primary"
-        app:cornerRadius="999dp"
-        app:icon="@drawable/ic_nav_discover"
-        app:iconTint="@color/on_primary" />
-
-    <com.google.android.material.button.MaterialButton
         android:id="@+id/empty_import_app"
         style="@style/Widget.Material3.Button.TonalButton"
         android:layout_width="wrap_content"

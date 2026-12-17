@@ -18,8 +18,7 @@ import Testing
         let first = try StandaloneWorkspace.open(payload: bundle.root, root: root)
         let files = WorkspaceFiles(root: first.workspace)
         #expect(try files.readText("data/stories.json") == "[]")
-        let bridge = StorageBridge(record: first, grants: SubappGrants(file: root.appendingPathComponent("grants")),
-                                   notifications: nil, storageDirectory: root, log: { _ in })
+        let bridge = StorageBridge(record: first, notifications: nil, storageDirectory: root, log: { _ in })
         #expect(bridge.writeFile("data/stories.json", "[1]"))
         #expect(!bridge.writeFile("index.html", "changed"))
         #expect(!bridge.deleteFile("data/dictionary.json"))

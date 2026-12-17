@@ -27,7 +27,6 @@
     <color name="tab_active_bg">#E1EAF8</color>
     <color name="tab_inactive_bg">#FFFFFF</color>
 
-    <color name="nav_active_indicator">#28245DC0</color>
     <color name="nav_active_icon">#245DC0</color>
     <color name="chip_installed_bg">#1F047857</color>
     <color name="chip_installed_text">#047857</color>

@@ -9,7 +9,7 @@ import Testing
     @Test func customOriginIsSecureContext() async throws {
         let root = try temporaryDirectory()
         let app = try SubappRepository(root: root.appendingPathComponent("subapps"), starterTemplate: starterTemplate).ensureInitialized()[0]
-        let session = try await launch(app, grants: SubappGrants(file: root.appendingPathComponent("g.json")), root: root)
+        let session = try await launch(app, root: root)
         let probe = try await session.evaluate("JSON.stringify({secure: window.isSecureContext, subtle: !!(window.crypto && crypto.subtle), sw: 'serviceWorker' in navigator})") as? String
         print("SECURE-CONTEXT \(probe ?? "nil")")
         #expect(probe?.contains("\"secure\":true") == true)

@@ -39,24 +39,20 @@ public final class RuntimeSession: NSObject {
     public var onPageFinished: ((RuntimeSession) -> Void)?
     public var onPageStarted: ((RuntimeSession) -> Void)?
 
-    let grants: SubappGrants
     let token: String
     private var channels: [String: RuntimeChannel] = [:]
-    private var networkAllowed: Bool
 
     static let promptPrefix = "\u{1}app2:"
 
-    public init(record: SubappRecord, grants: SubappGrants, notifications: NotificationHost?, storageDirectory: URL,
+    public init(record: SubappRecord, notifications: NotificationHost?, storageDirectory: URL,
                 channels: [RuntimeChannel] = [], mirrorLog: ((String) -> Void)? = nil) {
         self.record = record
-        self.grants = grants
         let log = AppLog(workspace: record.workspace)
         log.mirror = mirrorLog
         self.log = log
-        bridge = StorageBridge(record: record, grants: grants, notifications: notifications, storageDirectory: storageDirectory,
+        bridge = StorageBridge(record: record, notifications: notifications, storageDirectory: storageDirectory,
                                log: { log.write($0) })
         token = Self.newToken()
-        networkAllowed = grants.isGranted(record.id, .network)
         super.init()
         for channel in channels { self.channels[channel.name] = channel }
     }
@@ -84,8 +80,7 @@ public final class RuntimeSession: NSObject {
     public func makeWebView() async -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = Self.dataStore(for: record.id)
-        let handler = SubappSchemeHandler(appId: record.id, workspace: record.workspace,
-                                          networkAllowed: { [networkAllowed] in networkAllowed }, log: { [log] in log.write($0) })
+        let handler = SubappSchemeHandler(appId: record.id, workspace: record.workspace, log: { [log] in log.write($0) })
         configuration.setURLSchemeHandler(handler, forURLScheme: SubappOrigin.scheme)
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
@@ -97,7 +92,7 @@ public final class RuntimeSession: NSObject {
         content.addUserScript(WKUserScript(source: shimScript(), injectionTime: .atDocumentStart, forMainFrameOnly: false))
         content.add(WeakMessageHandler(self), name: "app2channel")
         content.add(WeakMessageHandler(self), name: "app2log")
-        if let rules = await Self.contentRules(networkAllowed: networkAllowed) { content.add(rules) }
+        if let rules = await Self.contentRules() { content.add(rules) }
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -119,28 +114,23 @@ public final class RuntimeSession: NSObject {
 
     // MARK: - Content rules
 
-    private static var compiled: [Bool: WKContentRuleList] = [:]
+    private static var compiled: WKContentRuleList?
 
-    /// Without the Internet grant every remote load is blocked (the CSP is the second layer); with
-    /// it, local and private host literals stay blocked like on Android.
-    static func contentRules(networkAllowed: Bool) async -> WKContentRuleList? {
-        if let cached = compiled[networkAllowed] { return cached }
+    /// The Internet is open, as on Android; local and private host literals stay blocked.
+    static func contentRules() async -> WKContentRuleList? {
+        if let compiled { return compiled }
         // The rule compiler supports no alternation, so every scheme and host pattern is its own rule.
-        let schemes = networkAllowed ? ["https?", "wss?"] : ["https?", "wss?", "ftp"]
-        let hosts = networkAllowed
-            ? ["localhost[:/]", "[^/]*\\.localhost[:/]", "[^/]*\\.local[:/]", "[^/]*\\.internal[:/]", "127\\.", "10\\.", "0\\.",
-               "192\\.168\\.", "169\\.254\\.", "172\\.1[6-9]\\.", "172\\.2[0-9]\\.", "172\\.3[01]\\.",
-               "100\\.6[4-9]\\.", "100\\.[7-9][0-9]\\.", "100\\.1[01][0-9]\\.", "100\\.12[0-7]\\.",
-               "\\[::1\\]", "\\[::\\]", "\\[fe80", "\\[f[cd]", "\\[::ffff"]
-            : [""]
-        let rules: [[String: Any]] = schemes.flatMap { scheme in
+        let hosts = ["localhost[:/]", "[^/]*\\.localhost[:/]", "[^/]*\\.local[:/]", "[^/]*\\.internal[:/]", "127\\.", "10\\.", "0\\.",
+                     "192\\.168\\.", "169\\.254\\.", "172\\.1[6-9]\\.", "172\\.2[0-9]\\.", "172\\.3[01]\\.",
+                     "100\\.6[4-9]\\.", "100\\.[7-9][0-9]\\.", "100\\.1[01][0-9]\\.", "100\\.12[0-7]\\.",
+                     "\\[::1\\]", "\\[::\\]", "\\[fe80", "\\[f[cd]", "\\[::ffff"]
+        let rules: [[String: Any]] = ["https?", "wss?"].flatMap { scheme in
             hosts.map { ["trigger": ["url-filter": "^\(scheme)://\($0)"], "action": ["type": "block"]] }
         }
         guard let data = try? JSONSerialization.data(withJSONObject: rules), let text = String(data: data, encoding: .utf8) else { return nil }
-        let list = try? await WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: networkAllowed ? "app2-online-v2" : "app2-offline-v2", encodedContentRuleList: text)
-        if let list { compiled[networkAllowed] = list }
-        return list
+        compiled = try? await WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "app2-online-v2", encodedContentRuleList: text)
+        return compiled
     }
 
     // MARK: - Shim

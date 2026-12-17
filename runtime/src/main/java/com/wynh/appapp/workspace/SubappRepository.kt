@@ -68,11 +68,10 @@ class SubappRepository(private val context: Context) {
         return if (workspace.isDirectory || WorkspaceOperations.isBusy(workspace)) SubappRecord(id, dir) else null
     }
 
-    fun createStarter(provenance: String? = null): SubappRecord = publishNewApp { directory ->
+    fun createStarter(): SubappRecord = publishNewApp { directory ->
         val workspace = WorkspaceManager(context, workspaceDir = File(directory, "workspace"))
         check(workspace.resetWorkspace()) { "Could not initialize starter app" }
         check(WorkspaceHistoryManager(context, appDirectory = directory).captureInitialVersion(workspace, "Starter Template")) { "Could not save initial version" }
-        if (provenance != null) WorkspaceFiles.atomicWrite(File(directory, "import-source.json"), provenance.toByteArray(Charsets.UTF_8))
     }
 
     fun createImportedFrom(sourceWorkspace: File, provenance: String? = null, initialUpdateState: String? = null): SubappRecord = publishNewApp { directory ->

@@ -39,7 +39,7 @@ final class AppModel: ObservableObject {
         repository = SubappRepository(root: root.appendingPathComponent("subapps"), starterTemplate: template)
         grants = SubappGrants(file: root.appendingPathComponent("grants.json"))
         settings = HostSettings(file: root.appendingPathComponent("settings.json"))
-        notifications = NotificationService(grants: grants)
+        notifications = NotificationService()
         aiCredentials = KeychainCredentials(settings: settings)
         ai = AIEngine(credentials: aiCredentials, providers: [OpenRouterProvider(credentials: aiCredentials),
                                                               CustomEndpointProvider(credentials: aiCredentials)])
@@ -97,7 +97,7 @@ final class AppModel: ObservableObject {
             try FileManager.default.copyItem(at: url, to: local)
             defer { try? FileManager.default.removeItem(at: local) }
             _ = try repository.importZip(local)
-            return "Imported. The app starts offline; allow Internet in its Permissions if it needs the web."
+            return "Imported."
         }
     }
 
@@ -108,7 +108,7 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 _ = try await repository.importGitHub(link)
-                notice = "Imported. The app starts offline; allow Internet in its Permissions if it needs the web."
+                notice = "Imported."
             } catch { notice = "\(error)" }
             busy = nil
             refresh()

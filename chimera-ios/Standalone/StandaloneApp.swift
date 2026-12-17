@@ -3,14 +3,8 @@ import AppAppRuntime
 import SwiftUI
 
 struct StandaloneConfig: Decodable {
-    struct Capabilities: Decodable {
-        let ai: Bool
-        let notifications: Bool
-        let network: Bool
-    }
     struct AI: Decodable { let providers: [String] }
     struct UI: Decodable { let settingsEntry: String? }
-    let capabilities: Capabilities?
     let ai: AI?
     let ui: UI?
 
@@ -33,8 +27,7 @@ final class AppModel: ObservableObject {
     private(set) var config: StandaloneConfig?
     private var opening = false
     var providers: [String] { ai.providers.map(\.id) }
-    var aiAvailable: Bool { config?.capabilities?.ai == true && !providers.isEmpty }
-    var notificationsAvailable: Bool { config?.capabilities?.notifications == true }
+    var aiAvailable: Bool { !providers.isEmpty }
     var name: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "App" }
 
     init() {
@@ -42,7 +35,7 @@ final class AppModel: ObservableObject {
             .appendingPathComponent("Chimera", isDirectory: true)
         grants = SubappGrants(file: root.appendingPathComponent("grants.json"))
         settings = HostSettings(file: root.appendingPathComponent("settings.json"))
-        notifications = NotificationService(grants: grants)
+        notifications = NotificationService()
         let credentials = KeychainCredentials(settings: settings)
         aiCredentials = credentials
         do {
@@ -85,19 +78,10 @@ final class AppModel: ObservableObject {
             let installed = try await Task.detached {
                 try StandaloneWorkspace.open(payload: payload, root: root)
             }.value
-            let network = config.capabilities?.network == true
-            grants.set(installed.id, .network, network)
-            guard grants.isGranted(installed.id, .network) == network else {
-                throw CocoaError(.fileWriteUnknown)
-            }
-            if !aiAvailable || !providers.contains(settings.aiExposure) {
+            if !providers.contains(settings.aiExposure) {
                 grants.set(installed.id, .ai, false)
                 guard !grants.isGranted(installed.id, .ai) else { throw CocoaError(.fileWriteUnknown) }
                 if let first = providers.first { settings.aiExposure = first }
-            }
-            if !notificationsAvailable && grants.isGranted(installed.id, .notifications) {
-                grants.set(installed.id, .notifications, false)
-                notifications.revoked(appId: installed.id)
             }
             record = installed
             notifications.refreshAuthorization()

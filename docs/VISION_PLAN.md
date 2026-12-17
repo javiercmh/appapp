@@ -116,6 +116,8 @@ Move the build path into App². Retire the separate repo after replacement build
 - iOS has only the store flavor (plus TestFlight). Sideloaded GitHub builds on iOS are out of scope.
 
 ### 6. App² stops being a store (`appapp/app`)
+**Done.** The track override applies to sources on `main` or `dev`; feature branches and pinned commits are kept. No chimera or store links exist yet for Working Hours and B-log, so the README links their Releases pages.
+
 - **The variant fixes the track**: App² Stable follows each subapp's `main`, App² Dev its `dev`. Remove the per-app "Get updates from Stable/Dev" switch, the same way chimeras already fix the track by the installed app.
 - **Remove Discover**: `marketplace/`, `assets/catalog/`, the Discover tab and pager, catalog refresh, and the listing section of `CONTRIBUTING.md`. Replace the README's app list with links to each subapp's chimera releases and store pages.
 - **Keep, for trying and developing subapps**: the library, import (GitHub, ZIP, starter template), subapp updates on the variant's track, shared AI setup, home-screen shortcuts, data-only JSON backup, and App² self-update.
@@ -124,6 +126,8 @@ Move the build path into App². Retire the separate repo after replacement build
 - **Migration for current App² end users** (in the same release): no need for explicit guidance. They can already export their data and restore it from the chimera that supports it through the existing `chooseRestore`/`applyRestore`. AI credentials are not transferred; the chimera asks the user to connect again.
 
 ### 7. iOS in the same repo
+**Done**, with one deviation: iOS keeps a consent prompt before content is sent to a third-party AI provider (App Store guideline 5.1.2). Parity tests cover storage and notifications; AI, sharing and Save as are not automated on iOS.
+
 - **Done:** `chimera/ios` (`AppAppCore`, `AppAppRuntime`, the library prototype and the standalone target) moved to `appapp/chimera-ios`, with the guide in [CHIMERA_IOS.md](CHIMERA_IOS.md). `./chimera/chimera build --platform ios` uses it directly from the same App² checkout, with no submodule or pinned version.
 - Keep one bridge contract and level for both platforms.
 - Keep a capability matrix (Android / iOS) in `PACKAGING.md`, matching what `host.capabilities()` reports.

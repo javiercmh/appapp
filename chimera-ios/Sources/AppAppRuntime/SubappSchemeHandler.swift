@@ -36,14 +36,7 @@ public enum SubappOrigin {
         return userActivated && ["http", "https", "mailto", "tel"].contains(scheme ?? "") ? .external : .block
     }
 
-    /// The same offline policy as Android, for apps without the Internet grant.
-    public static func offlinePolicy(_ id: String) -> String {
-        let own = "'self' \(origin(id))"
-        return "default-src \(own) data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src \(own) data: blob:; " +
-            "frame-src \(own) data: blob:; form-action \(own); base-uri \(own); object-src 'none'"
-    }
-
-    /// Hosts a network-granted subapp must still never reach (Android's `isLocalNetworkHost`).
+    /// Hosts a subapp must still never reach (Android's `isLocalNetworkHost`).
     public static func isLocalNetworkHost(_ raw: String?) -> Bool {
         guard var h = raw?.lowercased() else { return true }
         h = h.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
@@ -62,20 +55,18 @@ public enum SubappOrigin {
 }
 
 /// Serves exactly one subapp's workspace on its origin: 503 while an operation holds the
-/// workspace, a static 404 for missing files, and the offline CSP without the Internet grant.
+/// workspace, and a static 404 for missing files.
 public final class SubappSchemeHandler: NSObject, WKURLSchemeHandler {
     let appId: String
     let workspace: URL
-    let networkAllowed: () -> Bool
     let log: (String) -> Void
     private let queue = DispatchQueue(label: "app2.scheme")
     private var stopped = Set<ObjectIdentifier>()
     private let lock = NSLock()
 
-    public init(appId: String, workspace: URL, networkAllowed: @escaping () -> Bool, log: @escaping (String) -> Void) {
+    public init(appId: String, workspace: URL, log: @escaping (String) -> Void) {
         self.appId = appId
         self.workspace = workspace
-        self.networkAllowed = networkAllowed
         self.log = log
     }
 
@@ -84,9 +75,8 @@ public final class SubappSchemeHandler: NSObject, WKURLSchemeHandler {
         let key = ObjectIdentifier(task)
         queue.async { [self] in
             let (status, mime, body) = respond(to: request.url)
-            var headers = ["Content-Type": mime.hasPrefix("text/") || mime == "application/json" ? "\(mime); charset=utf-8" : mime,
+            let headers = ["Content-Type": mime.hasPrefix("text/") || mime == "application/json" ? "\(mime); charset=utf-8" : mime,
                            "Content-Length": String(body.count), "Cache-Control": "no-cache"]
-            if !networkAllowed() { headers["Content-Security-Policy"] = SubappOrigin.offlinePolicy(appId) }
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
             DispatchQueue.main.async { [self] in
                 lock.lock(); let cancelled = stopped.remove(key) != nil; lock.unlock()

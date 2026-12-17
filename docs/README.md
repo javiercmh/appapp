@@ -5,7 +5,6 @@
 **Building apps for App² (including agents):** read the Starter Demo's [`AGENTS.md`](../app/src/main/assets/starter_template/AGENTS.md)
 (author workflow and data-safety rules), then [`PACKAGING.md`](../app/src/main/assets/starter_template/PACKAGING.md) (the runtime
 contract: bridge, permissions, AI, speech, translation, sharing, save as, choosing a phone file, updates). Both ship inside every new subapp.
-To list an app in Discover, follow [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 <p align="center">
   <img src="images/appapp-runtime-phone.png" width="28%" alt="Starter Demo running full screen inside App², showing storage, photos, pronunciation and AI">

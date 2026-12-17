@@ -9,26 +9,24 @@ struct StandaloneSettings: View {
     let restored: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
-    @State private var notificationsAllowed = false
     @State private var authorization = UNAuthorizationStatus.notDetermined
-    @State private var requesting = false
 
     var body: some View {
         NavigationStack {
             Form {
                 if model.aiAvailable && (model.settingsSection == nil || model.providers.contains(model.settingsSection ?? "")) {
                     StandaloneAISettings(model: model, record: record)
-                } else if !model.aiAvailable && model.config?.capabilities?.ai == true {
+                } else if !model.aiAvailable && model.config?.ai?.providers.isEmpty == false {
                     Section("AI") { Text("This build supports OpenRouter and custom HTTPS endpoints.") }
                 }
-                if model.notificationsAvailable && (model.settingsSection == nil || model.settingsSection == "notifications") {
+                if model.settingsSection == nil || model.settingsSection == "notifications" {
                     Section("Notifications") {
-                        Toggle("Allow notifications", isOn: Binding(
-                            get: { notificationsAllowed },
-                            set: { setNotifications($0) }
-                        ))
-                        .disabled(requesting)
-                        if authorization == .denied {
+                        if authorization == .notDetermined {
+                            Button("Allow notifications") {
+                                model.notifications.requestSystemAuthorization { _ in Task { await refreshNotifications() } }
+                            }
+                        } else {
+                            LabeledContent("Notifications", value: authorization == .denied ? "Off" : "Allowed")
                             Button("Open iOS notification settings") { _ = model.notifications.openSettings() }
                         }
                     }
@@ -48,32 +46,8 @@ struct StandaloneSettings: View {
     }
 
     private func refreshNotifications() async {
-        guard model.notificationsAvailable else { return }
-        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-        authorization = status
-        notificationsAllowed = model.grants.isGranted(record.id, .notifications)
-            && [.authorized, .provisional, .ephemeral].contains(status)
-    }
-
-    private func setNotifications(_ allow: Bool) {
-        if allow {
-            if authorization == .denied {
-                // Remember the user's app-level choice when they switch to system Settings.
-                model.grants.set(record.id, .notifications, true)
-                _ = model.notifications.openSettings()
-                return
-            }
-            requesting = true
-            model.notifications.requestSystemAuthorization { permitted in
-                model.grants.set(record.id, .notifications, permitted)
-                requesting = false
-                Task { await refreshNotifications() }
-            }
-        } else {
-            model.grants.set(record.id, .notifications, false)
-            model.notifications.revoked(appId: record.id)
-            notificationsAllowed = false
-        }
+        authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        model.notifications.refreshAuthorization()
     }
 }
 

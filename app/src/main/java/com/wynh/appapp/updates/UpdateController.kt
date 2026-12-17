@@ -61,10 +61,12 @@ class UpdateController(
     private fun changeSource(current: GitHubSource) = chooseSource("Change update source",
         "Choose the repository and branch this app follows, for example a dev branch. Nothing changes until you review and confirm an update from it.", current)
 
+    private fun trackBranch(): String = WorkspaceUpdater.trackBranch ?: WorkspaceUpdater.STABLE_BRANCH
+
     /** Asks for a repository and branch, then checks that source. */
     private fun chooseSource(title: String, message: String, initial: GitHubSource?) {
         val repo = TextInputEditText(uiContext).apply { setSingleLine(); setText(initial?.let { "${it.owner}/${it.repository}" } ?: "") }
-        val branch = TextInputEditText(uiContext).apply { setSingleLine(); setText(initial?.branch ?: "main") }
+        val branch = TextInputEditText(uiContext).apply { setSingleLine(); setText(initial?.branch ?: trackBranch()) }
         val padding = (24 * activity.resources.displayMetrics.density).toInt()
         val repoLayout = TextInputLayout(uiContext).apply {
             hint = "Repository (owner/repository)"
@@ -89,7 +91,7 @@ class UpdateController(
         showUpdateDialog(title, message, content = form, primary = Action("Check for updates") { dialog ->
             val repository = repo.text.toString()
             try {
-                parseSource(repository, "main")
+                parseSource(repository, trackBranch())
             } catch (error: IllegalArgumentException) {
                 repoLayout.error = error.message
                 return@Action
@@ -261,9 +263,6 @@ class UpdateController(
     private val indicators get() = SubappUpdateIndicators.of(activity)
     private val availability get() = UpdateAvailability.of(activity)
 
-    /** The source Stable/Dev picked in the status sheet, while its check and review are open. */
-    private var switchingTo: GitHubSource? = null
-
     /** The publisher's own repository, from the app's manifest; null when it names none. */
     private fun publisherSource(): GitHubSource? =
         runCatching { UpdatePackage.parse(File(record.workspaceDir, "manifest.json").readText()).source }.getOrNull()
@@ -275,16 +274,15 @@ class UpdateController(
     internal fun channelOf(source: GitHubSource): String? {
         val publisher = publisherSource()
         if (publisher != null && !sameRepository(publisher, source)) return null
-        return when (source.branch) { STABLE_BRANCH -> "Stable"; DEV_BRANCH -> "Dev"; else -> null }
+        return when (source.branch) { WorkspaceUpdater.STABLE_BRANCH -> "Stable"; WorkspaceUpdater.DEV_BRANCH -> "Dev"; else -> null }
     }
 
     /**
      * The status sheet after a check found nothing to install: who the app is, that it is current,
-     * and where its updates come from, with Stable/Dev for the publisher's own branches.
+     * and where its updates come from.
      */
     private fun showUpToDate(version: String, source: GitHubSource, onDismissed: () -> Unit) {
         if (activity.isFinishing) { finishFlow(); return }
-        switchingTo = null
         val view = android.view.LayoutInflater.from(uiContext).inflate(com.wynh.appapp.R.layout.sheet_update_status, null)
         val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(uiContext, com.wynh.appapp.R.style.ThemeOverlay_AppApp_BottomSheetDialog).apply {
             setContentView(view)
@@ -301,41 +299,17 @@ class UpdateController(
         find<android.widget.TextView>(com.wynh.appapp.R.id.update_status_meta).text = uiContext.getString(com.wynh.appapp.R.string.update_status_meta,
             unbroken(version), unbroken(uiContext.getString(com.wynh.appapp.R.string.update_status_just_now)))
 
-        val channel = channelOf(source)
-        val group = find<com.google.android.material.button.MaterialButtonToggleGroup>(com.wynh.appapp.R.id.update_status_channel)
-        val note = find<android.widget.TextView>(com.wynh.appapp.R.id.update_status_channel_note)
-        val other = find<android.view.View>(com.wynh.appapp.R.id.update_status_other)
-        val back = find<android.widget.Button>(com.wynh.appapp.R.id.update_status_back_to_stable)
-        fun describe(dev: Boolean) = note.setText(if (dev) com.wynh.appapp.R.string.update_status_dev_note else com.wynh.appapp.R.string.update_status_stable_note)
-        fun switchTo(target: GitHubSource) { switchingTo = target; sheet.dismiss(); check(target) }
-        if (channel != null) {
-            val devId = com.wynh.appapp.R.id.update_status_dev
-            group.check(if (channel == "Dev") devId else com.wynh.appapp.R.id.update_status_stable)
-            describe(channel == "Dev")
-            group.addOnButtonCheckedListener { _, id, checked ->
-                if (!checked) return@addOnButtonCheckedListener
-                val dev = id == devId
-                describe(dev)
-                val target = source.copy(branch = if (dev) DEV_BRANCH else STABLE_BRANCH)
-                if (target != source) switchTo(target)
+        find<android.widget.TextView>(com.wynh.appapp.R.id.update_status_source_repo).text = "${source.owner}/${source.repository}"
+        find<android.widget.TextView>(com.wynh.appapp.R.id.update_status_source_branch).text =
+            if (source.branch.matches(Regex("[a-f0-9]{40}"))) uiContext.getString(com.wynh.appapp.R.string.update_status_pinned, source.branch.take(7))
+            else uiContext.getString(com.wynh.appapp.R.string.update_status_branch, source.branch)
+        find<android.view.View>(com.wynh.appapp.R.id.update_status_source_change).setOnClickListener { sheet.dismiss(); changeSource(source) }
+        val publisher = publisherSource()
+        if (publisher != null && !sameRepository(publisher, source)) {
+            find<android.view.View>(com.wynh.appapp.R.id.update_status_back_to_publisher).apply {
+                visibility = android.view.View.VISIBLE
+                setOnClickListener { sheet.dismiss(); check(publisher.copy(branch = trackBranch())) }
             }
-        } else {
-            group.visibility = android.view.View.GONE
-            other.visibility = android.view.View.VISIBLE
-            note.visibility = android.view.View.GONE
-            find<android.widget.TextView>(com.wynh.appapp.R.id.update_status_other_repo).text = "${source.owner}/${source.repository}"
-            find<android.widget.TextView>(com.wynh.appapp.R.id.update_status_other_branch).text =
-                if (source.branch.matches(Regex("[a-f0-9]{40}"))) uiContext.getString(com.wynh.appapp.R.string.update_status_pinned, source.branch.take(7))
-                else uiContext.getString(com.wynh.appapp.R.string.update_status_branch, source.branch)
-            find<android.view.View>(com.wynh.appapp.R.id.update_status_other_change).setOnClickListener { sheet.dismiss(); changeSource(source) }
-            publisherSource()?.let { publisher ->
-                back.visibility = android.view.View.VISIBLE
-                back.setOnClickListener { switchTo(publisher.copy(branch = STABLE_BRANCH)) }
-            }
-        }
-        find<android.view.View>(com.wynh.appapp.R.id.update_status_other_source).apply {
-            visibility = if (channel != null) android.view.View.VISIBLE else android.view.View.GONE
-            setOnClickListener { sheet.dismiss(); changeSource(source) }
         }
         val settings = AppSettingsManager(activity)
         find<com.google.android.material.materialswitch.MaterialSwitch>(com.wynh.appapp.R.id.update_status_auto_check).apply {
@@ -432,22 +406,6 @@ class UpdateController(
     }
 
 
-    /** What the user must see before installing [update]; an update with any of these is never installed unseen. */
-    /**
-     * "Stable" or "Dev" when [update] is the switch the user just picked to the publisher's own main or
-     * dev branch, from another branch of the same repository: an expected change, not a source warning.
-     */
-    internal fun channelSwitch(update: Pending): String? {
-        val target = switchingTo?.takeIf { it == update.source } ?: return null
-        val old = updater.installed() ?: return null
-        if (old.appId != update.pkg.appId || !sameRepository(old.source, target)) return null
-        return channelOf(target)
-    }
-
-    private fun channelNote(channel: String) =
-        if (channel == "Dev") "Switches to Dev: new features first. They may have rough edges."
-        else "Switches to Stable: tested releases. The version may be older than the one you have."
-
     /**
      * Shown, not required: a pending App² update often brings what a subapp's new version uses.
      * A hard requirement is the package's minimum host level, which [prepare] enforces.
@@ -455,15 +413,13 @@ class UpdateController(
     internal fun hostAdvice(): String? = HostUpdateController.pending(activity)?.let { HostUpdateController.adviceFor(activity, it) }
 
     internal fun warnings(update: Pending): List<String> = listOfNotNull(
-        channelSwitch(update)?.let(::channelNote)
-            ?: updater.identityMismatch(update.pkg, update.source)?.let { UpdateReviewCopy.identityWarning(it) },
-        if (isOlder(update) && channelSwitch(update) == null) UpdateReviewCopy.versionLine(updater.currentVersion(), update.pkg.version) else null,
+        updater.identityMismatch(update.pkg, update.source)?.let { UpdateReviewCopy.identityWarning(it) },
+        if (isOlder(update)) UpdateReviewCopy.versionLine(updater.currentVersion(), update.pkg.version) else null,
         update.note,
         editedWarning(update.preview),
     )
 
     internal fun confirmLabel(update: Pending) = when {
-        channelSwitch(update) != null -> "Switch to ${channelSwitch(update)}"
         isOlder(update) -> "Install older version"
         updater.identityMismatch(update.pkg, update.source) != null -> "Update anyway"
         update.preview.adoption -> "Link and update"
@@ -472,9 +428,7 @@ class UpdateController(
 
     private fun showReview(update: Pending) {
         val preview = update.preview
-        val channel = channelSwitch(update)
-        // A picked Stable/Dev switch is expected, so it is described instead of warned about.
-        val mismatch = updater.identityMismatch(update.pkg, update.source).takeIf { channel == null }
+        val mismatch = updater.identityMismatch(update.pkg, update.source)
         val installedVersion = updater.currentVersion()
         val latest = UpdateReviewCopy.whatsNew(update.pkg, installedVersion, update.comparison)
         // What changes comes first; the safety details follow in smaller, muted text.
@@ -482,7 +436,6 @@ class UpdateController(
             fun bold(value: String) { val start = length; append(value); setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, length, 0) }
             hostAdvice()?.let { append(it).append("\n\n") }
             if (mismatch != null) append(UpdateReviewCopy.identityWarning(mismatch)).append("\n\n")
-            if (channel != null) append(channelNote(channel)).append("\n\n")
             // App² offers any change to managed files, so say whether the version goes up or stays.
             bold(UpdateReviewCopy.versionLine(installedVersion.takeUnless { preview.adoption }, update.pkg.version))
             // A warning above already names the new source.
@@ -891,8 +844,6 @@ class UpdateController(
 
     private companion object {
         const val BUSY = "A workspace operation is already in progress."
-        const val STABLE_BRANCH = "main"
-        const val DEV_BRANCH = "dev"
 
         fun applies(updater: WorkspaceUpdater, source: GitHubSource, pkg: UpdatePackage, commit: String): Boolean {
             val installed = updater.installed()

@@ -16,6 +16,19 @@ data class UpdatePreview(val added: List<String>, val changed: List<String>, val
 data class UpdatePlan(val preview: UpdatePreview, val unchanged: Boolean, val reusable: Map<String, String>)
 
 class WorkspaceUpdater(private val directory: File) {
+    companion object {
+        const val STABLE_BRANCH = "main"
+        const val DEV_BRANCH = "dev"
+        private val TRACK_BRANCHES = setOf(STABLE_BRANCH, DEV_BRANCH)
+
+        /**
+         * The branch this host's subapps follow. App² sets it from its build type at startup (Stable
+         * `main`, Dev `dev`); chimeras leave it unset and choose by their own application ID.
+         */
+        @Volatile
+        var trackBranch: String? = null
+    }
+
     private val workspace = File(directory, "workspace")
     private val state = File(directory, "update-state.json")
     private val backup = File(directory, "update-backup")
@@ -23,7 +36,18 @@ class WorkspaceUpdater(private val directory: File) {
     private val journal = File(directory, "update-journal")
     private val gson = Gson()
 
-    fun installed(): InstalledUpdate? = if (state.isFile) gson.fromJson(state.readText(), InstalledUpdate::class.java) else null
+    /**
+     * The installed package, with the source the host follows: a `main` or `dev` source is read as
+     * [trackBranch] when the host fixes one. Another branch or a pinned commit was chosen
+     * deliberately and is kept.
+     */
+    fun installed(): InstalledUpdate? {
+        if (!state.isFile) return null
+        val value = gson.fromJson(state.readText(), InstalledUpdate::class.java)
+        val track = trackBranch ?: return value
+        return if (value.source.branch !in TRACK_BRANCHES || value.source.branch == track) value
+        else value.copy(source = value.source.copy(branch = track))
+    }
 
     fun currentVersion(): String? = runCatching {
         val value = JsonParser.parseString(File(workspace, "manifest.json").readText()).asJsonObject.get("version")

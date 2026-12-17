@@ -4,7 +4,7 @@
     android:layout_width="48dp"
     android:layout_height="48dp"
     android:accessibilityLiveRegion="polite"
-    android:contentDescription="@string/marketplace_refreshing"
+    android:contentDescription="@string/updates_refreshing"
     android:importantForAccessibility="yes">
     <com.google.android.material.progressindicator.CircularProgressIndicator
         android:layout_width="wrap_content"
