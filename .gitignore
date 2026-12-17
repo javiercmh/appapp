@@ -37,3 +37,5 @@ __pycache__/
 
 # Kotlin compiler caches (Kotlin 2.x)
 .kotlin/
+
+/chimera/out/

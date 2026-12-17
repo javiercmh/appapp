@@ -33,6 +33,8 @@ class ChimeraMainActivity : RuntimeActivity() {
     override fun bundledSeed(path: String): String? =
         runCatching { assets.open("subapp/$path").bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrNull()
 
+    internal var pageDrawsUpdates = false
+    internal var hideUpdateBanner: (() -> Unit)? = null
     private var pendingSettings = false
 
     override fun currentRuntimeWebView() = webView

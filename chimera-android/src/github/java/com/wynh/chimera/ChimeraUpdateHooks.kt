@@ -8,6 +8,7 @@ import com.wynh.appapp.workspace.SubappRecord
 
 internal object ChimeraUpdateHooks {
     const val available = true
+    fun api(activity: AppCompatActivity, record: SubappRecord) = ChimeraUpdateBridge(activity, record)
     fun status(context: Context, record: SubappRecord) = ChimeraUpdates(context, record).status()
     fun open(activity: AppCompatActivity, record: SubappRecord, name: String, onClosed: () -> Unit) =
         ChimeraUpdateSheet(activity, ChimeraUpdates(activity, record), name).show(onClosed)

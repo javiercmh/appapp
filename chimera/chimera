@@ -1,0 +1,557 @@
+#!/usr/bin/env python3
+"""Validate and build standalone Chimera apps from App² subapp repositories."""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import uuid
+from pathlib import Path
+
+try:
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import ValidationError
+except ImportError:
+    Draft202012Validator = None
+
+    class ValidationError(ValueError):
+        def __init__(self, message, absolute_path=()):
+            super().__init__(message)
+            self.message = message
+            self.absolute_path = list(absolute_path)
+
+
+ROOT = Path(__file__).resolve().parent
+APP2 = ROOT.parent
+MAX_TEXT_BYTES = 16 * 1024 * 1024
+MAX_BINARY_BYTES = 6 * 1024 * 1024
+TEXT_EXTENSIONS = {
+    "html", "htm", "css", "js", "mjs", "json", "txt", "md",
+    "svg", "csv", "tsv", "yaml", "yml", "xml", "py", "ts",
+}
+DEFAULT_JDK_21 = Path("/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home")
+
+
+def read_object(path):
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError(f"{path}: expected a JSON object")
+    return value
+
+
+def _validate_against_schema(value, schema, path=()):
+    if Draft202012Validator is not None:
+        Draft202012Validator(schema).validate(value)
+        return
+    if "anyOf" in schema:
+        for option in schema["anyOf"]:
+            try:
+                _validate_against_schema(value, {"type": schema.get("type"), **option}, path)
+            except ValidationError:
+                continue
+            break
+        else:
+            raise ValidationError(f"{value!r} does not match any permitted configuration", path)
+    if "const" in schema and value != schema["const"]:
+        raise ValidationError(f"{value!r} was expected to be {schema['const']!r}", path)
+    if "enum" in schema and value not in schema["enum"]:
+        raise ValidationError(f"{value!r} is not one of {schema['enum']!r}", path)
+    expected_type = schema.get("type")
+    if expected_type == "object":
+        if not isinstance(value, dict):
+            raise ValidationError(f"{value!r} is not of type 'object'", path)
+        for req in schema.get("required", []):
+            if req not in value:
+                raise ValidationError(f"{req!r} is a required property", path)
+        props = schema.get("properties", {})
+        if schema.get("additionalProperties") is False:
+            for key in value:
+                if key not in props:
+                    raise ValidationError(f"Additional properties are not allowed ({key!r} was unexpected)", path)
+        for key, item in value.items():
+            if key in props:
+                _validate_against_schema(item, props[key], (*path, key))
+    elif expected_type == "array":
+        if not isinstance(value, list):
+            raise ValidationError(f"{value!r} is not of type 'array'", path)
+        if "minItems" in schema and len(value) < schema["minItems"]:
+            raise ValidationError(f"{value!r} is too short", path)
+        if schema.get("uniqueItems") and len(value) != len(
+            {json.dumps(x, sort_keys=True) for x in value}
+        ):
+            raise ValidationError(f"{value!r} has non-unique elements", path)
+        if "items" in schema:
+            for idx, item in enumerate(value):
+                _validate_against_schema(item, schema["items"], (*path, idx))
+    elif expected_type == "string":
+        if not isinstance(value, str):
+            raise ValidationError(f"{value!r} is not of type 'string'", path)
+        if "minLength" in schema and len(value) < schema["minLength"]:
+            raise ValidationError(f"{value!r} is too short", path)
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            raise ValidationError(f"{value!r} does not match {schema['pattern']!r}", path)
+    elif expected_type == "integer":
+        if type(value) is not int:
+            raise ValidationError(f"{value!r} is not of type 'integer'", path)
+        if "minimum" in schema and value < schema["minimum"]:
+            raise ValidationError(f"{value!r} is less than the minimum of {schema['minimum']}", path)
+    elif expected_type == "boolean":
+        if type(value) is not bool:
+            raise ValidationError(f"{value!r} is not of type 'boolean'", path)
+
+
+def host_level():
+    path = APP2 / "runtime/src/main/java/com/wynh/appapp/host/HostCompatibility.kt"
+    match = re.search(r"const val LEVEL\s*=\s*(\d+)", path.read_text(encoding="utf-8"))
+    if not match:
+        raise ValueError("Cannot read the App² runtime compatibility level")
+    return int(match[1])
+
+
+def revision(directory):
+    return subprocess.check_output(
+        ["git", "-C", str(directory), "rev-parse", "HEAD"], text=True
+    ).strip()
+
+
+def require_revision(directory, expected, label):
+    actual = revision(directory)
+    if not re.fullmatch(r"[a-f0-9]{40}", expected or "") or actual != expected:
+        raise ValueError(f"{label} checkout is {actual}; expected pinned commit {expected}")
+    status = subprocess.check_output(
+        ["git", "-C", str(directory), "status", "--porcelain"], text=True
+    )
+    if status.strip():
+        raise ValueError(f"{label} checkout must be clean for a release build")
+    return actual
+
+
+def path_parts(name):
+    if not isinstance(name, str):
+        raise ValueError("Package paths must be strings")
+    parts = name.split("/")
+    if (
+        len(name.encode("utf-16-le")) > 480
+        or "\\" in name
+        or ":" in name
+        or any(ord(character) < 32 or 127 <= ord(character) <= 159 for character in name)
+        or any(not part.strip() or part.startswith(".") for part in parts)
+    ):
+        raise ValueError(f"Unsafe package path: {name!r}")
+    return parts
+
+
+def check_file_size(name, size):
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    limit = MAX_TEXT_BYTES if ext in TEXT_EXTENSIONS else MAX_BINARY_BYTES
+    if size > limit:
+        raise ValueError(f"File exceeds size limit ({size} > {limit} bytes): {name}")
+
+
+def check_file(source, name):
+    target = source
+    for part in path_parts(name):
+        target /= part
+        if target.is_symlink():
+            raise ValueError(f"Symbolic links cannot be packaged: {name}")
+    if not target.is_file():
+        raise ValueError(f"Missing package file: {name}")
+    check_file_size(name, target.stat().st_size)
+    return target
+
+
+def file_list(metadata, key, default=None):
+    files = metadata.get(key, default)
+    if not isinstance(files, list):
+        raise ValueError(f"{key} must be a file list")
+    for name in files:
+        path_parts(name)
+    if len(files) != len(set(files)):
+        raise ValueError(f"Duplicate paths in {key}")
+    return set(files)
+
+
+def inspect_subapp(directory):
+    directory = directory.resolve(strict=True)
+    config = read_object(check_file(directory, "chimera.json"))
+    # Old configs may still contain this field. Device capabilities are no longer configurable.
+    config.pop("capabilities", None)
+    schema = read_object(ROOT / "schema" / "chimera.schema.json")
+    _validate_against_schema(config, schema)
+    identity = config["identity"]
+    application_id = identity.get("android", {}).get("applicationId")
+    if not application_id:
+        raise ValueError("chimera.json must set identity.android.applicationId")
+
+    source_config = config.get("source", {})
+    source = (directory / source_config.get("folder", ".")).resolve(strict=True)
+    if not source.is_relative_to(directory):
+        raise ValueError("source.folder must stay inside the subapp checkout")
+    check_file(source, "manifest.json")
+    manifest = read_object(source / "manifest.json")
+    name = identity.get("name", manifest.get("name"))
+    version = manifest.get("version")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("A nonempty app name is required")
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}(?:[-+][A-Za-z0-9.-]+)?", version) or len(version) > 100:
+        raise ValueError("manifest.json must contain an Android version such as 1.2.3")
+    entry = manifest.get("main", "index.html")
+    path_parts(entry)
+    files = file_list(manifest, "files", [])
+    update = manifest.get("app2Update", {})
+    if not isinstance(update, dict):
+        raise ValueError("app2Update must be an object")
+    seed_payloads = {}
+    if "app2Update" in manifest:
+        managed = file_list(update, "managedFiles")
+        seeds = file_list(update, "seedFiles", [])
+        owned = managed | seeds
+        if not {"index.html", "manifest.json"} <= managed or managed & seeds or len(owned) > 256:
+            raise ValueError("Invalid managed and seed file lists")
+        if any(any(other.startswith(path + "/") for other in owned) for path in owned):
+            raise ValueError("File and directory paths overlap")
+        if "app.log" in owned:
+            raise ValueError("app.log belongs to the user")
+        # As in App²'s package_subapp.py, declared seed files ship their empty seedDefaults and never
+        # the live files, which may hold a developer's personal records.
+        seed_defaults = update.get("seedDefaults", {})
+        if not isinstance(seed_defaults, dict):
+            raise ValueError("app2Update.seedDefaults must be an object")
+        for seed in sorted(seeds):
+            if seed_defaults.get(seed) is None:
+                raise ValueError(f"Missing empty seed default: {seed}")
+            payload = (json.dumps(seed_defaults[seed], ensure_ascii=False) + "\n").encode("utf-8")
+            check_file_size(seed, len(payload))
+            seed_payloads[seed] = payload
+        files = (files | managed) - seeds
+        package_files = set(owned)
+    else:
+        package_files = set(files) | {entry, "manifest.json"}
+    files.update((entry, "manifest.json"))
+    if "icon" in identity:
+        files.add(identity["icon"])
+    excludes = {"/".join(path_parts(path.rstrip("/"))) for path in source_config.get("exclude", [])}
+    for path in sorted(files | package_files):
+        if path == "app.log" or any(path == excluded or path.startswith(excluded + "/") for excluded in excludes):
+            raise ValueError(f"Required file is excluded: {path}")
+        if path in files:
+            check_file(source, path)
+
+    if not {"index.html", entry, "manifest.json"} <= package_files:
+        raise ValueError("The Android workspace must package index.html, its entry point and manifest.json")
+
+    required = update.get("minimumHostVersionCode") if "app2Update" in manifest else 1
+    if type(required) is not int or required < 1:
+        raise ValueError("app2Update.minimumHostVersionCode must be a positive integer")
+    minimum = max(required, config.get("minimumHostLevel", 1))
+    supported = host_level()
+    if minimum > supported:
+        raise ValueError(f"Subapp requires App² host level {minimum}; the checked-out runtime supports {supported}")
+
+    return {
+        "config": config,
+        "source": source,
+        "manifest": manifest,
+        "name": name.strip(),
+        "version": version.strip(),
+        "application_id": application_id,
+        "minimum_host_level": minimum,
+        "package_files": sorted(package_files),
+        "seed_payloads": seed_payloads,
+    }
+
+
+def parse_version_code(version):
+    match = re.match(r"^\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?", version)
+    if not match:
+        return 1
+    major = int(match.group(1))
+    minor = int(match.group(2) or 0)
+    patch = int(match.group(3) or 0)
+    code = major * 10000 + minor * 100 + patch
+    return max(1, min(code, 2_000_000_000))
+
+
+def screen_orientation_for(orientation):
+    return {
+        "any": "unspecified",
+        "portrait": "portrait",
+        "landscape": "sensorLandscape",
+    }[orientation]
+
+
+def stage_payload(info, app_id, subapp_dir):
+    source = info["source"]
+    manifest = dict(info["manifest"])
+    package_files = info["package_files"]
+    seed_payloads = info["seed_payloads"]
+    subapp_dir.mkdir(parents=True)
+
+    # Synthesize app2Update in the staged manifest when the subapp omits it so
+    # :runtime's WorkspaceUpdater applies uniform managed/seed rules for all apps.
+    if "app2Update" not in manifest:
+        managed = sorted(p for p in package_files if not p.startswith("data/"))
+        seeds = sorted(p for p in package_files if p.startswith("data/"))
+        manifest["app2Update"] = {
+            "appId": app_id,
+            "minimumHostVersionCode": info["minimum_host_level"],
+            "github": {
+                "owner": "chimera",
+                "repository": "bundled",
+                "branch": "main",
+            },
+            "managedFiles": managed,
+            "seedFiles": seeds,
+        }
+    else:
+        update = dict(manifest["app2Update"])
+        update.setdefault("appId", app_id)
+        update["minimumHostVersionCode"] = max(
+            update.get("minimumHostVersionCode", 1),
+            info["minimum_host_level"],
+        )
+        manifest["app2Update"] = update
+
+    digest = hashlib.sha256()
+    for rel_path in package_files:
+        dest = subapp_dir / rel_path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if rel_path == "manifest.json":
+            payload = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+            dest.write_bytes(payload)
+        elif rel_path in seed_payloads:
+            payload = seed_payloads[rel_path]
+            dest.write_bytes(payload)
+        else:
+            # Synthesized Starter Demo seeds are safe repository fixtures copied as they are.
+            payload = (source / rel_path).read_bytes()
+            dest.write_bytes(payload)
+        digest.update(rel_path.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(payload)
+        digest.update(b"\0")
+    return git_commit_if_clean(source, set(package_files) - seed_payloads.keys()) or digest.hexdigest()[:40]
+
+
+def git_commit_if_clean(source, package_files):
+    """The repository's HEAD commit when the bundled files are exactly what it holds, else None.
+
+    With a real commit the installed app can later compare itself with the repository's branch;
+    a content digest (the fallback) cannot be compared with anything on GitHub.
+    """
+    try:
+        head = subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        tracked = set(subprocess.check_output(["git", "-C", str(source), "ls-files", "-z", "--", *sorted(package_files)], text=True).split("\0"))
+        if not set(package_files) <= tracked:
+            return None
+        dirty = subprocess.run(["git", "-C", str(source), "status", "--porcelain", "--untracked-files=no", "--", *sorted(package_files)],
+                               capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return head if re.fullmatch(r"[0-9a-f]{40}", head) and not dirty else None
+
+
+def bundle_metadata(info, app_id, commit, app_name=None):
+    config = info["config"]
+    ai_providers = config.get("ai", {}).get("providers", ["chatgpt", "openrouter", "gemini", "claude", "custom"])
+    ui = config.get("ui", {})
+    orientation = ui.get("orientation", "any")
+    settings_entry = ui.get("settingsEntry", "menu")
+    subapp_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"chimera:{app_id}"))
+
+    return {
+        "appId": app_id,
+        "subappUuid": subapp_uuid,
+        "name": app_name or info["name"],
+        "version": info["version"],
+        "commit": commit,
+        "minimumHostLevel": info["minimum_host_level"],
+        "aiProviders": list(ai_providers),
+        "orientation": orientation,
+        "settingsEntry": settings_entry,
+        "files": info["package_files"],
+    }
+
+
+def dev_signing_prefix(signing_prefix):
+    if signing_prefix.endswith("RELEASE_"):
+        return signing_prefix[: -len("RELEASE_")] + "DEV_"
+    if signing_prefix and not signing_prefix.endswith("DEV_"):
+        return signing_prefix + "DEV_"
+    return signing_prefix or "APPAPP_DEV_"
+
+
+def android_variant(info, dev=False, dev_build=1):
+    base_app_id = info["application_id"]
+    base_name = info["name"]
+    base_version = info["version"]
+    signing_prefix = info["config"].get("signing", {}).get("android", "").rstrip("*")
+    if not dev:
+        return base_app_id, base_name, base_version, parse_version_code(base_version), signing_prefix
+    if isinstance(dev_build, bool) or not isinstance(dev_build, int) or not (1 <= dev_build <= 2_000_000_000):
+        raise ValueError("--dev-build must be an integer between 1 and 2000000000")
+    return (
+        f"{base_app_id}.dev",
+        f"{base_name} Dev",
+        f"{base_version}-dev.{dev_build}",
+        dev_build,
+        dev_signing_prefix(signing_prefix),
+    )
+
+
+def property_line(key, value):
+    # Java properties are read as ISO-8859-1; escape Unicode and delimiters.
+    parts = []
+    for char in str(value):
+        if ord(char) < 32 or ord(char) > 126:
+            units = char.encode("utf-16-be").hex()
+            parts.extend("\\u" + units[i:i + 4] for i in range(0, len(units), 4))
+        elif char in "\\ :=#!":
+            parts.append("\\" + char)
+        else:
+            parts.append(char)
+    escaped = "".join(parts)
+    return f"{key}={escaped}"
+
+
+def stage_android(info, staged, flavor, dev=False, dev_build=1, app2_sha=None, subapp_sha=None):
+    staged.mkdir(parents=True, exist_ok=True)
+    app_id, name, version, code, signing_prefix = android_variant(info, dev, dev_build)
+    assets = staged / "assets"
+    commit = stage_payload(info, app_id, assets / "subapp")
+    if subapp_sha and commit != subapp_sha:
+        raise ValueError("Packaged files must be tracked by the pinned subapp commit")
+    bundle = bundle_metadata(info, app_id, commit, app_name=name)
+    bundle.update(app2Revision=app2_sha or revision(APP2),
+                  subappRevision=subapp_sha or git_commit_if_clean(info["source"], set(info["package_files"]) - info["seed_payloads"].keys()),
+                  distribution=flavor)
+    (assets / "chimera-bundle.json").write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
+    properties = dict(
+        applicationId=app_id, versionCode=code, versionName=version, appName=name,
+        appLinkScheme="chimera-" + re.sub(r"[^a-z0-9]+", "-", app_id.lower()).strip("-"),
+        screenOrientation=screen_orientation_for(bundle["orientation"]), signingPrefix=signing_prefix,
+    )
+    icon = info["config"]["identity"].get("icon")
+    if icon:
+        icon_path = info["source"] / icon
+        if icon_path.suffix.lower() not in {".png", ".webp", ".jpg", ".jpeg"}:
+            raise ValueError("Android icons must be PNG, WebP or JPEG")
+        drawable = staged / "res" / "drawable-nodpi"
+        drawable.mkdir(parents=True)
+        suffix = ".jpg" if icon_path.suffix.lower() == ".jpeg" else icon_path.suffix.lower()
+        shutil.copyfile(icon_path, drawable / f"chimera_launcher{suffix}")
+        properties["appIcon"] = "@drawable/chimera_launcher"
+    (staged / "build.properties").write_text(
+        "\n".join(property_line(k, v) for k, v in properties.items()) + "\n", encoding="ascii"
+    )
+    return bundle, properties
+
+
+def build_android(args):
+    directory = args.subapp.resolve()
+    info = inspect_subapp(directory)
+    if args.release:
+        require_revision(APP2, args.app2_revision, "App²")
+        require_revision(directory, args.subapp_revision, "Subapp")
+        tracked = set(subprocess.check_output(
+            ["git", "-C", str(directory), "ls-files", "-z"], text=True
+        ).split("\0"))
+        files = set(info["package_files"]) - set(info["seed_payloads"])
+        icon = info["config"]["identity"].get("icon")
+        if icon:
+            files.add(icon)
+        relative = info["source"].relative_to(directory)
+        required = {"chimera.json"} | {(relative / name).as_posix() for name in files}
+        if not required <= tracked:
+            raise ValueError("Release inputs must be tracked: " + ", ".join(sorted(required - tracked)))
+        if "app2Update" not in info["manifest"]:
+            raise ValueError("Release bundles need app2Update metadata and explicit defaults for mutable data")
+        if not args.dev and not re.fullmatch(r"[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}", info["version"]):
+            raise ValueError("A stable release needs a major.minor.patch version with minor and patch below 100")
+    if args.dev and args.flavor != "github":
+        raise ValueError("Dev chimeras use the GitHub flavor")
+    with tempfile.TemporaryDirectory(prefix="app2-chimera-") as work:
+        staging = Path(work)
+        bundle, props = stage_android(
+            info, staging, args.flavor, args.dev, args.dev_build or 1,
+            args.app2_revision, args.subapp_revision,
+        )
+        if args.stage_only:
+            shutil.copytree(staging, args.stage_only.resolve())
+            return args.stage_only.resolve()
+        env = dict(os.environ)
+        if "JAVA_HOME" not in env and DEFAULT_JDK_21.is_dir():
+            env["JAVA_HOME"] = str(DEFAULT_JDK_21)
+        if "ANDROID_HOME" not in env and "ANDROID_SDK_ROOT" not in env:
+            sdk = Path.home() / "Library/Android/sdk"
+            if sdk.is_dir():
+                env["ANDROID_HOME"] = str(sdk)
+        mode = "release" if args.release else "debug"
+        variant = args.flavor.capitalize() + mode.capitalize()
+        is_bundle = args.flavor == "store" and args.release
+        task = f":chimera-android:{'bundle' if is_bundle else 'assemble'}{variant}"
+        switches = ["--offline"] if args.offline else []
+        # A separate build directory prevents parallel packages from overwriting one another.
+        subprocess.run(
+            [str(APP2 / "gradlew"), task, f"-PchimeraInput={staging}", *switches],
+            cwd=APP2, env=env, check=True,
+        )
+        ext = "aab" if is_bundle else "apk"
+        pattern = "**/*.aab" if is_bundle else "**/*.apk"
+        artifacts = list((staging / "build/outputs" / ("bundle" if is_bundle else "apk")).glob(pattern))
+        if len(artifacts) != 1:
+            raise ValueError(f"Expected one {ext} from {task}")
+        out = args.output.resolve() / props["applicationId"]
+        out.mkdir(parents=True, exist_ok=True)
+        target = out / f"{props['applicationId']}-{props['versionName']}-{args.flavor}.{ext}"
+        shutil.copyfile(artifacts[0], target)
+        target.with_suffix(target.suffix + ".json").write_text(
+            json.dumps({**bundle, "artifactSha256": hashlib.sha256(target.read_bytes()).hexdigest()}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return target
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    validate = commands.add_parser("validate")
+    build = commands.add_parser("build")
+    for command in (validate, build):
+        command.add_argument("subapp", type=Path)
+        command.add_argument("--platform", choices=["android"], default="android")
+    build.add_argument("--flavor", choices=["github", "store"], required=True)
+    build.add_argument("--release", action="store_true")
+    build.add_argument("--dev", action="store_true")
+    build.add_argument("--dev-build", type=int)
+    build.add_argument("--app2-revision")
+    build.add_argument("--subapp-revision")
+    build.add_argument("--stage-only", type=Path)
+    build.add_argument("--offline", action="store_true")
+    build.add_argument("--output", type=Path, default=ROOT / "out")
+    args = parser.parse_args()
+    try:
+        if args.command == "validate":
+            info = inspect_subapp(args.subapp.resolve())
+            print(f"Validated {info['name']} {info['version']} ({info['application_id']})")
+        else:
+            if args.dev_build is not None and (not args.dev or args.dev_build < 1):
+                raise ValueError("--dev-build requires --dev and a positive build number")
+            if bool(args.app2_revision) != bool(args.subapp_revision):
+                raise ValueError("Supply both commit pins")
+            if args.app2_revision and not args.release:
+                require_revision(APP2, args.app2_revision, "App²")
+                require_revision(args.subapp.resolve(), args.subapp_revision, "Subapp")
+            print(build_android(args))
+    except ValidationError as error:
+        parser.exit(1, f"chimera.json: {error.message}\n")
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"chimera: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

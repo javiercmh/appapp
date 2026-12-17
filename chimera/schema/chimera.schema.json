@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Chimera configuration",
+  "description": "Standalone build configuration for a Chimera host. App² manifest.json remains authoritative for subapp metadata and minimumHostVersionCode.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "identity"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "folder"
+      ],
+      "properties": {
+        "folder": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [{"required": ["android"]}, {"required": ["ios"]}],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "android": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "applicationId"
+          ],
+          "properties": {
+            "applicationId": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$"
+            }
+          }
+        },
+        "ios": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "bundleId"
+          ],
+          "properties": {
+            "bundleId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$"
+            }
+          }
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ai": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "providers"
+      ],
+      "properties": {
+        "providers": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "chatgpt",
+              "openrouter",
+              "gemini",
+              "claude",
+              "custom"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      }
+    },
+    "ui": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "orientation": {
+          "enum": [
+            "any",
+            "portrait",
+            "landscape"
+          ]
+        },
+        "settingsEntry": {
+          "enum": [
+            "integrated",
+            "menu",
+            "button",
+            "none"
+          ]
+        }
+      }
+    },
+    "signing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "android": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "minimumHostLevel": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

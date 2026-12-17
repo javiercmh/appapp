@@ -45,6 +45,17 @@ class ChimeraUpdatesTest {
         assertNull(ChimeraUpdates.parseApp(feed(broken), source, dev = false, installedCode = 1, installedName = "1.0.0"))
     }
 
+    @Test
+    fun selectsGitHubApkWhenStoreArtifactsAreAlsoAttached() {
+        val offered = """{"tag_name":"v3.0.0","draft":false,"prerelease":false,"assets":[
+            {"name":"demo-github.apk","size":1000,"digest":"$digest"},
+            {"name":"demo-store.apk","size":1000,"digest":"$digest"},
+            {"name":"demo-store.aab","size":1000,"digest":"$digest"}
+        ]}"""
+        val result = ChimeraUpdates.parseApp(feed(offered), source, dev = false, installedCode = 1, installedName = "1.0.0")
+        assertEquals("https://github.com/owner/repo/releases/download/v3.0.0/demo-github.apk", result?.apk?.url)
+    }
+
     private fun manifest(version: String) =
         """{"name":"Test App","version":"$version","app2Update":{"appId":"com.example.test","minimumHostVersionCode":11,"github":{"owner":"chimera","repository":"bundled","branch":"main"},"managedFiles":["index.html","manifest.json"],"seedFiles":[]}}"""
 

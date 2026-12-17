@@ -4,9 +4,12 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+val chimeraInput = providers.gradleProperty("chimeraInput").orNull?.let(::file)
+if (chimeraInput != null) {
+    layout.buildDirectory.set(chimeraInput.resolve("build"))
+}
 val chimeraProps = Properties().apply {
-    val file = project.file("chimera-build.properties")
-    if (file.isFile) file.inputStream().use { load(it) }
+    chimeraInput?.resolve("build.properties")?.inputStream()?.use { load(it) }
 }
 
 fun buildSetting(key: String, defaultValue: String): String =
@@ -21,6 +24,7 @@ val screenOrientationValue = buildSetting("screenOrientation", "unspecified")
 val signingPrefix = chimeraProps.getProperty("signingPrefix")?.trim().orEmpty()
 
 fun signingValue(suffix: String): String? {
+    providers.environmentVariable("CHIMERA_SIGNING_" + suffix).orNull?.takeIf { it.isNotBlank() }?.let { return it }
     if (signingPrefix.isEmpty()) return null
     val key = signingPrefix + suffix
     return providers.gradleProperty(key).orNull?.takeIf { it.isNotBlank() }
@@ -51,7 +55,7 @@ val starterDemoAssets = tasks.register<Exec>("prepareStarterDemo") {
     outputs.dir(demoAssets)
 }
 tasks.matching { it.name == "mergeGithubDebugAssets" || it.name == "mergeStoreDebugAssets" }
-    .configureEach { dependsOn(starterDemoAssets) }
+    .configureEach { if (chimeraInput == null) dependsOn(starterDemoAssets) }
 
 android {
     namespace = "com.wynh.chimera"
@@ -65,7 +69,10 @@ android {
         versionName = appVersionName
         manifestPlaceholders["appName"] = appNameValue
         manifestPlaceholders["appLinkScheme"] = appLinkSchemeValue
+        manifestPlaceholders["appIcon"] = buildSetting("appIcon", "@mipmap/ic_launcher")
+        manifestPlaceholders["appRoundIcon"] = buildSetting("appIcon", "@mipmap/ic_launcher_round")
         manifestPlaceholders["screenOrientation"] = screenOrientationValue
+        buildConfigField("int", "APP_ICON", if (chimeraProps.containsKey("appIcon")) "R.drawable.chimera_launcher" else "R.mipmap.ic_launcher_round")
         buildConfigField("String", "APP_LINK_SCHEME", "\"$appLinkSchemeValue\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -105,7 +112,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    sourceSets.getByName("debug").assets.directories.add(demoAssets.get().asFile.absolutePath)
+    if (chimeraInput == null) {
+        sourceSets.getByName("debug").assets.directories.add(demoAssets.get().asFile.absolutePath)
+    } else {
+        sourceSets.getByName("main").assets.directories.add(chimeraInput.resolve("assets").absolutePath)
+        sourceSets.getByName("main").res.directories.add(chimeraInput.resolve("res").absolutePath)
+    }
 
     buildFeatures {
         viewBinding = true
@@ -120,6 +132,7 @@ android {
 
 val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
     doFirst {
+        check(chimeraInput != null) { "Build release payloads with chimera/chimera build --release." }
         check(hasReleaseSigning) {
             val prefix = signingPrefix.ifEmpty { "CHIMERA_RELEASE_" }
             "Release signing is not configured. Set ${prefix}STORE_FILE, " +
@@ -127,11 +140,8 @@ val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
         }
     }
 }
-tasks.matching { it.name == "assembleRelease" }.configureEach { mustRunAfter(verifyReleaseSigning) }
-tasks.register("assembleSignedRelease") {
-    group = "build"
-    description = "Builds the release APK signed with the configured signing environment."
-    dependsOn(verifyReleaseSigning, "assembleRelease")
+tasks.matching { it.name in setOf("preGithubReleaseBuild", "preStoreReleaseBuild") }.configureEach {
+    dependsOn(verifyReleaseSigning)
 }
 
 kotlin {

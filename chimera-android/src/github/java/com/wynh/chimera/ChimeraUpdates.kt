@@ -95,6 +95,19 @@ class ChimeraUpdates(
         return Found(content, app, failed)
     }
 
+    fun checkContent(): ContentUpdate? {
+        val updater = WorkspaceUpdater(appDir)
+        val installed = updater.installed() ?: return null
+        return contentUpdate(updater, installed.source, installed.commit).also {
+            prefs.edit().putString(KEY_FOUND_CONTENT, it?.version).apply()
+        }
+    }
+
+    fun checkApp(): VersionUpdateChecker.Release? {
+        val installed = WorkspaceUpdater(appDir).installed() ?: return null
+        return appRelease(installed.source).also { prefs.edit().putString(KEY_FOUND_APP, it?.version).apply() }
+    }
+
     private fun contentUpdate(updater: WorkspaceUpdater, followed: GitHubSource, installedCommit: String): ContentUpdate? {
         val source = followed.copy(branch = branch)
         val checker = VersionUpdateChecker(connect)
@@ -120,21 +133,65 @@ class ChimeraUpdates(
         return parseApp(text, source, devInstall, installedCode, installedName)
     }
 
-    /** Applies the content update in place and reloads the running page. Blocking. */
-    fun applyContent(update: ContentUpdate, progress: (done: Int, total: Int) -> Unit = { _, _ -> }) {
+    data class ContentReview(
+        val installedCommit: String,
+        val installedVersion: String,
+        val pkg: com.wynh.appapp.updates.UpdatePackage,
+        val preview: com.wynh.appapp.updates.UpdatePreview,
+    )
+
+    private fun validateIdentity(updater: WorkspaceUpdater, update: ContentUpdate, pkg: com.wynh.appapp.updates.UpdatePackage) {
+        val installed = requireNotNull(updater.installed()) { "No installed content" }
+        require(update.source == installed.source.copy(branch = branch) &&
+            pkg.appId == installed.appId && pkg.version == update.version && pkg.source.copy(branch = branch) == update.source
+        ) { "Publisher or repository changed. Install a signed app update to change publisher." }
+    }
+
+    private fun downloadContent(update: ContentUpdate, progress: (Int, Int) -> Unit = { _, _ -> }) =
+        GitHubUpdateDownloader(File(context.cacheDir, "chimera-update"), connect)
+            .download(update.source, HostCompatibility.LEVEL.toLong(), knownCommit = update.commit, progress = progress)
+
+    fun reviewContent(update: ContentUpdate): ContentReview {
         val updater = WorkspaceUpdater(appDir)
         val installed = requireNotNull(updater.installed()) { "No installed content" }
         require(update.source == installed.source.copy(branch = branch)) { "The update source differs from the installed repository" }
-        val download = GitHubUpdateDownloader(File(context.cacheDir, "chimera-update"), connect)
-            .download(update.source, HostCompatibility.LEVEL.toLong(), knownCommit = update.commit, progress = progress)
+        val download = downloadContent(update)
         try {
-            require(download.pkg.appId == installed.appId &&
-                download.pkg.source.copy(branch = branch) == update.source
-            ) { "The update belongs to a different publisher or repository" }
+            validateIdentity(updater, update, download.pkg)
+            return ContentReview(
+                installed.commit, installed.version, download.pkg,
+                updater.preview(download.pkg, download.directory, acceptMismatch = true, source = update.source)
+            )
+        } finally {
+            download.directory.deleteRecursively()
+        }
+    }
+
+    /** Applies the pinned content update in place with a recovery snapshot. Blocking. */
+    fun applyContent(
+        update: ContentUpdate,
+        expectedCommit: String? = null,
+        progress: (done: Int, total: Int) -> Unit = { _, _ -> },
+        installing: () -> Unit = {},
+        installed: () -> Unit = {}
+    ) {
+        val updater = WorkspaceUpdater(appDir)
+        val before = requireNotNull(updater.installed()) { "No installed content" }
+        require(update.source == before.source.copy(branch = branch)) { "The update source differs from the installed repository" }
+        val download = downloadContent(update, progress)
+        try {
             WorkspaceOperations.run(record.workspaceDir, replacement = true) {
+                val current = requireNotNull(updater.installed())
+                require(current.commit == (expectedCommit ?: before.commit)) { "The installed app changed. Review the update again." }
+                validateIdentity(updater, update, download.pkg)
+                require((UpdateReviewCopy.compareVersions(download.pkg.version, current.version) ?: -1) >= 0) { "The update is older than the installed app." }
+                installing()
                 updater.install(download.pkg, download.directory, download.commit, HostCompatibility.LEVEL.toLong(), acceptMismatch = true, source = update.source)
+                installed()
             }
-        } finally { download.directory.deleteRecursively() }
+        } finally {
+            download.directory.deleteRecursively()
+        }
         prefs.edit().remove(KEY_FOUND_CONTENT).apply()
     }
 
@@ -197,7 +254,11 @@ class ChimeraUpdates(
         }
 
         private fun apk(release: com.google.gson.JsonObject, source: GitHubSource, tag: String): VersionUpdateChecker.Apk? = runCatching {
-            val asset = release.getAsJsonArray("assets").map { it.asJsonObject }.single { it.get("name").asString.endsWith(".apk") }
+            val apks = release.getAsJsonArray("assets").map { it.asJsonObject }.filter { it.get("name").asString.endsWith(".apk") }
+            val named = apks.filter { it.get("name").asString.endsWith("-github.apk") }
+            val asset = if (named.isNotEmpty()) named.single() else apks.single {
+                !it.get("name").asString.endsWith("-store.apk")
+            }
             val name = asset.get("name").asString
             require(name.matches(Regex("[A-Za-z0-9._-]+")))
             val sha256 = requireNotNull(Regex("sha256:([0-9a-f]{64})").matchEntire(asset.get("digest").asString)).groupValues[1]

@@ -18,7 +18,7 @@ class ChimeraApplication : Application(), RuntimeHost {
     private val config by lazy(LazyThreadSafetyMode.PUBLICATION) { ChimeraConfig.load(this) }
 
     override val appLinkScheme: String get() = BuildConfig.APP_LINK_SCHEME
-    override val appIconResource: Int get() = R.mipmap.ic_launcher_round
+    override val appIconResource: Int get() = BuildConfig.APP_ICON
 
     override fun subappIntent(context: Context, subappId: String): Intent =
         Intent(context, ChimeraMainActivity::class.java)
@@ -33,6 +33,9 @@ class ChimeraApplication : Application(), RuntimeHost {
 
     override fun openUpdateReview(activity: AppCompatActivity, record: SubappRecord, onClosed: () -> Unit) =
         ChimeraUpdateHooks.open(activity, record, config.name, onClosed)
+
+    override fun subappUpdates(activity: AppCompatActivity, record: SubappRecord): com.wynh.appapp.updates.SubappUpdateApi? =
+        ChimeraUpdateHooks.api(activity, record)
 
     override val supportsIntegratedSettings: Boolean
         get() = config.settingsEntry == "integrated"

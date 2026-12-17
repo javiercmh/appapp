@@ -18,10 +18,11 @@ class ChimeraUpdateBanner(private val activity: AppCompatActivity, private val u
     private var banner: View? = null
 
     fun checkOnLaunch(root: FrameLayout) {
+        (activity as? ChimeraMainActivity)?.hideUpdateBanner = { remove(root) }
         if (!updates.due()) return
         thread(name = "chimera-update-launch-check") {
             val found = runCatching { updates.check() }.getOrNull() ?: return@thread
-            if (found.any && !updates.dismissed(found)) root.post { if (!activity.isDestroyed) show(root, found) }
+            if (found.any && !updates.dismissed(found)) root.post { if (!activity.isDestroyed && (activity as? ChimeraMainActivity)?.pageDrawsUpdates != true) show(root, found) }
         }
     }
 

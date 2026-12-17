@@ -43,6 +43,9 @@ abstract class StarterRuntimeParity {
                 await(web, "Boolean(window.parity || window.parityImportError)")
                 assertEquals("null", evaluate(web, "window.parityImportError ?? null"))
                 assertEquals(supportsUpdates.toString(), evaluate(web, "parity.host.capabilities().updates"))
+                if (supportsUpdates) {
+                    assertEquals("true", result(web, "parity.updates.status().then(value => value.review === true)"))
+                }
                 assertEquals("true", evaluate(web, "parity.writeFile('data/parity.json', '{}') && parity.readFile('data/parity.json') === '{}'"))
                 assertEquals("true", evaluate(web, "parity.hasNotificationPermission() && AndroidStorage.showNotificationWithId(4911, 'Starter runtime', 'Parity check')"))
                 evaluate(web, "AndroidStorage.cancelNotification(4911)")

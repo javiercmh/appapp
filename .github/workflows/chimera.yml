@@ -1,0 +1,155 @@
+name: Build and attach Android chimeras
+on:
+  workflow_call:
+    inputs:
+      app2-revision:
+        description: Tested App² commit SHA from the corresponding release track
+        required: true
+        type: string
+      subapp-revision:
+        description: Tested subapp commit SHA
+        required: true
+        type: string
+    secrets:
+      github-keystore:
+        required: true
+      github-store-password:
+        required: true
+      github-key-alias:
+        required: true
+      github-key-password:
+        required: true
+      store-keystore:
+        required: false
+      store-store-password:
+        required: false
+      store-key-alias:
+        required: false
+      store-key-password:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pinned App² source
+        uses: actions/checkout@v5
+        with:
+          repository: javiercmh/appapp
+          ref: ${{ inputs.app2-revision }}
+          path: app2
+          persist-credentials: false
+      - name: Check out pinned subapp source
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.subapp-revision }}
+          path: subapp
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Validate release tag and publisher
+        id: track
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+          APP2_REVISION: ${{ inputs.app2-revision }}
+          SUBAPP_REVISION: ${{ inputs.subapp-revision }}
+        run: |
+          set -euo pipefail
+          [[ "$REF_TYPE" == tag && "$GITHUB_SHA" == "$SUBAPP_REVISION" ]]
+          [[ "$APP2_REVISION" =~ ^[0-9a-f]{40}$ && "$SUBAPP_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$TAG" =~ ^chimera-dev-([1-9][0-9]*)$ ]]; then
+            echo "dev-build=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          elif [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "dev-build=" >> "$GITHUB_OUTPUT"
+          else
+            echo "Unsupported Chimera release tag: $TAG" >&2
+            exit 1
+          fi
+          app2/chimera/chimera validate subapp
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          config = json.loads(Path("subapp/chimera.json").read_text())
+          manifest = json.loads((Path("subapp") / config.get("source", {}).get("folder", ".") / "manifest.json").read_text())
+          source = manifest["app2Update"]["github"]
+          assert f"{source['owner']}/{source['repository']}".lower() == os.environ["GITHUB_REPOSITORY"].lower()
+          if os.environ["TAG"].startswith("v"):
+              assert os.environ["TAG"] == "v" + manifest["version"]
+          PY
+      - name: Build signed GitHub APK
+        env:
+          APP2_REVISION: ${{ inputs.app2-revision }}
+          SUBAPP_REVISION: ${{ inputs.subapp-revision }}
+          DEV_BUILD: ${{ steps.track.outputs.dev-build }}
+          KEYSTORE_B64: ${{ secrets.github-keystore }}
+          CHIMERA_SIGNING_STORE_PASSWORD: ${{ secrets.github-store-password }}
+          CHIMERA_SIGNING_KEY_ALIAS: ${{ secrets.github-key-alias }}
+          CHIMERA_SIGNING_KEY_PASSWORD: ${{ secrets.github-key-password }}
+        run: |
+          set -euo pipefail
+          export CHIMERA_SIGNING_STORE_FILE="$RUNNER_TEMP/chimera-github.jks"
+          trap 'rm -f "$CHIMERA_SIGNING_STORE_FILE"' EXIT
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$CHIMERA_SIGNING_STORE_FILE"
+          flags=()
+          [[ -z "$DEV_BUILD" ]] || flags+=(--dev --dev-build "$DEV_BUILD")
+          app2/chimera/chimera build subapp --platform android --flavor github --release \
+            --app2-revision "$APP2_REVISION" --subapp-revision "$SUBAPP_REVISION" "${flags[@]}" --output "$RUNNER_TEMP/chimeras"
+      - name: Build signed store bundle
+        if: steps.track.outputs.dev-build == ''
+        env:
+          APP2_REVISION: ${{ inputs.app2-revision }}
+          SUBAPP_REVISION: ${{ inputs.subapp-revision }}
+          KEYSTORE_B64: ${{ secrets.store-keystore }}
+          CHIMERA_SIGNING_STORE_PASSWORD: ${{ secrets.store-store-password }}
+          CHIMERA_SIGNING_KEY_ALIAS: ${{ secrets.store-key-alias }}
+          CHIMERA_SIGNING_KEY_PASSWORD: ${{ secrets.store-key-password }}
+        run: |
+          set -euo pipefail
+          export CHIMERA_SIGNING_STORE_FILE="$RUNNER_TEMP/chimera-store.jks"
+          trap 'rm -f "$CHIMERA_SIGNING_STORE_FILE"' EXIT
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$CHIMERA_SIGNING_STORE_FILE"
+          app2/chimera/chimera build subapp --platform android --flavor store --release \
+            --app2-revision "$APP2_REVISION" --subapp-revision "$SUBAPP_REVISION" --output "$RUNNER_TEMP/chimeras"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android-chimeras
+          path: ${{ runner.temp }}/chimeras/
+          if-no-files-found: error
+  attach:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-chimeras
+          path: artifacts
+      - name: Attach packages to the subapp release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            flags=()
+            [[ "$TAG" != chimera-dev-* ]] || flags+=(--prerelease)
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}"
+          fi
+          mapfile -d '' files < <(find artifacts -type f -print0)
+          (( ${#files[@]} ))
+          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY"
