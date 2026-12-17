@@ -39,6 +39,7 @@ can describe unreleased features; its presence does not prove the installed host
 | Generate text using the user's configured provider | `ai`; [AI guide](#subapp-ai-guide) |
 | Manage theme, providers, alerts, JSON backup & permissions inside the subapp | `hostSettings`; [Integrated host settings](#integrated-host-settings) |
 | Speak text / open a translator | `speech` / `translation`; [speech](#text-to-speech), [translation](#device-translation) |
+| Read the text of a photo on the device | `textRecognition`; [text recognition](#on-device-text-recognition) (optional; not on Android) |
 | Show notifications while closed | [Scheduled notifications](#scheduled-notifications) |
 | Distribute or update the whole subapp | [Package and manifest](#app-package-and-manifest), [GitHub updates](#native-github-subapp-updates) |
 | Test without Android | [Browser development](#starter-demo-browser-development) |
@@ -46,7 +47,7 @@ can describe unreleased features; its presence does not prove the installed host
 File opening, internal persistence, saving an export, outgoing sharing and installing a subapp
 are distinct operations. There is no `AppIncoming` channel, incoming-share manifest opt-in or
 printing API. File input needs no native bridge. The asynchronous host channels (`AppAI`,
-`AppSettings`, `AppSpeech`, `AppTranslation`, `AppUpdates`, `AppShare`, `AppSave`) accept only the owning origin's
+`AppSettings`, `AppSpeech`, `AppTranslation`, `AppTextRecognition`, `AppUpdates`, `AppShare`, `AppSave`) accept only the owning origin's
 main frame; the synchronous storage aliases also work in same-origin frames.
 
 Import helpers from `./bridge.js` in a module under `js/`, or `./js/bridge.js` in a root-level script.
@@ -303,7 +304,7 @@ native ongoing notification/cancel action before a deliberate retry.
 
 `instructions` and `input` accept at most 100,000 UTF-16 units each (`invalid_request`). The host's `capabilities` answer (the probe behind `ai.sessions.supported()`) also reports `maxOutputUnits`, the exact text limit on this device, and `idle: "visible"` (see operation sessions below).
 
-**Images (photos, OCR).** `ai.start` accepts `images: [{mimeType, data}]`: up to 4 images, each at most 5 MiB decoded and 10 MiB together, `mimeType` one of `image/jpeg`, `image/png`, `image/webp`, and `data` plain base64 without a `data:` prefix. The host checks count, size, base64 and that the first bytes match the declared type, and fails with `invalid_request` otherwise. Hosts that predate images ignore the field and the model would answer about a photo it never saw, so the wrapper rejects a request with images on such a host with code `unsupported`; call `await ai.imagesSupported()` first and hide the feature when it is `false`. The chosen model must support vision. `ai.models` marks each model with `images`: `true` = accepts images, `false` = text only, missing = unknown (e.g. custom endpoints, some Gemini models such as Gemma). Mark or filter models in your picker accordingly, but still handle a provider error, since `true` and a missing value are not guarantees; a provider's rejection arrives as the request's error. Images cost tokens at the provider, so downscale first. Android has no system OCR; this is how a subapp reads text from a photo with the user's connected AI service. The image is sent to that service, and the AI permission dialog says so.
+**Images (photos, OCR).** `ai.start` accepts `images: [{mimeType, data}]`: up to 4 images, each at most 5 MiB decoded and 10 MiB together, `mimeType` one of `image/jpeg`, `image/png`, `image/webp`, and `data` plain base64 without a `data:` prefix. The host checks count, size, base64 and that the first bytes match the declared type, and fails with `invalid_request` otherwise. Hosts that predate images ignore the field and the model would answer about a photo it never saw, so the wrapper rejects a request with images on such a host with code `unsupported`; call `await ai.imagesSupported()` first and hide the feature when it is `false`. The chosen model must support vision. `ai.models` marks each model with `images`: `true` = accepts images, `false` = text only, missing = unknown (e.g. custom endpoints, some Gemini models such as Gemma). Mark or filter models in your picker accordingly, but still handle a provider error, since `true` and a missing value are not guarantees; a provider's rejection arrives as the request's error. Images cost tokens at the provider, so downscale first. Android has no system OCR; this is how a subapp reads text from a photo with the user's connected AI service. The image is sent to that service, and the AI permission dialog says so. Hosts with a system OCR also offer [on-device text recognition](#on-device-text-recognition), which needs no AI service.
 
 ```js
 // <input type="file" accept="image/*" capture="environment" id="photo">
@@ -593,6 +594,41 @@ translateButton.addEventListener('click', async () => {
     status.textContent = error.message;
   }
 });
+```
+
+Existing workspaces must explicitly adopt the updated `js/bridge.js` to use this API.
+
+## On-device text recognition
+
+Optional. Import `textRecognition` from `js/bridge.js`. It reads printed text in a photo with the
+platform's own OCR, on the device: no AI service, no network, no permission dialog, and the image
+never leaves the device. App² on Android does not provide it (Android has no system OCR; use
+[images in AI requests](#subapp-ai-guide) there). The standalone iOS host (Chimera) provides it
+with Apple's Vision framework. Feature-detect it and keep a fallback.
+
+- `await textRecognition.availability()` returns `{available: true, languages: [...]}` on a host
+  that provides it, with the BCP 47 languages it can read; otherwise `{available: false}`.
+- `await textRecognition.recognize({image: {mimeType, data}, languages})` reads one image.
+  `mimeType` is `image/jpeg`, `image/png` or `image/webp`, `data` plain base64 without a `data:`
+  prefix, at most 5 MiB decoded, checked like AI images. `languages` is optional: BCP 47 hints in
+  priority order; without it the host detects the language. Unsupported hints are ignored.
+  It resolves to `{width, height, lines: [{text, confidence, box: {x, y, width, height}}]}`:
+  the image size in pixels after orientation, and the recognized lines in the host's reading
+  order, each with a confidence from 0 to 1 and a box in fractions of the image (origin at the
+  top left). An image without text gives `lines: []`.
+
+The result is raw lines, not paragraphs: joining lines, hyphenation and columns are the subapp's
+job. Recognition quality varies by script and layout; vertical text and handwriting may be read
+poorly. Let the learner check the text. Requests cannot be cancelled; ignore a result you no
+longer want. Failures reject with `.code` and `.message`: `invalid_request` (bad image or
+options), `too_large`, `unavailable`, or `recognition` (the OCR failed); the wrapper may also
+reject with `timeout` after 60 seconds. The channel is restricted to the owning origin's main frame.
+
+```js
+import { textRecognition } from './bridge.js';
+photoButton.hidden = !(await textRecognition.availability()).available;
+const { lines } = await textRecognition.recognize({image: {mimeType: 'image/jpeg', data: base64}});
+textArea.value = lines.map(line => line.text).join('\n');
 ```
 
 Existing workspaces must explicitly adopt the updated `js/bridge.js` to use this API.

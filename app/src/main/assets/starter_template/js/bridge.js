@@ -546,6 +546,40 @@ export const speech = {
   stop: () => speechCommand('stop')
 };
 
+// On-device text recognition (system OCR). Optional: App² on Android does not provide it.
+const TEXT_RECOGNITION = window.AppTextRecognition || null;
+const textRecognitionRequests = new Map();
+if (TEXT_RECOGNITION) TEXT_RECOGNITION.onmessage = event => {
+  let message;
+  try { message = JSON.parse(event.data); } catch { return; }
+  const pending = textRecognitionRequests.get(message.id);
+  if (!pending) return;
+  textRecognitionRequests.delete(message.id);
+  clearTimeout(pending.timer);
+  if (message.error) {
+    const error = new Error(message.error.message);
+    error.code = message.error.code;
+    pending.reject(error);
+  } else pending.resolve(message.value);
+};
+function textRecognitionCommand(action, options) {
+  if (!TEXT_RECOGNITION) return Promise.reject(Object.assign(new Error('Text recognition is not available on this device.'), {code: 'unavailable'}));
+  const id = `text-recognition-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      textRecognitionRequests.delete(id);
+      reject(Object.assign(new Error('Text recognition timed out.'), {code: 'timeout'}));
+    }, 60000);
+    textRecognitionRequests.set(id, {resolve, reject, timer});
+    try { TEXT_RECOGNITION.postMessage(JSON.stringify({id, action, options})); }
+    catch (error) { clearTimeout(timer); textRecognitionRequests.delete(id); reject(error); }
+  });
+}
+export const textRecognition = {
+  availability: () => TEXT_RECOGNITION ? textRecognitionCommand('availability') : Promise.resolve({available: false}),
+  recognize: options => textRecognitionCommand('recognize', options)
+};
+
 // Opens the device translation handler; no translated result is returned.
 const TRANSLATION = window.AppTranslation || null;
 const translationRequests = new Map();
