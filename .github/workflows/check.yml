@@ -28,7 +28,25 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
       - uses: gradle/actions/setup-gradle@v5
-      - run: ./gradlew -PAPPAPP_DEV_VERSION_CODE=3 :runtime:testDebugUnitTest :runtime:lintDebug :app:testDebugUnitTest :app:compileReleaseKotlin :app:assembleDev :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin
+        with:
+          # Pushes to dev also save the dependency cache (by default only main does), so dev runs
+          # download less from Maven Central and meet its rate limit (HTTP 429) less often.
+          # Pull requests still only read it.
+          cache-read-only: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev') }}
+      - name: Build, test and lint
+        shell: bash
+        run: |
+          # One retry, only when a dependency download was refused or failed. Code, test and lint
+          # failures are never retried.
+          tasks=(-PAPPAPP_DEV_VERSION_CODE=3 :runtime:testDebugUnitTest :runtime:lintDebug :app:testDebugUnitTest :app:compileReleaseKotlin :app:assembleDev :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin)
+          if ./gradlew "${tasks[@]}" 2>&1 | tee gradle-attempt-1.log; then exit 0; fi
+          if grep -Eq 'status code (429|5[0-9][0-9])|Could not (GET|HEAD) .https?://|Connection reset|Read timed out|Connect timed out' gradle-attempt-1.log; then
+            echo "::warning::Dependency download failed (network or rate limit); retrying once in 60 s."
+            sleep 60
+            ./gradlew "${tasks[@]}"
+          else
+            exit 1
+          fi
       - name: Verify shared compatibility and independent Dev APK counter
         run: |
           python3 - <<'PYTHON'
