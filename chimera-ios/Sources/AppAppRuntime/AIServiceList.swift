@@ -62,7 +62,8 @@ public final class AIServiceList {
     /// Exposes the only switched-on service, or all of them.
     public func refreshExposure() {
         let ids = engine.enabled.map(\.id)
-        store.setExposure(ids.count == 1 ? ids[0] : "combined")
+        let exposure = ids.count == 1 ? ids[0] : "combined"
+        if exposure != store.exposure { store.setExposure(exposure) }
     }
 
     private func applied() {

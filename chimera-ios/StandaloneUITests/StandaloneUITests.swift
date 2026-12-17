@@ -25,6 +25,9 @@ final class StandaloneUITests: XCTestCase {
         let provider = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'OpenRouter'")).firstMatch
         XCTAssertTrue(provider.waitForExistence(timeout: 8))
         provider.tap()
+        // The first service is preceded by one notice; an earlier run may already have accepted it.
+        let accept = web.buttons["Continue"]
+        if accept.waitForExistence(timeout: 3) { accept.tap() }
         let key = web.secureTextFields.firstMatch
         XCTAssertTrue(key.waitForExistence(timeout: 8))
     }

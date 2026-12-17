@@ -85,7 +85,7 @@ private final class FakeSettingsHost: SettingsHost {
         let stopped = try engine.start(appId: "app", providerId: "combined", model: AIEngine.combinedId("openrouter", "a"),
                                        instructions: "", input: "x", effort: nil, sessionId: nil)
         try services.setEnabled("openrouter", false)
-        #expect(engine.result(appId: "app", id: stopped)?.error?.code == "provider")
+        #expect(engine.result(appId: "app", id: stopped)?.error?.code == "authentication")
         #expect(engine.result(appId: "app", id: kept)?.error == nil)
         #expect(store.exposure == "custom")
         #expect(try await engine.models("custom").map(\.id) == ["a"])

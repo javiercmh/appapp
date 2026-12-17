@@ -17,7 +17,7 @@ Subapps need no changes; the bundled Starter Demo is the Android asset folder it
 | Path | Purpose |
 | --- | --- |
 | `Package.swift` | `AppAppKit`: shared code, built for iOS and for macOS so it is tested on a Mac. |
-| `Sources/AppAppCore` | Foundation only. Path validator, atomic files, bridge file semantics (`BridgeWorkspaceFiles`), storage bridge method table (`StorageBridge`), ZIP reader/writer (`Zip.swift`, Compression framework), ZIP import/export, library repository and index, history snapshots, workspace operations, backups (`app2-subapps` v1), GitHub folder import, AI consent and native stores. |
+| `Sources/AppAppCore` | Foundation only. Path validator, atomic files, bridge file semantics (`BridgeWorkspaceFiles`), storage bridge method table (`StorageBridge`), ZIP reader/writer (`Zip.swift`, Compression framework), ZIP import/export, library repository and index, history snapshots, workspace operations, backups (`app2-subapps` v1), GitHub folder import and native stores. |
 | `Sources/AppAppRuntime` | WebKit, shared by iOS and macOS. Per-app origin `app2://<id>.app.local` served by `SubappSchemeHandler`; `RuntimeSession` (bridge shim, channels, navigation policy, content rules, logging); speech channel; AI engine with OpenRouter and custom-endpoint providers. |
 | `Sources/AppAppHarness` | macOS CLI for library import/export (`appapp-harness import|export|list`). |
 | `App/` | The iOS app (SwiftUI): library, runtime screen, editor, history, settings, notifications, Share/Save/Translation/AI channels, App Intent. |
@@ -27,7 +27,7 @@ Subapps need no changes; the bundled Starter Demo is the Android asset folder it
 Each subapp lives in `Application Support/AppApp/subapps/<uuid>/workspace/` with the same
 `index.json`, `workspace_history.json` and `workspace_initial_snapshot.json` files as Android.
 Native state that must not travel with exports (key-value state) is in `subapps/<uuid>/native/`;
-AI consent and settings are in `Application Support/AppApp/`; AI keys are in the Keychain.
+Settings are in `Application Support/AppApp/`; AI keys are in the Keychain.
 
 ## How the bridge works on iOS
 
@@ -83,10 +83,10 @@ Run only one virtual device at a time (Android emulator or iOS Simulator) on the
 | ZIP import/export, full-library backup/restore (Android-compatible) | Done |
 | GitHub folder import (pinned commit, limits) | Done |
 | Editor (highlighting, find, create/delete, save), run snapshots, history restore | Done |
-| Permissions: OS notification authorization only; consent before sending content to AI | Done |
+| Permissions: OS notification authorization only | Done |
 | Notifications and scheduled reminders | Done (UserNotifications) |
 | Share, Save as, text to speech, translation sheet | Done |
-| AI: OpenRouter and custom endpoint, sessions, consent | Done |
+| AI: OpenRouter and custom endpoint, sessions | Done |
 | AI: ChatGPT sign-in | Not yet |
 | Native GitHub updates (`app2Update`, `window.AppUpdates`) | Not yet |
 | App icon crop editor | Not yet |

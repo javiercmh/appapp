@@ -38,7 +38,8 @@ final class StandaloneSettingsHost: NSObject, SettingsHost, UIDocumentPickerDele
     }
 
     private func openSystemSettings(returned: @escaping () -> Void) {
-        guard model.notifications.openSettings() else { return }
+        // The page was already answered, so it still gets the state if nothing could be opened.
+        guard model.notifications.openSettings() else { returned(); return }
         if let activation { NotificationCenter.default.removeObserver(activation) }
         activation = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {

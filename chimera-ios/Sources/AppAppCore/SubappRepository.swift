@@ -188,7 +188,7 @@ public final class SubappRepository: @unchecked Sendable {
         }
     }
 
-    /// Copies a validated source workspace into a new app with a new identity (no grants).
+    /// Copies a validated source workspace into a new app with a new identity.
     public func createImported(from source: URL, provenance: String? = nil) throws -> SubappRecord {
         guard WorkspaceFiles.isRegularFile(source.appendingPathComponent("index.html")) else {
             throw WorkspaceError.failed("Imported app must contain index.html")

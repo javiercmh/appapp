@@ -22,7 +22,7 @@ public protocol AIProvider: AnyObject {
     func generate(model: String, instructions: String, input: String, effort: String?) async throws -> String
 }
 
-/// Credentials and choices the user configures in Settings → AI; stored natively (Keychain).
+/// Credentials and choices the user configures for the app; stored natively (Keychain).
 public protocol AICredentials: AnyObject {
     var exposure: String { get }
     var openRouterKey: String? { get }
@@ -85,7 +85,7 @@ public final class AIEngine {
     }
 
     private func requireExposed(_ id: String) throws {
-        guard id == exposure else { throw AIFailure("provider", "This provider is not available to subapps. Review AI settings.") }
+        guard id == exposure else { throw AIFailure("provider", "This provider is not available to subapps. Review this app’s settings.") }
     }
 
     static func combinedId(_ provider: String, _ model: String) -> String {
@@ -226,15 +226,15 @@ public final class AIEngine {
         return true
     }
 
-    /// Deleting or closing an app cancels its unfinished requests.
     /// The user turned this service off or removed it: the page learns why its requests ended.
     func cancelProvider(_ provider: String) {
         for (id, request) in requests where request.provider == provider && !request.done {
             request.task?.cancel()
-            finish(id, .failure(AIFailure("provider", "This AI service was turned off.")))
+            finish(id, .failure(AIFailure("authentication", "This AI service was turned off or removed.")))
         }
     }
 
+    /// Deleting or closing an app cancels its unfinished requests.
     public func cancelApp(_ appId: String) {
         for (id, request) in requests where request.appId == appId {
             request.task?.cancel()
