@@ -1,0 +1,78 @@
+name: AppApp
+options:
+  bundleIdPrefix: com.wynh
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.11.1"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+packages:
+  AppAppKit:
+    path: .
+targets:
+  AppApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: ../app/src/main/assets/starter_template
+        name: starter_template
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: AppAppKit
+        product: AppAppCore
+      - package: AppAppKit
+        product: AppAppRuntime
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: App²
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.wynh.appapp
+            CFBundleURLSchemes: [appapp]
+        NSCameraUsageDescription: Subapps can take a photo when you choose to attach one.
+        NSPhotoLibraryUsageDescription: Subapps can use a photo you choose to attach.
+        NSMicrophoneUsageDescription: Subapps can record audio only when you allow it.
+        LSSupportsOpeningDocumentsInPlace: false
+        UIFileSharingEnabled: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: ZIP archive
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.zip-archive]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wynh.appapp
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+  AppAppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: AppApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wynh.appapp.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: AppApp
+schemes:
+  AppApp:
+    build:
+      targets:
+        AppApp: all
+        AppAppUITests: [test]
+    test:
+      targets: [AppAppUITests]

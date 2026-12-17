@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -175,7 +176,7 @@ def file_list(metadata, key, default=None):
     return set(files)
 
 
-def inspect_subapp(directory):
+def inspect_subapp(directory, platform="android"):
     directory = directory.resolve(strict=True)
     config = read_object(check_file(directory, "chimera.json"))
     # Old configs may still contain this field. Device capabilities are no longer configurable.
@@ -183,9 +184,12 @@ def inspect_subapp(directory):
     schema = read_object(ROOT / "schema" / "chimera.schema.json")
     _validate_against_schema(config, schema)
     identity = config["identity"]
-    application_id = identity.get("android", {}).get("applicationId")
+    identity_key = "bundleId" if platform == "ios" else "applicationId"
+    application_id = identity.get(platform, {}).get(identity_key)
     if not application_id:
-        raise ValueError("chimera.json must set identity.android.applicationId")
+        raise ValueError(f"chimera.json must set identity.{platform}.{identity_key}")
+    if platform == "ios" and not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", application_id):
+        raise ValueError("identity.ios.bundleId must use letters, numbers, hyphens and periods")
 
     source_config = config.get("source", {})
     source = (directory / source_config.get("folder", ".")).resolve(strict=True)
@@ -197,7 +201,13 @@ def inspect_subapp(directory):
     version = manifest.get("version")
     if not isinstance(name, str) or not name.strip():
         raise ValueError("A nonempty app name is required")
-    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}(?:[-+][A-Za-z0-9.-]+)?", version) or len(version) > 100:
+    if platform == "ios":
+        if not isinstance(version, str) or not version.strip() or len(version) > 100:
+            raise ValueError("manifest.json must contain a nonempty version of at most 100 characters")
+        ios_bundle_version(version.strip())
+        if any(ord(character) < 32 or 127 <= ord(character) <= 159 for character in name.strip()):
+            raise ValueError("The iOS app name must be a single line without control characters")
+    elif not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}(?:[-+][A-Za-z0-9.-]+)?", version) or len(version) > 100:
         raise ValueError("manifest.json must contain an Android version such as 1.2.3")
     entry = manifest.get("main", "index.html")
     path_parts(entry)
@@ -241,7 +251,16 @@ def inspect_subapp(directory):
         if path in files:
             check_file(source, path)
 
-    if not {"index.html", entry, "manifest.json"} <= package_files:
+    if platform == "ios":
+        if "index.html" not in package_files:
+            raise ValueError("The iOS workspace requires index.html")
+        if "appId" in update and (not isinstance(update["appId"], str) or not update["appId"].strip()):
+            raise ValueError("app2Update.appId must be a nonempty string")
+        mutable = seeds if "app2Update" in manifest else {p for p in package_files if p.startswith("data/")}
+        for path in mutable:
+            if Path(path).suffix.lower() not in {".json", ".txt", ".jpg", ".jpeg", ".png", ".webp", ".mp3", ".m4a", ".wav"}:
+                raise ValueError(f"Unsupported mutable file type on iOS: {path}")
+    elif not {"index.html", entry, "manifest.json"} <= package_files:
         raise ValueError("The Android workspace must package index.html, its entry point and manifest.json")
 
     required = update.get("minimumHostVersionCode") if "app2Update" in manifest else 1
@@ -274,6 +293,13 @@ def parse_version_code(version):
     patch = int(match.group(3) or 0)
     code = major * 10000 + minor * 100 + patch
     return max(1, min(code, 2_000_000_000))
+
+
+def ios_bundle_version(version):
+    match = re.fullmatch(r"([0-9]+)(?:\.([0-9]+))?(?:\.([0-9]+))?(?:[-+][0-9A-Za-z.+-]+)?", version)
+    if not match:
+        raise ValueError("manifest.json version must use a numeric release version for iOS")
+    return ".".join(str(int(component or 0)) for component in match.groups())
 
 
 def screen_orientation_for(orientation):
@@ -518,6 +544,171 @@ def build_android(args):
         return target
 
 
+def stage_ios_icon(info, assets_dir):
+    assets_dir.mkdir(exist_ok=True)
+    asset_info = {"author": "xcode", "version": 1}
+    (assets_dir / "Contents.json").write_text(json.dumps({"info": asset_info}) + "\n", encoding="utf-8")
+    icon_rel = info["config"]["identity"].get("icon")
+    if not icon_rel:
+        return (assets_dir / "AppIcon.appiconset").is_dir()
+
+    source = check_file(info["source"], icon_rel)
+    if not (sips := shutil.which("sips")):
+        raise ValueError("sips is required to prepare an iOS app icon")
+    icon_set = assets_dir / "AppIcon.appiconset"
+    icon_set.mkdir(exist_ok=True)
+    icon_path = icon_set / "AppIcon.png"
+
+    def run_sips(*args):
+        result = subprocess.run([sips, *map(str, args)], capture_output=True, text=True)
+        if result.returncode:
+            raise ValueError(f"Cannot prepare iOS icon {icon_rel}: {result.stderr.strip()}")
+        return result.stdout
+
+    with tempfile.TemporaryDirectory() as work_dir:
+        properties = run_sips("-g", "pixelWidth", "-g", "pixelHeight", "-g", "hasAlpha", source)
+        dimensions = re.findall(r"^\s*pixel(?:Width|Height): (\d+)$", properties, re.MULTILINE)
+        if len(dimensions) != 2 or not all(int(value) > 0 for value in dimensions):
+            raise ValueError(f"Cannot read iOS icon dimensions: {icon_rel}")
+        width, height = map(int, dimensions)
+        if width != height:
+            side = min(width, height)
+            cropped = Path(work_dir) / "cropped.png"
+            run_sips("-s", "format", "png", "-c", side, side, source, "--out", cropped)
+            source = cropped
+        if "hasAlpha: yes" in properties:
+            opaque = Path(work_dir) / "opaque.jpg"
+            run_sips("-s", "format", "jpeg", "-s", "formatOptions", "best", source, "--out", opaque)
+            source = opaque
+        run_sips("-s", "format", "png", "-z", 1024, 1024, source, "--out", icon_path)
+
+    contents = {
+        "images": [{"filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}],
+        "info": asset_info,
+    }
+    (icon_set / "Contents.json").write_text(json.dumps(contents, indent=2) + "\n", encoding="utf-8")
+    return True
+
+
+def stage_ios_project(info, project_dir):
+    if not (xcodegen := shutil.which("xcodegen")):
+        raise ValueError("XcodeGen is required to generate an iOS project")
+
+    template = APP2 / "chimera-ios"
+    for name in ("App", "Standalone", "StandaloneUITests", "Assets.xcassets", "Sources", "Tests"):
+        if (template / name).is_dir():
+            shutil.copytree(template / name, project_dir / name)
+    for name in ("Package.swift", "standalone.yml"):
+        shutil.copy2(template / name, project_dir / name)
+
+    app_id = info["application_id"]
+    commit = stage_payload(info, app_id, project_dir / "SubappPayload")
+    metadata = bundle_metadata(info, app_id, commit)
+    config = info["config"]
+    identity = {**config["identity"], "name": info["name"]}
+    host_config = {
+        **metadata,
+        "schema": config["schema"],
+        "identity": identity,
+        "ai": {"providers": metadata["aiProviders"]},
+        "ui": {"orientation": metadata["orientation"], "settingsEntry": metadata["settingsEntry"]},
+    }
+    (project_dir / "HostConfig.json").write_text(json.dumps(host_config, indent=2) + "\n", encoding="utf-8")
+
+    has_icon = stage_ios_icon(info, project_dir / "Assets.xcassets")
+    version = ios_bundle_version(info["version"])
+    build_number = os.environ.get("CHIMERA_IOS_BUILD_NUMBER", version)
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", build_number):
+        raise ValueError("CHIMERA_IOS_BUILD_NUMBER must contain one to three numeric components")
+    # Indirection preserves literal dollars and slashes, which can introduce expansions and comments.
+    # An empty expansion at the end prevents a trailing backslash from continuing onto the next line.
+    name = info["name"].replace("$", "$(CHIMERA_DOLLAR)").replace("/", "$(CHIMERA_SLASH)")
+    settings = [
+        f"PRODUCT_BUNDLE_IDENTIFIER = {app_id}",
+        f"MARKETING_VERSION = {version}",
+        f"CURRENT_PROJECT_VERSION = {build_number}",
+        "CHIMERA_DOLLAR = $",
+        "CHIMERA_SLASH = /",
+        f"CHIMERA_NAME = {name}$()",
+        f"CHIMERA_APP_ICON = {'AppIcon' if has_icon else ''}",
+    ]
+    (project_dir / "Identity.xcconfig").write_text("\n".join(settings) + "\n", encoding="utf-8")
+
+    subprocess.run([xcodegen, "generate", "--quiet", "--spec", "standalone.yml"], cwd=project_dir, check=True)
+    plist_path = project_dir / "Standalone" / "Info.plist"
+    with plist_path.open("rb") as plist_file:
+        plist = plistlib.load(plist_file)
+    orientations = {
+        "portrait": ["UIInterfaceOrientationPortrait"],
+        "landscape": ["UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
+    }.get(metadata["orientation"])
+    if orientations:
+        plist["UISupportedInterfaceOrientations"] = orientations
+        plist["UISupportedInterfaceOrientations~ipad"] = orientations
+        plist["UIRequiresFullScreen"] = True
+    with plist_path.open("wb") as plist_file:
+        plistlib.dump(plist, plist_file)
+
+
+def stage_ios(directory, project_dir, info=None):
+    if info is None:
+        info = inspect_subapp(directory, "ios")
+    marker = ".chimera-ios-project"
+    if project_dir.exists() and (
+        project_dir.is_symlink() or not project_dir.is_dir()
+        or (any(project_dir.iterdir()) and not (project_dir / marker).is_file())
+    ):
+        raise ValueError(f"Choose an empty directory or a previously generated Chimera iOS project: {project_dir}")
+    project_dir.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".chimera-ios-", dir=project_dir.parent) as work_dir:
+        staged = Path(work_dir) / "ios"
+        staged.mkdir()
+        stage_ios_project(info, staged)
+        (staged / marker).touch()
+        if project_dir.exists():
+            shutil.rmtree(project_dir)
+        staged.rename(project_dir)
+    return info
+
+
+def build_ios(directory, output_dir, device=False, archive=False, development_team=None, stage_only=None):
+    info = inspect_subapp(directory, "ios")
+    app_id = info["application_id"]
+    development_team = development_team or os.environ.get("CHIMERA_IOS_DEVELOPMENT_TEAM")
+    if archive and stage_only is None and not development_team:
+        raise ValueError("An iOS archive requires --development-team or CHIMERA_IOS_DEVELOPMENT_TEAM")
+    app_out_dir = output_dir / app_id
+    project_dir = stage_only if stage_only is not None else app_out_dir / "ios"
+    stage_ios(directory, project_dir, info)
+    if stage_only is not None:
+        return info, None
+
+    derived_data = project_dir / "DerivedData"
+    physical_device = device or archive
+    destination = "generic/platform=iOS" if physical_device else "generic/platform=iOS Simulator"
+    configuration = "Release" if archive else "Debug"
+    command = [
+        "xcodebuild", "-project", "Chimera.xcodeproj", "-scheme", "Chimera",
+        "-configuration", configuration, "-destination", destination,
+        "-derivedDataPath", str(derived_data),
+    ]
+    if physical_device and development_team:
+        command.append(f"DEVELOPMENT_TEAM={development_team}")
+    else:
+        command.append("CODE_SIGNING_ALLOWED=NO")
+    if archive:
+        artifact = app_out_dir / f"{app_id}.xcarchive"
+        command.extend(("-archivePath", str(artifact), "archive"))
+    else:
+        sdk = "iphoneos" if physical_device else "iphonesimulator"
+        artifact = derived_data / "Build" / "Products" / f"{configuration}-{sdk}" / "Chimera.app"
+        command.append("build")
+    subprocess.run(command, cwd=project_dir, check=True)
+    if not artifact.is_dir():
+        raise ValueError(f"Expected built iOS artifact at {artifact}")
+    return info, artifact
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -525,22 +716,45 @@ def main():
     build = commands.add_parser("build")
     for command in (validate, build):
         command.add_argument("subapp", type=Path)
-        command.add_argument("--platform", choices=["android"], default="android")
-    build.add_argument("--flavor", choices=["github", "store"], required=True)
+        command.add_argument("--platform", choices=["android", "ios"], default="android")
+    build.add_argument("--flavor", choices=["github", "store"], help="Android distribution flavor (required for Android)")
     build.add_argument("--release", action="store_true")
     build.add_argument("--dev", action="store_true")
     build.add_argument("--dev-build", type=int)
     build.add_argument("--app2-revision")
     build.add_argument("--subapp-revision")
-    build.add_argument("--stage-only", type=Path)
+    build.add_argument("--stage-only", type=Path, help="stage assets (Android) or generate the Xcode project (iOS) without building")
+    ios_target = build.add_mutually_exclusive_group()
+    ios_target.add_argument("--device", action="store_true", help="iOS: build for a physical device")
+    ios_target.add_argument("--archive", action="store_true", help="iOS: build a signed archive")
+    build.add_argument("--development-team", help="iOS: Apple Developer Team ID for signing")
     build.add_argument("--offline", action="store_true")
     build.add_argument("--output", type=Path, default=ROOT / "out")
     args = parser.parse_args()
     try:
         if args.command == "validate":
-            info = inspect_subapp(args.subapp.resolve())
+            info = inspect_subapp(args.subapp.resolve(), args.platform)
             print(f"Validated {info['name']} {info['version']} ({info['application_id']})")
+        elif args.platform == "ios":
+            if args.dev or args.dev_build is not None or args.flavor or args.offline:
+                raise ValueError("--dev, --dev-build, --flavor and --offline apply to Android only")
+            if args.device and args.release:
+                raise ValueError("--device cannot be combined with --release")
+            stage_dir = args.stage_only.resolve() if args.stage_only else None
+            info, artifact = build_ios(
+                args.subapp.resolve(), args.output.resolve(), device=args.device,
+                archive=args.archive or args.release, development_team=args.development_team,
+                stage_only=stage_dir,
+            )
+            if artifact is None:
+                print(f"Staged {info['name']} {info['version']} ({info['application_id']}) into {stage_dir}")
+            else:
+                print(f"Built {info['name']} {info['version']} ({info['application_id']}): {artifact}")
         else:
+            if not args.flavor:
+                raise ValueError("--flavor is required for Android builds")
+            if args.device or args.archive or args.development_team:
+                raise ValueError("--device, --archive and --development-team apply to iOS only")
             if args.dev_build is not None and (not args.dev or args.dev_build < 1):
                 raise ValueError("--dev-build requires --dev and a positive build number")
             if bool(args.app2_revision) != bool(args.subapp_revision):

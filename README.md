@@ -89,7 +89,7 @@ To get your app listed in Discover or to improve App², see [CONTRIBUTING.md](CO
 
 ## Build App²
 
-To build the Starter Demo in both Android Chimera flavors and run the shared runtime checks, see the [Android runtime parity guide](docs/CHIMERA_ANDROID.md).
+To build the Starter Demo in both Android Chimera flavors and run the shared runtime checks, see the [Android runtime parity guide](docs/CHIMERA_ANDROID.md). iOS chimeras are built from [`chimera-ios/`](chimera-ios/README.md); see the [iOS guide](docs/CHIMERA_IOS.md).
 
 Needs JDK 17 or 21:
 

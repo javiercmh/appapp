@@ -39,3 +39,10 @@ __pycache__/
 .kotlin/
 
 /chimera/out/
+
+# iOS chimera host (Swift package and generated Xcode projects)
+chimera-ios/.build/
+chimera-ios/.swiftpm/
+chimera-ios/DerivedData/
+chimera-ios/AppApp.xcodeproj/
+**/xcuserdata/

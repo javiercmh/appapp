@@ -43,6 +43,14 @@ The Kotlin namespace is `com.wynh.appapp`. The production installed application 
 
 All documentation is indexed in [docs/README.md](docs/README.md). Current ownership and transaction rules: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+### Chimera builder and iOS host
+
+`chimera/` is the Python builder (CLI, `schema/`, `tests/`), `chimera-android/` the Android shell module and `chimera-ios/` the iOS host (Swift package `AppAppKit`, the standalone target and the library prototype). All three build from this one checkout: no submodule and no pinned App² version. The separate `chimera` repository is retired. Guides: [CHIMERA_ANDROID.md](docs/CHIMERA_ANDROID.md) and [CHIMERA_IOS.md](docs/CHIMERA_IOS.md).
+
+- Keep the standalone iOS app and the library prototype building. Only the standalone target may ship; keep the editor, library and executable import flows out of it.
+- Build iOS with Xcode's toolchain (for example `DEVELOPER_DIR=/Applications/Xcode-27.2.0.app/Contents/Developer`). `swift test` in `chimera-ios/` runs the core and real-WebKit runtime tests on macOS. Run `xcodegen generate` after changing `chimera-ios/project.yml` or adding files; the generated `AppApp.xcodeproj` is not committed. `scripts/check-ios.sh` runs the non-interactive iOS checks.
+- Run only one virtual device at a time on the development Mac (Android emulator or iOS Simulator); shut one down before booting the other.
+
 ## 2. Workspace & Unified Directory Architecture
 
 Each saved app has an isolated internal directory:

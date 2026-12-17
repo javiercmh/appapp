@@ -1,12 +1,16 @@
 import json
+import plistlib
+import shutil
 from pathlib import Path
 import runpy
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 CLI = Path(__file__).resolve().parents[1] / "chimera"
 api = runpy.run_path(str(CLI))
+STARTER = Path(__file__).resolve().parents[2] / "app/src/main/assets/starter_template"
 
 
 class PackageTest(unittest.TestCase):
@@ -92,3 +96,120 @@ class PackageTest(unittest.TestCase):
         self.save_inputs()
         with self.assertRaisesRegex(ValueError, "inside the subapp checkout"):
             api["inspect_subapp"](self.source)
+
+
+class IosTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.work = Path(self.temp.name)
+        self.src = self.work / "src"
+        shutil.copytree(STARTER, self.src)
+        self.config = {
+            "schema": 1,
+            "source": {"folder": "src"},
+            "identity": {
+                "name": "Starter Demo",
+                "android": {"applicationId": "com.example.starter"},
+                "ios": {"bundleId": "com.example.starter-demo"},
+            },
+        }
+        self.save()
+
+    def save(self):
+        (self.work / "chimera.json").write_text(json.dumps(self.config), encoding="utf-8")
+
+    def explicit_seed_manifest(self, seeds):
+        manifest = json.loads((self.src / "manifest.json").read_text(encoding="utf-8"))
+        files = manifest["files"]
+        manifest["app2Update"] = {
+            "appId": "com.example.starter-demo",
+            "minimumHostVersionCode": 1,
+            "github": {"owner": "example", "repository": "starter-demo", "branch": "main"},
+            "managedFiles": [name for name in files if name not in seeds],
+            "seedFiles": sorted(seeds),
+            "seedDefaults": seeds,
+        }
+        (self.src / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    def test_validate_requires_the_selected_platform_identity(self):
+        self.config["identity"].pop("ios")
+        self.save()
+        with self.assertRaisesRegex(ValueError, r"identity\.ios\.bundleId"):
+            api["inspect_subapp"](self.work, "ios")
+        self.config["identity"] = {"ios": {"bundleId": "com.example.starter-demo"}}
+        self.save()
+        self.assertEqual(api["inspect_subapp"](self.work, "ios")["application_id"], "com.example.starter-demo")
+        with self.assertRaisesRegex(ValueError, r"identity\.android\.applicationId"):
+            api["inspect_subapp"](self.work)
+
+    def test_ios_version_is_normalized_to_three_numeric_components(self):
+        self.assertEqual(api["ios_bundle_version"]("3.1"), "3.1.0")
+        self.assertEqual(api["ios_bundle_version"]("2.0.4-beta.1"), "2.0.4")
+        with self.assertRaisesRegex(ValueError, "numeric release version"):
+            api["ios_bundle_version"]("next")
+
+    @unittest.skipUnless(shutil.which("xcodegen"), "XcodeGen not installed")
+    def test_stage_ios_project_packages_seed_defaults_and_orientation(self):
+        self.config["identity"]["name"] = "Starter // $Demo"
+        self.config["ui"] = {"orientation": "landscape", "settingsEntry": "button"}
+        self.config["signing"] = {"android": "PRIVATE_*"}
+        self.save()
+        (self.src / "data" / "entries.json").write_text('[{"note":"personal record"}]', encoding="utf-8")
+        self.explicit_seed_manifest({"data/entries.json": []})
+
+        project = self.work / "ios"
+        api["stage_ios"](self.work, project)
+        self.assertTrue((project / "Chimera.xcodeproj" / "project.pbxproj").is_file())
+        self.assertTrue((project / "SubappPayload" / "index.html").is_file())
+        self.assertEqual((project / "SubappPayload" / "data" / "entries.json").read_text(encoding="utf-8"), "[]\n")
+        host = api["read_object"](project / "HostConfig.json")
+        self.assertEqual(host["identity"]["name"], "Starter // $Demo")
+        self.assertEqual(host["appId"], "com.example.starter-demo")
+        self.assertEqual(host["ui"], {"orientation": "landscape", "settingsEntry": "button"})
+        self.assertNotIn("signing", host)
+        identity = (project / "Identity.xcconfig").read_text(encoding="utf-8")
+        self.assertIn("CHIMERA_NAME = Starter $(CHIMERA_SLASH)$(CHIMERA_SLASH) $(CHIMERA_DOLLAR)Demo$()\n", identity)
+        with (project / "Standalone" / "Info.plist").open("rb") as plist_file:
+            plist = plistlib.load(plist_file)
+        self.assertEqual(plist["UISupportedInterfaceOrientations"], [
+            "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight",
+        ])
+        self.assertEqual(plist["UISupportedInterfaceOrientations~ipad"], plist["UISupportedInterfaceOrientations"])
+
+        (project / "SubappPayload" / "outdated.js").touch()
+        api["stage_ios"](self.work, project)
+        self.assertFalse((project / "SubappPayload" / "outdated.js").exists())
+        with self.assertRaisesRegex(ValueError, "Choose an empty directory"):
+            api["stage_ios"](self.work, self.src)
+
+    def test_build_ios_invokes_the_selected_destination_and_signing(self):
+        cases = (
+            ({}, "generic/platform=iOS Simulator", "CODE_SIGNING_ALLOWED=NO", "build", "Debug-iphonesimulator/Chimera.app"),
+            ({"device": True}, "generic/platform=iOS", "CODE_SIGNING_ALLOWED=NO", "build", "Debug-iphoneos/Chimera.app"),
+            ({"device": True, "development_team": "EXAMPLETEAM"}, "generic/platform=iOS",
+             "DEVELOPMENT_TEAM=EXAMPLETEAM", "build", "Debug-iphoneos/Chimera.app"),
+            ({"archive": True, "development_team": "EXAMPLETEAM"}, "generic/platform=iOS",
+             "DEVELOPMENT_TEAM=EXAMPLETEAM", "archive", "com.example.starter-demo.xcarchive"),
+        )
+        build_ios = api["build_ios"]
+        for flags, destination, signing, action, output in cases:
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as tmp:
+                output_dir = Path(tmp)
+                app_dir = output_dir / "com.example.starter-demo"
+                products = app_dir / "ios" / "DerivedData" / "Build" / "Products"
+                artifact = (app_dir if action == "archive" else products) / output
+                artifact.mkdir(parents=True)
+                with (
+                    mock.patch.dict(build_ios.__globals__["os"].environ, {"CHIMERA_IOS_DEVELOPMENT_TEAM": ""}),
+                    mock.patch.dict(build_ios.__globals__, {"stage_ios": mock.Mock()}) as _,
+                    mock.patch.object(build_ios.__globals__["subprocess"], "run") as run,
+                ):
+                    _info, result = build_ios(self.work, output_dir, **flags)
+                self.assertEqual(result, artifact)
+                command = run.call_args.args[0]
+                self.assertEqual(command[command.index("-destination") + 1], destination)
+                self.assertIn(signing, command)
+                self.assertEqual(command[-1], action)
+                if action == "archive":
+                    self.assertEqual(command[command.index("-archivePath") + 1], str(artifact))

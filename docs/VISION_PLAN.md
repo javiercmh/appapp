@@ -95,7 +95,7 @@ Move the build path into App². Retire the separate repo after replacement build
 - **Move into `appapp/`**
   - `chimera` CLI (Python) and `schema/chimera.schema.json` go to `appapp/chimera/`.
   - The Android shell (`chimera/android/app`) becomes the Gradle module `appapp/chimera-android`, depending directly on `:runtime` from the checked-out App² revision.
-  - The iOS targets and runtime go to `appapp/ios` (step 7).
+  - The iOS targets and runtime go to `appapp/chimera-ios` (step 7).
   - Tests: `chimera/tests` go to `appapp/chimera/tests`, run by `check.yml`.
 - **Command**: `./chimera/chimera build <subapp> --platform android --flavor github|store [--dev]` from the App² repo.
 - **Reproducible releases.** Pin the exact App² and subapp commit SHAs tested for each release, have CI check them out explicitly, and record both in the build metadata. Stable uses a tested Stable runtime revision and Dev uses a Dev revision. Validate `minimumHostLevel` separately as a compatibility check.
@@ -103,7 +103,7 @@ Move the build path into App². Retire the separate repo after replacement build
   - On a `v*` tag: build a signed GitHub chimera and a store bundle (AAB), then attach both to the subapp's release.
   - On a `chimera-dev-*` tag: build the Dev chimera.
 - **`chimera.json`** keeps only the build-time facts: identity (application ID, bundle ID, name, icon), AI provider list, orientation, settings entry and signing reference.
-- Archive the separate `chimera` repo after verifying replacement builds and migration, with a README pointing to `appapp/chimera/`.
+- **Done (code):** the separate `chimera` repo is retired. Its Android and iOS build code now lives in `appapp/chimera`, `appapp/chimera-android` and `appapp/chimera-ios`; its `dev` branch holds only a README pointing here. **Pending (owner):** archive `javiercmh/chimera` on GitHub.
 
 ### 5. Two chimera flavors (`chimera-android`)
 - **`github`**
@@ -124,7 +124,7 @@ Move the build path into App². Retire the separate repo after replacement build
 - **Migration for current App² end users** (in the same release): no need for explicit guidance. They can already export their data and restore it from the chimera that supports it through the existing `chooseRestore`/`applyRestore`. AI credentials are not transferred; the chimera asks the user to connect again.
 
 ### 7. iOS in the same repo
-- Move `chimera/ios` (`AppAppCore`, `AppAppRuntime`, the library prototype and the standalone target) into `appapp/ios`. `chimera build --platform ios` uses it directly.
+- **Done:** `chimera/ios` (`AppAppCore`, `AppAppRuntime`, the library prototype and the standalone target) moved to `appapp/chimera-ios`, with the guide in [CHIMERA_IOS.md](CHIMERA_IOS.md). `./chimera/chimera build --platform ios` uses it directly from the same App² checkout, with no submodule or pinned version.
 - Keep one bridge contract and level for both platforms.
 - Keep a capability matrix (Android / iOS) in `PACKAGING.md`, matching what `host.capabilities()` reports.
 - iOS permissions follow the same rule: notification authorization through `requestAuthorization`, nothing else.
