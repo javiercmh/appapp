@@ -80,6 +80,8 @@ object SubappUpdateUi {
 class SubappUpdateSheet(
     private val activity: AppCompatActivity, private val update: SubappUpdate, private val queue: SubappUpdateQueue,
     downloader: GitHubUpdateDownloader, private val gone: () -> Unit,
+    /** "Update both": install as soon as it is ready unless a warning needs the user's decision. */
+    private val installUnlessWarned: Boolean = false,
 ) {
     private val view = SheetSubappUpdateBinding.inflate(activity.layoutInflater)
     private val controller = UpdateController(activity, update.record, downloader)
@@ -130,18 +132,23 @@ class SubappUpdateSheet(
         pending = value
         notes(value.pkg, value.comparison)
         val warnings = controller.warnings(value)
-        view.subappUpdateWarningCard.isVisible = warnings.isNotEmpty()
-        view.subappUpdateWarning.text = warnings.joinToString("\n\n")
+        // The pending-App² advice is shown with the warnings but never holds the update back.
+        val shown = listOfNotNull(controller.hostAdvice()) + warnings
+        view.subappUpdateWarningCard.isVisible = shown.isNotEmpty()
+        view.subappUpdateWarning.text = shown.joinToString("\n\n")
         view.subappUpdateFacts.text = listOf(value.source.display, UpdateReviewCopy.permissionSummary(controller.granted()),
             activity.getString(R.string.subapp_update_backup)).joinToString("\n")
         view.subappUpdateDetailsToggle.isVisible = true
         view.subappUpdateAction.text = controller.confirmLabel(value)
         view.subappUpdateAction.isEnabled = true
-        view.subappUpdateAction.setOnClickListener {
-            pending = null // the queue owns the staged files now
-            queue.enqueue(controller.installation(value))
-            sheet.dismiss()
-        }
+        view.subappUpdateAction.setOnClickListener { install(value) }
+        if (installUnlessWarned && warnings.isEmpty()) install(value)
+    }
+
+    private fun install(value: UpdateController.Pending) {
+        pending = null // the queue owns the staged files now
+        queue.enqueue(controller.installation(value))
+        sheet.dismiss()
     }
 
     private fun notes(pkg: UpdatePackage, comparison: Comparison?) {
@@ -193,6 +200,10 @@ class SubappUpdatesSheet(
                 if (row.phase == Phase.READY) start(row) else { sheet.dismiss(); review(update.record) }
             }
             view.updatesList.addView(row.view.root)
+        }
+        HostUpdateController.pending(activity)?.let {
+            view.updatesHostNote.text = activity.getString(R.string.subapp_updates_host_advice, HostUpdateController.title(activity, it))
+            view.updatesHostNote.isVisible = true
         }
         view.updatesAll.setOnClickListener { startable().forEach(::start) }
         val load = activity.lifecycleScope.launch { rows.forEach { prepare(it) } }

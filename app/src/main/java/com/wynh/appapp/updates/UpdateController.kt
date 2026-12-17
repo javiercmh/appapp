@@ -44,12 +44,13 @@ class UpdateController(
         showUpdateDialog("Update unavailable", e.message ?: "Update failed", primary = Action("Close") { it.dismiss() }, dismissLabel = null)
     }
 
-    fun open() {
+    /** [installUnlessWarned]: install the checked update at once when nothing in it needs the user's attention ("Update both"). */
+    fun open(installUnlessWarned: Boolean = false) {
         if (ai.hasRequest(record.id)) { error(IllegalStateException("Finish and save or cancel the AI request before updating.")); return }
         try {
             // A linked app checks its source right away; the result dialogs offer Change source.
             val old = updater.installed()
-            if (old != null) check(old.source)
+            if (old != null) check(old.source, installUnlessWarned)
             else {
                 val suggested = runCatching { UpdatePackage.parse(File(record.workspaceDir, "manifest.json").readText()).source }.getOrNull()
                 chooseSource("Link this app to GitHub", "Choose the publisher repository for this app. No files change until you review and confirm the update.", suggested)
@@ -126,7 +127,7 @@ class UpdateController(
      * Checks [source] behind a cancellable progress dialog, then shows the review (see [reviewCommit]).
      * Cancel stops waiting at once; a download still finishing in the background is deleted when it returns.
      */
-    private fun check(source: GitHubSource) {
+    private fun check(source: GitHubSource, installUnlessWarned: Boolean = false) {
         var job: kotlinx.coroutines.Job? = null
         var finished = false
         val padding = (20 * activity.resources.displayMetrics.density).toInt()
@@ -159,9 +160,9 @@ class UpdateController(
                     val update = (prepare(source, latest, cachedDetails.pkg, known = cachedDetails) as? Offer.Ready)?.update
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     close()
-                    if (update != null) showReview(update) else showUpToDate(cachedDetails.pkg.version, source) {}
+                    if (update != null) review(update, installUnlessWarned) else showUpToDate(cachedDetails.pkg.version, source) {}
                 } else {
-                    reviewCommit(source, latest) { kotlinx.coroutines.currentCoroutineContext().ensureActive(); close() }
+                    reviewCommit(source, latest, installUnlessWarned) { kotlinx.coroutines.currentCoroutineContext().ensureActive(); close() }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 close(); throw e
@@ -170,12 +171,15 @@ class UpdateController(
     }
 
     /** Prepares the update to [commit] of [source] and shows its review. [beforeShowing] runs just before a dialog follows. */
-    internal suspend fun reviewCommit(source: GitHubSource, commit: String, beforeShowing: suspend () -> Unit = {}) {
+    internal suspend fun reviewCommit(source: GitHubSource, commit: String, installUnlessWarned: Boolean = false, beforeShowing: suspend () -> Unit = {}) {
         val pkg = withContext(Dispatchers.IO) { downloader.manifest(source, commit, hostCompatibilityLevel) }
         val update = (prepare(source, commit, pkg) as? Offer.Ready)?.update
         try { beforeShowing() } catch (e: Throwable) { update?.staged?.deleteRecursively(); throw e }
-        if (update != null) showReview(update) else showUpToDate(pkg.version, source) {}
+        if (update != null) review(update, installUnlessWarned) else showUpToDate(pkg.version, source) {}
     }
+
+    private fun review(update: Pending, installUnlessWarned: Boolean) =
+        if (installUnlessWarned && warnings(update).isEmpty()) applyUpdate(update) else showReview(update)
 
     /** What came of preparing an update for the user to decide on. */
     internal sealed interface Offer {
@@ -445,6 +449,12 @@ class UpdateController(
         if (channel == "Dev") "Switches to Dev: new features first. They may have rough edges."
         else "Switches to Stable: tested releases. The version may be older than the one you have."
 
+    /**
+     * Shown, not required: a pending App² update often brings what a subapp's new version uses.
+     * A hard requirement is the package's minimum host level, which [prepare] enforces.
+     */
+    internal fun hostAdvice(): String? = HostUpdateController.pending(activity)?.let { HostUpdateController.adviceFor(activity, it) }
+
     internal fun warnings(update: Pending): List<String> = listOfNotNull(
         channelSwitch(update)?.let(::channelNote)
             ?: updater.identityMismatch(update.pkg, update.source)?.let { UpdateReviewCopy.identityWarning(it, granted()) },
@@ -472,6 +482,7 @@ class UpdateController(
         // What changes comes first; the safety details follow in smaller, muted text.
         val text = android.text.SpannableStringBuilder().apply {
             fun bold(value: String) { val start = length; append(value); setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, length, 0) }
+            hostAdvice()?.let { append(it).append("\n\n") }
             if (mismatch != null) append(UpdateReviewCopy.identityWarning(mismatch, granted)).append("\n\n")
             if (channel != null) append(channelNote(channel)).append("\n\n")
             // App² offers any change to managed files, so say whether the version goes up or stays.

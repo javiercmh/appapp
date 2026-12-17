@@ -53,7 +53,8 @@ class HostUpdateController(application: Application) : AndroidViewModel(applicat
             try {
                 val file = withContext(Dispatchers.IO) {
                     var reported = 0L
-                    downloader.download(target) { bytes ->
+                    // A verified earlier download is used again ("Update both" starts here directly).
+                    downloader.existing(target)?.takeIf { validate(it) } ?: downloader.download(target) { bytes ->
                         ensureActive()
                         if (bytes - reported >= 64 * 1024) { reported = bytes; mutable.value = State.Downloading(bytes) }
                     }.also { if (!validate(it)) { it.delete(); error("Not an update for this app") } }
@@ -79,6 +80,21 @@ class HostUpdateController(application: Application) : AndroidViewModel(applicat
     }
 
     companion object {
+        /** The newer App² release the last check found, whether or not its banner was dismissed. */
+        fun pending(context: android.content.Context): VersionUpdateChecker.Release? {
+            val dev = com.wynh.appapp.BuildConfig.BUILD_TYPE == "dev"
+            return com.wynh.appapp.settings.AppSettingsManager(context).cachedHostUpdate()?.takeIf {
+                runCatching { it.isNewer(com.wynh.appapp.BuildConfig.VERSION_NAME, com.wynh.appapp.BuildConfig.VERSION_CODE.toLong(), dev) }.getOrDefault(false)
+            }
+        }
+
+        fun title(context: android.content.Context, release: VersionUpdateChecker.Release): String =
+            release.devBuild?.let { context.getString(com.wynh.appapp.R.string.host_update_title_dev, it) }
+                ?: context.getString(com.wynh.appapp.R.string.host_update_title, release.version)
+
+        fun adviceFor(context: android.content.Context, release: VersionUpdateChecker.Release): String =
+            context.getString(com.wynh.appapp.R.string.subapp_update_host_advice, title(context, release))
+
         /** Removes a download left from before the running version was installed. */
         fun removeInstalled(application: Application) {
             val updated = runCatching { application.packageManager.getPackageInfo(application.packageName, 0).lastUpdateTime }.getOrNull() ?: return

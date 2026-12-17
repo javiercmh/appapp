@@ -13,7 +13,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wynh.appapp.BuildConfig
 import com.wynh.appapp.R
 import com.wynh.appapp.ai.AppAiApplication
@@ -114,6 +113,7 @@ class SubappAutoUpdateChecker(
 
     fun onStart(record: SubappRecord) {
         activeRecord = record
+        resumeChainedUpdate(record)
         if (!settings.autoCheckUpdates) {
             setBannerVisible(false)
             return
@@ -187,6 +187,15 @@ class SubappAutoUpdateChecker(
         }
     }
 
+    /** After "Update both" restarted App², this app's update follows: at once unless something in it needs review. */
+    private fun resumeChainedUpdate(record: SubappRecord) {
+        if (ChainedUpdate.of(activity).take(only = record.id) == null) return
+        UpdateController(activity, record, uiContext = uiContextProvider(), onClosed = {
+            renderBanner(record)
+            notifyPageUpdates()
+        }).open(installUnlessWarned = true)
+    }
+
     fun renderBanner(record: SubappRecord? = activeRecord) {
         val target = record ?: return
         if (!settings.autoCheckUpdates) {
@@ -221,24 +230,13 @@ class SubappAutoUpdateChecker(
         bannerAction.setOnClickListener {
             val freshCtx = uiContextProvider()
             when {
-                subappAvailable != null && hostRelease != null -> {
-                    val items = arrayOf(
-                        "$appName ${subappAvailable.version}",
-                        hostRelease.devBuild?.let { activity.getString(R.string.host_update_title_dev, it) }
-                            ?: activity.getString(R.string.host_update_title, hostRelease.version)
-                    )
-                    MaterialAlertDialogBuilder(freshCtx)
-                        .setTitle(R.string.subapp_update_banner_chooser_title)
-                        .setItems(items) { _, which ->
-                            if (which == 0) UpdateController(activity, target, uiContext = freshCtx, onClosed = {
-                                renderBanner(target)
-                                notifyPageUpdates()
-                            }).open()
-                            else HostUpdateSheet(activity, hostRelease, checker, uiContext = freshCtx).show()
-                        }
-                        .setNegativeButton(R.string.cancel, null)
-                        .show()
-                }
+                subappAvailable != null && hostRelease != null ->
+                    UpdateBothSheet(activity, target, subappAvailable, hostRelease, checker, uiContext = freshCtx) {
+                        UpdateController(activity, target, uiContext = freshCtx, onClosed = {
+                            renderBanner(target)
+                            notifyPageUpdates()
+                        }).open()
+                    }.show()
                 subappAvailable != null -> UpdateController(activity, target, uiContext = freshCtx, onClosed = {
                     renderBanner(target)
                     notifyPageUpdates()

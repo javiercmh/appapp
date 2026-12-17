@@ -4,6 +4,7 @@
     <View android:layout_width="48dp" android:layout_height="4dp" android:layout_gravity="center_horizontal" android:layout_marginBottom="18dp" android:background="@drawable/bg_sheet_handle" />
 
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:accessibilityHeading="true" android:text="@string/subapp_update_list_title" android:textColor="@color/on_surface" android:textSize="20sp" android:textStyle="bold" />
+    <TextView android:id="@+id/updates_host_note" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/on_surface" android:textSize="14sp" android:visibility="gone" />
     <androidx.core.widget.NestedScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:layout_weight="1">
         <LinearLayout android:id="@+id/updates_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
     </androidx.core.widget.NestedScrollView>

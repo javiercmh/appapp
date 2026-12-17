@@ -375,7 +375,15 @@
     <string name="subapp_permissions_reload_action">Reload</string>
     <string name="subapp_permissions_later">Later</string>
     <string name="subapp_update_banner_both">Updates available (%1$s &amp; App²)</string>
-    <string name="subapp_update_banner_chooser_title">Choose an update to review</string>
+    <string name="updates_both_title">2 updates available</string>
+    <string name="updates_both_order">App² installs first, then %1$s.</string>
+    <string name="updates_both_action">Update both</string>
+    <string name="updates_both_host_restarts">App² restarts to update</string>
+    <string name="updates_both_app_only">Update only %1$s…</string>
+    <string name="updates_both_app_soft">⚠ May rely on the new App². Update App² first.</string>
+    <string name="updates_both_app_locked">Needs the App² update first: this version requires features your App² doesn’t have.</string>
+    <string name="subapp_updates_host_advice">⚠ %1$s is available. These updates may rely on it, so update App² first.</string>
+    <string name="subapp_update_host_advice">⚠ %1$s is available. This update may rely on it, so update App² first.</string>
     <string name="subapp_update_check_host">Check App² updates</string>
     <string name="subapp_update_host_up_to_date">App² is up to date</string>
     <string name="subapp_update_host_failed">Couldn’t check for App² updates</string>

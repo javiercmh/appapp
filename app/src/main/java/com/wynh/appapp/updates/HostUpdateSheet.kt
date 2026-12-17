@@ -33,6 +33,8 @@ class HostUpdateSheet(
     private val release: VersionUpdateChecker.Release,
     private val checker: VersionUpdateChecker = VersionUpdateChecker(),
     private val uiContext: android.content.Context = activity,
+    /** Download at once and continue to the installer ("Update both"). */
+    private val installNow: Boolean = false,
 ) {
     private val controller = ViewModelProvider(activity)[HostUpdateController::class.java]
     private val view = SheetHostUpdateBinding.inflate(android.view.LayoutInflater.from(uiContext))
@@ -58,6 +60,7 @@ class HostUpdateSheet(
 
         val notes = activity.lifecycleScope.launch { showNotes(installed) }
         controller.select(release)
+        if (installNow && release.apk != null) controller.download()
         val states = activity.lifecycleScope.launch {
             var downloading = false
             controller.state.collect { state ->

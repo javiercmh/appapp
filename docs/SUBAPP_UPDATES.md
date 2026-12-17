@@ -210,6 +210,30 @@ origin and main frame can inspect or open review. Callers cannot supply download
 or silently install. Browsers, development mocks, and Chimera standalone hosts report unavailable.
 
 
+## Updating a subapp and App² together
+
+A subapp's new version often relies on the App² released with it, so App² steers
+people to update App² first. Two cases are distinguished:
+
+- **Hard requirement.** The new package's `minimumHostVersionCode` is higher than
+  `HostCompatibility.LEVEL`. The install is refused (see [publisher
+  contract](#publisher-contract)), and the in-app banner's update sheet shows the subapp
+  as locked behind the App² update. This is the only reliable guard: publishers raise the
+  level in the same commit that starts depending on new host behavior.
+- **Soft case.** An App² update is pending but the package does not require it. The
+  subapp can still be updated alone, but every subapp review (banner, library, Settings,
+  `updates.open()`) shows a warning to update App² first. The warning never blocks the
+  update and does not make the library's Update all ask for a review.
+
+When the runtime banner finds both updates, Review opens one sheet whose main action is
+**Update both** (`UpdateBothSheet`). It records the subapp in `ChainedUpdate`, downloads
+App² and hands it to Android's installer, which ends the process. The newer App² takes the
+record the first time the library or that subapp's runtime starts, checks the subapp
+update again on the new host, and installs it at once unless the review has warnings
+(edited files, a source change, an older version), in which case the review opens. The
+record is ignored while App² has not been replaced and expires after six hours, so a
+cancelled installer does not start an update later.
+
 ## Runtime coordination
 
 Update installation runs as an owned background workspace operation. Only sessions of the affected app are suspended; App² does not pause process-wide WebView timers. The affected document reloads after the transaction. Updates never change the app's permissions (AI, notifications, Internet): decisions are kept after ordinary updates, an accepted publisher identity change, failed updates and recovery, and nothing is granted automatically. Native permission storage is outside the workspace and is not part of the update transaction or recovery backup.

@@ -238,6 +238,18 @@ class IntegratedSettingsAndUpdatesDeviceTest {
                 // Opt-in top banner should be displayed for the cached updates.
                 onView(withId(R.id.subapp_update_banner_text)).check(matches(isDisplayed()))
 
+                // Both updates: Review opens the combined sheet; the subapp alone is a secondary link.
+                onView(withId(R.id.subapp_update_banner_action)).perform(click())
+                onView(withId(R.id.updates_both_action)).inRoot(isDialog()).check(matches(isDisplayed()))
+                onView(withId(R.id.updates_both_app_only)).inRoot(isDialog()).check(matches(isDisplayed()))
+                androidx.test.espresso.Espresso.pressBack()
+                assertFalse(com.wynh.appapp.updates.UpdateBothSheet.requiresNewerHost(context, record, published))
+                // A package asking for a higher host level is locked behind the App² update.
+                val locked = UpdatePackage.parse(manifest2.replace("\"minimumHostVersionCode\":1", "\"minimumHostVersionCode\":${com.wynh.appapp.host.HostCompatibility.LEVEL + 1}"))
+                SubappUpdateIndicators.of(context).record(record.id, published, UpdateDetails(source, commit1, commit2, locked, null, tree))
+                assertTrue(com.wynh.appapp.updates.UpdateBothSheet.requiresNewerHost(context, record, published))
+                SubappUpdateIndicators.of(context).record(record.id, published, UpdateDetails(source, commit1, commit2, pkg2, null, tree))
+
                 // updates.open() opens the native check/review flow and emits app2:updates when closed.
                 js(
                     web,

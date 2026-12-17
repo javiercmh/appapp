@@ -102,7 +102,8 @@ class SubappLibraryActivity : AppCompatActivity() {
             refreshDiscover()
         }
     }
-    internal fun reviewUpdates(records: List<SubappRecord>, downloader: com.wynh.appapp.updates.GitHubUpdateDownloader = com.wynh.appapp.updates.GitHubUpdateDownloader(cacheDir)) {
+    internal fun reviewUpdates(records: List<SubappRecord>, downloader: com.wynh.appapp.updates.GitHubUpdateDownloader = com.wynh.appapp.updates.GitHubUpdateDownloader(cacheDir),
+                               installUnlessWarned: Boolean = false) {
         subappUpdateSheet?.dismiss(); subappUpdateSheet = null
         val offered = records.mapNotNull { record ->
             if (updateQueue.isActive(record.id)) return@mapNotNull null
@@ -113,7 +114,8 @@ class SubappLibraryActivity : AppCompatActivity() {
         }
         subappUpdateSheet = when (offered.size) {
             0 -> { refreshUpdateIndicators(); null }
-            1 -> com.wynh.appapp.updates.SubappUpdateSheet(this, offered.single(), updateQueue, downloader, gone = ::refreshUpdateIndicators).show()
+            1 -> com.wynh.appapp.updates.SubappUpdateSheet(this, offered.single(), updateQueue, downloader, gone = ::refreshUpdateIndicators,
+                installUnlessWarned = installUnlessWarned).show()
             else -> com.wynh.appapp.updates.SubappUpdatesSheet(this, offered, updateQueue, downloader, gone = ::refreshUpdateIndicators,
                 review = { reviewUpdates(listOf(it), downloader) }).show()
         }
@@ -390,6 +392,16 @@ class SubappLibraryActivity : AppCompatActivity() {
         (application as? com.wynh.appapp.ai.AppAiApplication)?.ai?.setForeground(this, true)
         if (rowsReady) refreshRows()
         refreshSettingsPermissions?.invoke()
+        resumeChainedUpdate()
+    }
+
+    /** After "Update both" restarted App², the subapp update follows here when the library opens first. */
+    private fun resumeChainedUpdate() {
+        val id = com.wynh.appapp.updates.ChainedUpdate.of(this).take() ?: return
+        lifecycleScope.launch {
+            val record = withContext(Dispatchers.IO) { repository.list().firstOrNull { it.id == id } } ?: return@launch
+            reviewUpdates(listOf(record), installUnlessWarned = true)
+        }
     }
 
     override fun onDestroy() {
