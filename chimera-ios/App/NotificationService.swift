@@ -36,6 +36,11 @@ final class NotificationService: NSObject, @preconcurrency NotificationHost, UNU
         }
     }
 
+    /// iOS offers no switch in Settings until the app has asked once.
+    func authorizationUndetermined() async -> Bool {
+        await center.notificationSettings().authorizationStatus == .notDetermined
+    }
+
     private func content(appId: String, title: String, message: String) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = title

@@ -66,6 +66,7 @@ public final class AIServiceList {
     public func refreshExposure() {
         let ids = engine.enabled.map(\.id)
         let exposure = ids.count == 1 ? ids[0] : "combined"
+        // If the withdrawal cannot be saved, the old choice stays; the engine refuses switched-off services.
         guard exposure != store.exposure, revokeConsent() else { return }
         store.setExposure(exposure)
     }
@@ -111,7 +112,10 @@ public final class AIServiceList {
 
     public func setEnabled(_ providerId: String, _ enabled: Bool) throws {
         let id = try resolve(providerId)
-        store.setDisabledProviders(enabled ? store.disabledProviders.subtracting([id]) : store.disabledProviders.union([id]))
+        let disabled = enabled ? store.disabledProviders.subtracting([id]) : store.disabledProviders.union([id])
+        guard disabled != store.disabledProviders else { return }
+        try askAgain()
+        store.setDisabledProviders(disabled)
         applied()
     }
 

@@ -665,7 +665,7 @@ export async function refreshHostSettings() {
         if (connectedRows.length) {
           aiStatus.textContent = hasEnabled
             ? (status.aiGranted ? 'Connected providers are available to this app.' : 'Connected providers will ask for per-app AI access when used.')
-            : 'Enable a connected service above to use AI in this app.';
+            : 'The connected services are turned off for this app.';
         }
       }
 

@@ -100,7 +100,23 @@ private final class FakeSettingsHost: SettingsHost {
         #expect(throws: AIFailure.self) { try services.disconnect("gemini") }
     }
 
-    @Test func backupAndRestoreThroughTheBridge() throws {
+    @Test func nothingIsSentWhenTheWithdrawalCannotBeSaved() async throws {
+        let store = MemoryStore()
+        store.openRouterKey = "k"
+        store.exposure = "openrouter"
+        let engine = AIEngine(credentials: store, providers: [StoredProvider("openrouter", store)])
+        let services = AIServiceList(engine: engine, store: store, verify: { _, _, _ in }, revokeConsent: { false }, changed: {})
+
+        #expect(throws: AIFailure.self) { try services.setEnabled("openrouter", false) }
+        #expect(store.disabledProviders.isEmpty)
+        // Switched off before this launch, with the old choice still stored.
+        store.disabledProviders = ["openrouter"]
+        services.refreshExposure()
+        #expect(store.exposure == "openrouter")
+        #expect(throws: AIFailure.self) { try engine.route("openrouter", "a") }
+    }
+
+    @Test func backupAndRestoreThroughTheBridge() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let payload = WorkspaceFiles(root: root.appendingPathComponent("payload"))
@@ -114,32 +130,39 @@ private final class FakeSettingsHost: SettingsHost {
         let host = FakeSettingsHost()
         let channel = SettingsChannel(record: record, host: host)
         let session = RuntimeSession(record: record, notifications: FakeSystemNotifications(), storageDirectory: root, channels: [channel])
-        func call(_ action: String, _ options: [String: Any] = [:]) -> [String: Any] {
-            var answer = ""
-            channel.receive(JSON.string(["id": "1", "action": action, "options": options])!, session: session) { answer = $0 }
-            return JSON.object(answer) ?? [:]
+        func send(_ action: String, _ options: [String: Any], reply: @escaping (String) -> Void) {
+            channel.receive(JSON.string(["id": "1", "action": action, "options": options])!, session: session, reply: reply)
         }
-        func value(_ action: String, _ options: [String: Any] = [:]) -> [String: Any] { call(action, options)["value"] as? [String: Any] ?? [:] }
-        func code(_ action: String, _ options: [String: Any] = [:]) -> String? { (call(action, options)["error"] as? [String: Any])?["code"] as? String }
+        func call(_ action: String, _ options: [String: Any]) async -> [String: Any] {
+            JSON.object(await withCheckedContinuation { done in send(action, options) { done.resume(returning: $0) } }) ?? [:]
+        }
+        func value(_ action: String, _ options: [String: Any] = [:]) async -> [String: Any] { await call(action, options)["value"] as? [String: Any] ?? [:] }
+        func code(_ action: String, _ options: [String: Any] = [:]) async -> String? { (await call(action, options)["error"] as? [String: Any])?["code"] as? String }
 
-        #expect(value("status")["dataBackup"] as? Bool == true)
-        #expect(code("provider") == "unavailable" && code("backup") == "unavailable")
-        #expect(value("exportData")["saved"] as? Bool == true)
-        #expect(value("chooseRestore")["cancelled"] as? Bool == true)
+        #expect(await value("status")["dataBackup"] as? Bool == true)
+        #expect(await code("provider") == "unavailable")
+        #expect(await code("backup") == "unavailable")
+        #expect(await value("exportData")["saved"] as? Bool == true)
+        #expect(await value("chooseRestore")["cancelled"] as? Bool == true)
 
         host.toChoose = Data(String(decoding: host.exported!, as: UTF8.self).replacingOccurrences(of: "org.example.demo", with: "other").utf8)
-        #expect(code("chooseRestore") == "wrong_app")
+        #expect(await code("chooseRestore") == "wrong_app")
 
         try files.writeText("data/stories.json", "[2]")
         host.toChoose = host.exported
         host.aiActive = true
-        #expect(code("chooseRestore") == "ai_active")
+        #expect(await code("chooseRestore") == "ai_active")
         host.aiActive = false
-        let token = try #require(value("chooseRestore")["token"] as? String)
-        #expect(code("applyRestore", ["token": "stale"]) == "expired")
-        #expect(value("applyRestore", ["token": token])["restored"] as? Bool == true)
+        let token = try #require(await value("chooseRestore")["token"] as? String)
+        #expect(await code("applyRestore", ["token": "stale"]) == "expired")
+        // A second call while the workspace is being replaced is refused.
+        var restored = ""
+        send("applyRestore", ["token": token]) { restored = $0 }
+        #expect(await code("exportData") == "busy")
+        while restored.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect((JSON.object(restored)?["value"] as? [String: Any])?["restored"] as? Bool == true)
         #expect(try files.readText("data/stories.json") == "[1]")
-        #expect(value("restoreResult")["restored"] as? Bool == true)
-        #expect(value("restoreResult")["none"] as? Bool == true)
+        #expect(await value("restoreResult")["restored"] as? Bool == true)
+        #expect(await value("restoreResult")["none"] as? Bool == true)
     }
 }

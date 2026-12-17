@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SubappRecord: Equatable, Identifiable, Hashable {
+public struct SubappRecord: Equatable, Identifiable, Hashable, Sendable {
     public let id: String
     public let directory: URL
     var standalonePolicy: StandaloneWorkspace.Policy? = nil

@@ -59,7 +59,7 @@ there is no `ai.openSettings`. With `ui.settingsEntry: "integrated"` (default) t
 
 A data backup is a plain JSON envelope containing the app ID, format version and the
 manifest's JSON seed files. A restore requires the same app ID, known seed paths and
-matching top-level JSON types. It replaces only the included files after confirmation.
+matching top-level JSON types. It replaces only the included files after the page has asked the user.
 It excludes credentials, native preferences, permissions, attachments and application code.
 This format is separate from App² workspace archives. Use LingoMage story export/import
 for Android transfers. Test both directions before release.

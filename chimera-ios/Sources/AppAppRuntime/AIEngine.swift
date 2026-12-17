@@ -96,11 +96,11 @@ public final class AIEngine {
         try requireExposed(providerId)
         if providerId != "combined" {
             guard let provider = providers.first(where: { $0.id == providerId }) else { throw AIFailure("provider", "Unsupported provider.") }
-            guard provider.connected else { throw AIFailure("authentication", "Connect \(provider.name) in AI settings.") }
+            guard provider.connected else { throw AIFailure("authentication", "Connect \(provider.name) in this app’s settings.") }
             return allowed(providerId, try await provider.models())
         }
         let connected = enabled
-        guard !connected.isEmpty else { throw AIFailure("authentication", "Connect an AI provider in AI settings.") }
+        guard !connected.isEmpty else { throw AIFailure("authentication", "Connect an AI provider in this app’s settings.") }
         var all: [AIModel] = []
         for provider in connected {
             all += allowed(provider.id, try await provider.models()).map {
@@ -129,7 +129,8 @@ public final class AIEngine {
             provider = providers.first { $0.id == providerId }
         }
         guard let provider else { throw AIFailure("provider", "Unsupported provider.") }
-        guard provider.connected else { throw AIFailure("authentication", "Connect \(provider.name) in AI settings.") }
+        guard !credentials.disabledProviders.contains(provider.id) else { throw invalid }
+        guard provider.connected else { throw AIFailure("authentication", "Connect \(provider.name) in this app’s settings.") }
         guard credentials.allowedModels(provider.id)?.contains(routed) != false else { throw invalid }
         return (provider, routed)
     }
@@ -258,7 +259,7 @@ public final class OpenRouterProvider: AIProvider {
 
     func key() throws -> String {
         guard let key = credentials.openRouterKey, !key.isEmpty else {
-            throw AIFailure("authentication", "Add an OpenRouter API key in AI settings.")
+            throw AIFailure("authentication", "Add an OpenRouter API key in this app’s settings.")
         }
         return key
     }
@@ -321,7 +322,7 @@ public final class OpenRouterProvider: AIProvider {
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw AIFailure("network", "No response from OpenRouter.") }
         switch status {
         case 200..<300: return
-        case 401: throw AIFailure("authentication", "OpenRouter key is invalid or expired. Replace it in AI settings.")
+        case 401: throw AIFailure("authentication", "OpenRouter key is invalid or expired. Replace it in this app’s settings.")
         case 402: throw AIFailure("usage_limit", "OpenRouter credits are insufficient. Choose a free model or review your OpenRouter account.")
         case 403: throw AIFailure("permission", "OpenRouter does not permit this request. Review your account and model access.")
         case 429: throw AIFailure("usage_limit", "OpenRouter quota or rate limit reached. Try again later or review your account limits.")
@@ -355,7 +356,7 @@ public final class CustomEndpointProvider: AIProvider {
 
     func request(_ path: String, base: String? = nil, key: String? = nil) throws -> URLRequest {
         guard let url = Self.validBase(base ?? credentials.customBaseURL ?? ""), let key = key ?? credentials.customKey, !key.isEmpty else {
-            throw AIFailure("authentication", "Set up the custom endpoint in AI settings.")
+            throw AIFailure("authentication", "Set up the custom endpoint in this app’s settings.")
         }
         var request = URLRequest(url: url.appendingPathComponent(path))
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -400,7 +401,7 @@ public final class CustomEndpointProvider: AIProvider {
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw AIFailure("network", "No response from the custom endpoint.") }
         switch status {
         case 200..<300: return
-        case 401, 403: throw AIFailure("authentication", "The custom endpoint refused the API key. Review it in AI settings.")
+        case 401, 403: throw AIFailure("authentication", "The custom endpoint refused the API key. Review it in this app’s settings.")
         case 429: throw AIFailure("usage_limit", "The custom endpoint's quota or rate limit was reached.")
         case 400, 404, 422: throw AIFailure("invalid_request", "The custom endpoint could not accept this model or request.")
         default: throw AIFailure("service", "The custom endpoint could not complete the request.")

@@ -83,44 +83,58 @@ public final class SettingsChannel: RuntimeChannel {
             if let error = error as? StandaloneWorkspace.BackupError { fail(error.code, error.message) }
             else { fail("failed", "The backup failed.") }
         }
+        // Workspaces hold audio and images, so reading, checking and copying them stay off the main thread.
+        // `picking` stays set until the work is done, so a second call answers `busy`.
+        let record = record
         switch action {
         case "exportData":
-            do {
-                let data = try StandaloneWorkspace.backup(record)
-                picking = true
-                let opened = host.exportBackup(data) { [weak self] result in
-                    self?.picking = false
-                    switch result {
-                    case .success(let name?): value(["saved": true, "name": name])
-                    case .success(nil): value(["cancelled": true])
-                    case .failure(let error): failed(error)
+            picking = true
+            Task { [weak self] in
+                do {
+                    let data = try await Task.detached { try StandaloneWorkspace.backup(record) }.value
+                    guard let self else { return }
+                    let opened = host.exportBackup(data) { [weak self] result in
+                        self?.picking = false
+                        switch result {
+                        case .success(let name?): value(["saved": true, "name": name])
+                        case .success(nil): value(["cancelled": true])
+                        case .failure(let error): failed(error)
+                        }
                     }
+                    if !opened { picking = false; fail("not_visible", "Open the app to back up its data.") }
+                } catch {
+                    self?.picking = false
+                    failed(error)
                 }
-                if !opened { picking = false; fail("not_visible", "Open the app to back up its data.") }
-            } catch { failed(error) }
+            }
         case "chooseRestore":
             picking = true
             let opened = host.chooseBackup { [weak self] result in
-                guard let self else { return }
-                picking = false
-                do {
-                    guard let data = try result.get() else { value(["cancelled": true]); return }
-                    let files = try StandaloneWorkspace.inspect(data, for: record)
-                    let token = UUID().uuidString.lowercased()
-                    chosen = (token, data)
-                    value(["token": token, "files": files])
-                } catch { failed(error) }
+                Task {
+                    defer { self?.picking = false }
+                    do {
+                        guard let data = try result.get() else { value(["cancelled": true]); return }
+                        let files = try await Task.detached { try StandaloneWorkspace.inspect(data, for: record) }.value
+                        let token = UUID().uuidString.lowercased()
+                        self?.chosen = (token, data)
+                        value(["token": token, "files": files])
+                    } catch { failed(error) }
+                }
             }
             if !opened { picking = false; fail("not_visible", "Open the app to restore its data.") }
         default:
             guard let choice = chosen, choice.token == token else { fail("expired", "Choose the backup file again."); return }
             chosen = nil
-            do {
-                try StandaloneWorkspace.restore(choice.data, to: record)
-                restoreResult = ["restored": true]
-                value(["restored": true])
-                session.reload()
-            } catch { failed(error) }
+            picking = true
+            Task { [weak self, weak session] in
+                defer { self?.picking = false }
+                do {
+                    try await Task.detached { try StandaloneWorkspace.restore(choice.data, to: record) }.value
+                    self?.restoreResult = ["restored": true]
+                    value(["restored": true])
+                    session?.reload()
+                } catch { failed(error) }
+            }
         }
     }
 }

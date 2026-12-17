@@ -292,7 +292,7 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
         let cost = engine.exposure == "openrouter" ? (model.settings.openRouterAllowPaid ? "Requests can spend OpenRouter credits." : "Only free OpenRouter models are enabled.")
             : engine.exposure == "custom" ? "Requests use your endpoint's own billing." : "Requests consume your plan usage or credits."
         let alert = UIAlertController(title: "Allow AI for \(name)?",
-                                      message: "\(name) will send your prompts, selected text, story context and instructions to \(provider), using the account connected in AI settings.\n\n\(cost)\n\nRemoving the AI service withdraws this permission.",
+                                      message: "\(name) will send your prompts, selected text, story context and instructions to \(provider), using the account connected in this app’s settings.\n\n\(cost)\n\nRemoving the AI service withdraws this permission.",
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Don't allow", style: .cancel) { [weak self] _ in self?.prompting = false; completion(false) })
         alert.addAction(UIAlertAction(title: "Allow", style: .default) { [weak self] _ in self?.prompting = false; completion(true) })

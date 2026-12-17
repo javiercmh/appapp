@@ -38,6 +38,10 @@ final class RuntimeController: UIViewController, RuntimeHost {
         let session = RuntimeSession(record: record, notifications: model.notifications,
                                      storageDirectory: model.root, channels: channels)
         session.host = self
+        #if CHIMERA_STANDALONE
+        // A shortcut tapped while the page reloads waits for the new document.
+        session.onPageStarted = { [weak self] _ in self?.pageLoaded = false }
+        #endif
         session.onPageFinished = { [weak self] _ in
             self?.publishInsets()
             #if CHIMERA_STANDALONE

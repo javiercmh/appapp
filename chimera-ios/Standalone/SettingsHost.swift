@@ -28,7 +28,18 @@ final class StandaloneSettingsHost: NSObject, SettingsHost, UIDocumentPickerDele
     func themeChanged(_ theme: String) { model.dialogScheme = theme == "light" ? .light : .dark }
 
     func openNotificationSettings(returned: @escaping () -> Void) -> Bool {
-        guard model.notifications.openSettings() else { return false }
+        Task { @MainActor in
+            if await model.notifications.authorizationUndetermined() {
+                model.notifications.requestSystemAuthorization { _ in returned() }
+            } else {
+                openSystemSettings(returned: returned)
+            }
+        }
+        return true
+    }
+
+    private func openSystemSettings(returned: @escaping () -> Void) {
+        guard model.notifications.openSettings() else { return }
         if let activation { NotificationCenter.default.removeObserver(activation) }
         activation = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -40,7 +51,6 @@ final class StandaloneSettingsHost: NSObject, SettingsHost, UIDocumentPickerDele
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: returned)
             }
         }
-        return true
     }
 
     private var canPresent: Bool {
