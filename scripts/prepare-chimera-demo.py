@@ -2,11 +2,12 @@
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 source = root / "app/src/main/assets/starter_template"
-assets = root / "chimera-android/build/starter-demo/assets"
+assets = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "chimera-android/build/starter-demo/assets"
 workspace = assets / "subapp"
 shutil.rmtree(workspace, ignore_errors=True)
 manifest = json.loads((source / "manifest.json").read_text())

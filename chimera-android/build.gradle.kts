@@ -1,4 +1,6 @@
 import java.util.Properties
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
@@ -42,20 +44,28 @@ val hasReleaseSigning = listOf(
     releaseKeyPassword
 ).all { !it.isNullOrBlank() }
 
-val demoAssets = layout.buildDirectory.dir("starter-demo/assets")
-val starterDemoAssets = tasks.register<Exec>("prepareStarterDemo") {
-    workingDir(rootProject.projectDir)
-    commandLine("python3", "scripts/prepare-chimera-demo.py")
-    inputs.file(rootProject.file("scripts/prepare-chimera-demo.py"))
-    inputs.dir(rootProject.file("app/src/main/assets/starter_template"))
-    inputs.property("revision", providers.exec {
+abstract class PrepareStarterDemo : DefaultTask() {
+    @get:Inject abstract val execOperations: ExecOperations
+    @get:InputFile abstract val generator: RegularFileProperty
+    @get:InputDirectory abstract val template: DirectoryProperty
+    @get:Input abstract val revision: Property<String>
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        execOperations.exec { commandLine("python3", generator.get().asFile, assets.get().asFile) }
+    }
+}
+
+val starterDemoAssets = tasks.register<PrepareStarterDemo>("prepareStarterDemo") {
+    assets.set(layout.buildDirectory.dir("starter-demo/assets"))
+    generator.set(rootProject.layout.projectDirectory.file("scripts/prepare-chimera-demo.py"))
+    template.set(rootProject.layout.projectDirectory.dir("app/src/main/assets/starter_template"))
+    revision.set(providers.exec {
         workingDir(rootProject.projectDir)
         commandLine("git", "rev-parse", "HEAD")
     }.standardOutput.asText.map(String::trim))
-    outputs.dir(demoAssets)
 }
-tasks.matching { it.name == "mergeGithubDebugAssets" || it.name == "mergeStoreDebugAssets" }
-    .configureEach { if (chimeraInput == null) dependsOn(starterDemoAssets) }
 
 android {
     namespace = "com.wynh.chimera"
@@ -111,9 +121,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    if (chimeraInput == null) {
-        sourceSets.getByName("debug").assets.directories.add(demoAssets.get().asFile.absolutePath)
-    } else {
+    if (chimeraInput != null) {
         sourceSets.getByName("main").assets.directories.add(chimeraInput.resolve("assets").absolutePath)
         sourceSets.getByName("main").res.directories.add(chimeraInput.resolve("res").absolutePath)
     }
@@ -171,6 +179,9 @@ dependencies {
 
 androidComponents {
     onVariants { variant ->
+        if (chimeraInput == null && variant.buildType == "debug") {
+            variant.sources.assets?.addGeneratedSourceDirectory(starterDemoAssets, PrepareStarterDemo::assets)
+        }
         variant.androidTest?.sources?.kotlin?.addStaticSourceDirectory("../runtime/device-tests")
     }
 }
