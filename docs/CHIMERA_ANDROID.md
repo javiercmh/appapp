@@ -48,7 +48,15 @@ the artifact SHA-256. Use `--output` to choose a destination.
 Call [the reusable release workflow](../.github/workflows/chimera.yml) from a tag workflow
 in the subapp repository. Pin the caller's `uses` ref to a reviewed App² workflow commit
 and pass a tested runtime SHA for each track. Configure base64-encoded keystores and their
-passwords as repository secrets.
+passwords as repository secrets. The GitHub keystore secrets are required; the four
+`store-*` secrets are optional, and without them the workflow skips the signed store bundle
+with a warning and still publishes the GitHub APK.
+
+Release precondition: the workflow checks with `merge-base --is-ancestor` that the App²
+revision belongs to the track of the tag. A stable `vX.Y.Z` release needs `APP2_STABLE_SHA`
+to be on App² `main`, so merge App² `dev` into `main` first. A `chimera-dev-N` release needs
+`APP2_DEV_SHA` to be on App² `dev`. The subapp commit must likewise be on the subapp's
+`main` or `dev`.
 
 See [LingoMage's tag workflow](https://github.com/javiercmh/lingomage/blob/dev/.github/workflows/chimera.yml)
 for a caller with separate Stable, Dev, and store signing keys. It resolves annotated
@@ -61,7 +69,10 @@ A `vX.Y.Z` tag publishes the GitHub APK and store AAB as release assets. A
 `chimera-dev-N` tag publishes the Dev APK as a prerelease. The GitHub variant reviews
 content updates in the subapp when it uses the update bridge. The native update sheet
 is available as a fallback. Content updates follow the installed repository and track.
-A publisher or repository change requires installing a signed app update through
-Android's package installer. The store variant leaves out both update paths.
+A changed publisher ID or repository is allowed but never silent: the review reports it
+as `identityChange` (and `otherRepository`), the update sheet asks for confirmation, and
+after the install later checks follow the new source. A bundle whose subapp declares no
+`app2Update` is not linked to any update source and never contacts GitHub. The store
+variant leaves out both update paths.
 
 The standalone repository still hosts iOS tooling until the iOS move in step 7.

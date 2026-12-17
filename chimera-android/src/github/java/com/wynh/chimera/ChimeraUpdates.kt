@@ -54,17 +54,17 @@ class ChimeraUpdates(
     val lastChecked: Long get() = prefs.getLong(KEY_LAST, 0L)
     val branch: String get() = if (channel == DEV) "dev" else "main"
 
-    /** Updates found by the last check, readable without the network. */
     /** The version the installed content is at. */
     fun installedVersion(): String? = WorkspaceUpdater(appDir).currentVersion()
 
     /** Where the other track's app can be downloaded: the newest Dev pre-releases, or the latest stable release. */
     fun otherAppUrl(): String? {
-        val source = WorkspaceUpdater(appDir).installed()?.source ?: return null
+        val source = linkedInstall(WorkspaceUpdater(appDir))?.source ?: return null
         val releases = "https://github.com/${source.owner}/${source.repository}/releases"
         return if (devInstall) "$releases/latest" else "$releases?q=chimera-dev&expanded=true"
     }
 
+    /** Updates found by the last check, readable without the network. */
     fun cached(): Pair<String?, String?> = prefs.getString(KEY_FOUND_CONTENT, null) to prefs.getString(KEY_FOUND_APP, null)
 
     fun due(now: Long = System.currentTimeMillis()): Boolean = autoCheck && now - lastChecked >= CHECK_INTERVAL_MS
@@ -75,7 +75,7 @@ class ChimeraUpdates(
     private fun signature(found: Found) = "${found.content?.commit}|${found.app?.tag}"
 
     fun status(): SubappUpdateStatus {
-        val installed = WorkspaceUpdater(appDir).let { it.installed() to it.currentVersion() }
+        val installed = WorkspaceUpdater(appDir).let { linkedInstall(it) to it.currentVersion() }
         val (content, app) = cached()
         return SubappUpdateStatus(
             version = installed.second, availableVersion = content, hostAvailableVersion = app,
@@ -86,7 +86,7 @@ class ChimeraUpdates(
     /** Blocking; call from a background thread. */
     fun check(): Found {
         val updater = WorkspaceUpdater(appDir)
-        val installed = updater.installed() ?: return Found(null, null, false)
+        val installed = linkedInstall(updater) ?: return Found(null, null, false)
         var failed = false
         val app = runCatching { appRelease(installed.source) }.onFailure { failed = true }.getOrNull()
         val content = runCatching { contentUpdate(updater, installed.source, installed.commit) }.onFailure { failed = true }.getOrNull()
@@ -97,14 +97,14 @@ class ChimeraUpdates(
 
     fun checkContent(): ContentUpdate? {
         val updater = WorkspaceUpdater(appDir)
-        val installed = updater.installed() ?: return null
+        val installed = linkedInstall(updater) ?: return null
         return contentUpdate(updater, installed.source, installed.commit).also {
             prefs.edit().putString(KEY_FOUND_CONTENT, it?.version).apply()
         }
     }
 
     fun checkApp(): VersionUpdateChecker.Release? {
-        val installed = WorkspaceUpdater(appDir).installed() ?: return null
+        val installed = linkedInstall(WorkspaceUpdater(appDir)) ?: return null
         return appRelease(installed.source).also { prefs.edit().putString(KEY_FOUND_APP, it?.version).apply() }
     }
 
@@ -133,18 +133,25 @@ class ChimeraUpdates(
         return parseApp(text, source, devInstall, installedCode, installedName)
     }
 
+    /** The downloaded content names another publisher ID or repository than the installed one. */
+    data class PublisherChange(val previousAppId: String, val appId: String, val previousSource: GitHubSource, val source: GitHubSource)
+
     data class ContentReview(
         val installedCommit: String,
         val installedVersion: String,
         val pkg: com.wynh.appapp.updates.UpdatePackage,
         val preview: com.wynh.appapp.updates.UpdatePreview,
-    )
+        /** Allowed, but the user must be warned before installing. */
+        val publisherChange: PublisherChange? = null,
+    ) {
+        val publisherChanged: Boolean get() = publisherChange != null
+    }
 
-    private fun validateIdentity(updater: WorkspaceUpdater, update: ContentUpdate, pkg: com.wynh.appapp.updates.UpdatePackage) {
+    /** Checks the package is the offered version and returns how its publisher differs from the installed one, if it does. */
+    private fun validateIdentity(updater: WorkspaceUpdater, update: ContentUpdate, pkg: com.wynh.appapp.updates.UpdatePackage): PublisherChange? {
         val installed = requireNotNull(updater.installed()) { "No installed content" }
-        require(update.source == installed.source.copy(branch = branch) &&
-            pkg.appId == installed.appId && pkg.version == update.version && pkg.source.copy(branch = branch) == update.source
-        ) { "Publisher or repository changed. Install a signed app update to change publisher." }
+        require(pkg.version == update.version) { "The downloaded content is not the offered version." }
+        return publisherChange(installed.appId, installed.source.copy(branch = branch), pkg.appId, pkg.source.copy(branch = branch))
     }
 
     private fun downloadContent(update: ContentUpdate, progress: (Int, Int) -> Unit = { _, _ -> }) =
@@ -157,20 +164,26 @@ class ChimeraUpdates(
         require(update.source == installed.source.copy(branch = branch)) { "The update source differs from the installed repository" }
         val download = downloadContent(update)
         try {
-            validateIdentity(updater, update, download.pkg)
+            val change = validateIdentity(updater, update, download.pkg)
             return ContentReview(
                 installed.commit, installed.version, download.pkg,
-                updater.preview(download.pkg, download.directory, acceptMismatch = true, source = update.source)
+                updater.preview(download.pkg, download.directory, acceptMismatch = true, source = change?.source ?: update.source),
+                change,
             )
         } finally {
             download.directory.deleteRecursively()
         }
     }
 
-    /** Applies the pinned content update in place with a recovery snapshot. Blocking. */
+    /**
+     * Applies the pinned content update in place with a recovery snapshot. Blocking. A changed
+     * publisher is installed only when it is exactly the [acceptedChange] the user was warned about;
+     * the new repository is then the one later checks follow.
+     */
     fun applyContent(
         update: ContentUpdate,
         expectedCommit: String? = null,
+        acceptedChange: PublisherChange? = null,
         progress: (done: Int, total: Int) -> Unit = { _, _ -> },
         installing: () -> Unit = {},
         installed: () -> Unit = {}
@@ -183,10 +196,11 @@ class ChimeraUpdates(
             WorkspaceOperations.run(record.workspaceDir, replacement = true) {
                 val current = requireNotNull(updater.installed())
                 require(current.commit == (expectedCommit ?: before.commit)) { "The installed app changed. Review the update again." }
-                validateIdentity(updater, update, download.pkg)
+                val change = validateIdentity(updater, update, download.pkg)
+                require(change == null || change == acceptedChange) { "The publisher changed. Review the update again." }
                 require((UpdateReviewCopy.compareVersions(download.pkg.version, current.version) ?: -1) >= 0) { "The update is older than the installed app." }
                 installing()
-                updater.install(download.pkg, download.directory, download.commit, HostCompatibility.LEVEL.toLong(), acceptMismatch = true, source = update.source)
+                updater.install(download.pkg, download.directory, download.commit, HostCompatibility.LEVEL.toLong(), acceptMismatch = true, source = change?.source ?: update.source)
                 installed()
             }
         } finally {
@@ -211,6 +225,9 @@ class ChimeraUpdates(
             PackageInfoCompat.getLongVersionCode(info) > PackageInfoCompat.getLongVersionCode(packages.getPackageInfo(context.packageName, 0))
     }
 
+    /** The installed content, or null when this build carries no update source (see [isUnlinkedSource]). */
+    private fun linkedInstall(updater: WorkspaceUpdater) = updater.installed()?.takeUnless { isUnlinkedSource(it.source) }
+
     companion object {
         const val STABLE = "stable"
         const val DEV = "dev"
@@ -222,6 +239,19 @@ class ChimeraUpdates(
         private const val KEY_DISMISSED = "dismissed"
         private const val CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
         private const val USER_AGENT = "Chimera-Updater"
+
+        /**
+         * Bundles whose subapp declares no `app2Update` get this placeholder source from the chimera CLI
+         * (`stage_payload`); it points at no repository, so such an app is not linked to any update source.
+         */
+        internal fun isUnlinkedSource(source: GitHubSource) =
+            source.owner.equals("chimera", ignoreCase = true) && source.repository.equals("bundled", ignoreCase = true)
+
+        /** Null when the publisher ID and repository (any branch) are the ones installed. */
+        internal fun publisherChange(oldAppId: String, oldSource: GitHubSource, appId: String, source: GitHubSource): PublisherChange? {
+            val sameRepository = oldSource.owner.equals(source.owner, ignoreCase = true) && oldSource.repository.equals(source.repository, ignoreCase = true)
+            return if (oldAppId == appId && sameRepository) null else PublisherChange(oldAppId, appId, oldSource, if (sameRepository) oldSource else source)
+        }
 
         /** Picks the newest release of the install's track that is newer than the installed build. */
         internal fun parseApp(text: String, source: GitHubSource, dev: Boolean, installedCode: Long, installedName: String): VersionUpdateChecker.Release? {

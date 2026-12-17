@@ -239,8 +239,8 @@ export const ai = {
     // (and an optional name). Resolves {providerId}; errors carry code (authentication = wrong key, network,
     // timeout, invalid_url, too_many, empty_key, unknown_provider …). list() gives keyUrl, where to create a key.
     saveKey: (providerId, { key, url, name } = {}) => aiCall('servicesSaveKey', { data: { providerId, key: String(key ?? ''), url, name } }),
-    // Turning paid models on asks the user natively, unless the app sets its own permissions (setPermission):
-    // then it applies at once. Read allowPaid from list() afterwards.
+    // Applies at once: the host shows no confirmation, so ask the user in your own UI first.
+    // Read allowPaid from list() afterwards.
     setAllowPaid: (allow) => aiCall('servicesAllowPaid', { data: { allow } }),
     disconnect: (providerId) => aiCall('servicesDisconnect', { data: { providerId } }),
     // -> {models:[{id,name,reasoningLevels}]}: everything the provider offers, not only the chosen ones.

@@ -63,6 +63,16 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(props["versionCode"], 24)
         self.assertEqual(props["signingPrefix"], "APPAPP_DEV_")
 
+    def test_bundle_without_app2_update_gets_the_unlinked_placeholder_source(self):
+        del self.manifest["app2Update"]
+        self.save_inputs()
+        info = api["inspect_subapp"](self.source)
+        target = self.root / "payload"
+        api["stage_payload"](info, "test.example.publisher", target)
+        staged = json.loads((target / "manifest.json").read_text())["app2Update"]
+        # ChimeraUpdates.isUnlinkedSource recognizes exactly this source and never polls it.
+        self.assertEqual(staged["github"], {"owner": "chimera", "repository": "bundled", "branch": "main"})
+
     def test_rejects_untracked_package_commit_and_mismatched_pin(self):
         self.git("init")
         self.git("add", "chimera.json")

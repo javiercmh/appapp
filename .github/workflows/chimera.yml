@@ -126,6 +126,10 @@ jobs:
           CHIMERA_SIGNING_KEY_PASSWORD: ${{ secrets.store-key-password }}
         run: |
           set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" ]]; then
+            echo "::warning::No store signing secrets configured; skipping the signed store bundle."
+            exit 0
+          fi
           export CHIMERA_SIGNING_STORE_FILE="$RUNNER_TEMP/chimera-store.jks"
           trap 'rm -f "$CHIMERA_SIGNING_STORE_FILE"' EXIT
           umask 077
@@ -169,4 +173,4 @@ jobs:
           fi
           mapfile -d '' files < <(find artifacts -type f -print0)
           (( ${#files[@]} ))
-          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber

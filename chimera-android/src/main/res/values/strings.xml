@@ -55,6 +55,11 @@
     <string name="updates_downloading_app">Downloading the app update…</string>
     <string name="updates_install_failed">The update didn’t finish. Nothing was changed. Try again.</string>
     <string name="updates_done">Updated.</string>
+    <string name="updates_publisher_title">Different publisher</string>
+    <string name="updates_publisher_message">This update comes from a different publisher or source than the copy you have:\n\n%1$s\n\nInstall it only if you trust it. Later updates will follow the new source.</string>
+    <string name="updates_publisher_install">Install anyway</string>
+    <string name="updates_publisher_id">Publisher ID: %1$s → %2$s</string>
+    <string name="updates_publisher_source">Source: %1$s → %2$s</string>
     <string name="updates_banner">Update available for %1$s</string>
     <string name="updates_review">Review</string>
     <string name="updates_dismiss">Later</string>

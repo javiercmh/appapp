@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -203,17 +204,29 @@ class ChimeraUpdateSheet(
         return box
     }
 
-    private fun install() {
+    /** [accepted] is the publisher change the user has just been warned about and agreed to. */
+    private fun install(accepted: ChimeraUpdates.PublisherChange? = null) {
         val result = found ?: return
         val wantContent = content?.isChecked == true && result.content != null
         val wantApp = app?.isChecked == true && result.app != null
         if (!wantContent && !wantApp) { dialog.dismiss(); return }
         setBusy(true, activity.getString(R.string.updates_installing))
         thread(name = "chimera-update") {
+            // A changed publisher is allowed, but only after the user has seen a warning and confirmed.
+            if (wantContent && accepted == null) {
+                val review = runCatching { updates.reviewContent(result.content!!) }
+                review.onFailure { main.post { if (!closed) { setBusy(false); stateText(activity.getString(R.string.updates_install_failed), R.color.error) } } }
+                val change = review.getOrNull()?.publisherChange
+                if (review.isFailure) return@thread
+                if (change != null) {
+                    main.post { if (!closed) { setBusy(false); confirmPublisher(change) { install(change) } } }
+                    return@thread
+                }
+            }
             val problem = runCatching {
                 if (wantContent) {
                     main.post { stateText(activity.getString(R.string.updates_installing_content, appName)) }
-                    updates.applyContent(result.content!!)
+                    updates.applyContent(result.content!!, acceptedChange = accepted)
                 }
                 var apk: File? = null
                 if (wantApp) {
@@ -237,6 +250,19 @@ class ChimeraUpdateSheet(
                 }
             }
         }
+    }
+
+    private fun confirmPublisher(change: ChimeraUpdates.PublisherChange, onConfirm: () -> Unit) {
+        val lines = buildList {
+            if (change.previousAppId != change.appId) add(activity.getString(R.string.updates_publisher_id, change.previousAppId, change.appId))
+            if (change.previousSource != change.source) add(activity.getString(R.string.updates_publisher_source, change.previousSource.display, change.source.display))
+        }
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.updates_publisher_title)
+            .setMessage(activity.getString(R.string.updates_publisher_message, lines.joinToString("\n")))
+            .setPositiveButton(R.string.updates_publisher_install) { _, _ -> onConfirm() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun launchInstaller(apk: File) {

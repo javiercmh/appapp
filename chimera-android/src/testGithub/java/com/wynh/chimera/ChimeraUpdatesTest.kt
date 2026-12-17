@@ -56,6 +56,27 @@ class ChimeraUpdatesTest {
         assertEquals("https://github.com/owner/repo/releases/download/v3.0.0/demo-github.apk", result?.apk?.url)
     }
 
+    @Test
+    fun bundledPlaceholderSourceIsNotLinked() {
+        assertEquals(true, ChimeraUpdates.isUnlinkedSource(GitHubSource("chimera", "bundled", "main")))
+        assertEquals(false, ChimeraUpdates.isUnlinkedSource(source))
+    }
+
+    @Test
+    fun samePublisherAndRepositoryIsNotAChange() {
+        assertNull(ChimeraUpdates.publisherChange("com.a.b", source, "com.a.b", GitHubSource("Owner", "Repo", "main")))
+    }
+
+    @Test
+    fun changedRepositoryOrAppIdIsReportedWithBothSides() {
+        val moved = GitHubSource("other", "repo", "main")
+        val repo = ChimeraUpdates.publisherChange("com.a.b", source, "com.a.b", moved)
+        assertEquals(ChimeraUpdates.PublisherChange("com.a.b", "com.a.b", source, moved), repo)
+        // Only the publisher ID changes: the followed repository stays.
+        val id = ChimeraUpdates.publisherChange("com.a.b", source, "com.a.c", source)
+        assertEquals(ChimeraUpdates.PublisherChange("com.a.b", "com.a.c", source, source), id)
+    }
+
     private fun manifest(version: String) =
         """{"name":"Test App","version":"$version","app2Update":{"appId":"com.example.test","minimumHostVersionCode":11,"github":{"owner":"chimera","repository":"bundled","branch":"main"},"managedFiles":["index.html","manifest.json"],"seedFiles":[]}}"""
 

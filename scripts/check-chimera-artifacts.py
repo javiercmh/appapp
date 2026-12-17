@@ -11,10 +11,24 @@ from zipfile import ZipFile
 root = Path(__file__).resolve().parents[1]
 sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
 assert sdk, "Set ANDROID_HOME to the Android SDK"
-aapt = max(
-    Path(sdk).glob("build-tools/*/aapt"),
-    key=lambda path: tuple(int(part) for part in path.parent.name.split(".") if part.isdigit()),
-)
+
+
+def find_aapt():
+    """The newest build-tools' aapt2 (or aapt): either can dump an APK's permissions."""
+    versions = sorted(
+        Path(sdk).glob("build-tools/*"),
+        key=lambda path: tuple(int(part) for part in path.name.split(".") if part.isdigit()),
+        reverse=True,
+    )
+    for name in ("aapt2", "aapt"):
+        for version in versions:
+            if (version / name).is_file():
+                return version / name
+    raise SystemExit(f"Neither aapt2 nor aapt found in {Path(sdk) / 'build-tools'}; install Android build-tools")
+
+
+aapt = find_aapt()
+
 shared = {
     node.attrib["{http://schemas.android.com/apk/res/android}name"]
     for node in ElementTree.parse(root / "runtime/src/main/AndroidManifest.xml").findall("uses-permission")

@@ -23,7 +23,7 @@ internal class ChimeraUpdateBridge(
 ) : SubappUpdateApi {
     private val updates = ChimeraUpdates(activity, record)
 
-    private data class Offer(val token: String, val update: ChimeraUpdates.ContentUpdate, val installedCommit: String)
+    private data class Offer(val token: String, val update: ChimeraUpdates.ContentUpdate, val installedCommit: String, val change: ChimeraUpdates.PublisherChange?)
     private var offer: Offer? = null
     private var apkOffer: VersionUpdateChecker.Release? = null
 
@@ -35,7 +35,7 @@ internal class ChimeraUpdateBridge(
         }
         val review = withContext(Dispatchers.IO) { updates.reviewContent(update) }
         val token = UUID.randomUUID().toString()
-        offer = Offer(token, update, review.installedCommit)
+        offer = Offer(token, update, review.installedCommit, review.publisherChange)
         return JsonObject().apply {
             addProperty("status", "available")
             addProperty("token", token)
@@ -49,6 +49,8 @@ internal class ChimeraUpdateBridge(
                 addProperty("branch", update.source.branch)
                 addProperty("channel", if (updates.devInstall) "dev" else "stable")
             })
+            // The same fields as App²'s own update review (`identityChange`, `otherRepository`). Allowed, but the page must warn.
+            review.publisherChange?.let { change -> identityChange(this, change) }
             add("files", JsonObject().apply {
                 add("added", strings(review.preview.added))
                 add("changed", strings(review.preview.changed))
@@ -77,7 +79,7 @@ internal class ChimeraUpdateBridge(
                     addProperty("updated", true)
                     addProperty("version", selected.update.version)
                 }
-                updates.applyContent(selected.update, selected.installedCommit, progress = { done, total ->
+                updates.applyContent(selected.update, selected.installedCommit, selected.change, progress = { done, total ->
                     progress("download", if (total > 0) done.toFloat() / total else null)
                 }, installing = { progress("install", null) }, installed = { results[record.id] = outcome })
                 outcome
@@ -151,6 +153,14 @@ internal class ChimeraUpdateBridge(
 
     private companion object {
         val results = ConcurrentHashMap<String, JsonObject>()
+        fun identityChange(json: JsonObject, change: ChimeraUpdates.PublisherChange) {
+            if (change.previousSource.owner != change.source.owner || change.previousSource.repository != change.source.repository)
+                json.addProperty("otherRepository", true)
+            json.add("identityChange", JsonObject().apply {
+                if (change.previousAppId != change.appId) { addProperty("publisherFrom", change.previousAppId); addProperty("publisherTo", change.appId) }
+                if (change.previousSource != change.source) { addProperty("sourceFrom", change.previousSource.display); addProperty("sourceTo", change.source.display) }
+            })
+        }
         fun strings(values: List<String>) = JsonArray().apply { values.forEach { add(it) } }
     }
 }

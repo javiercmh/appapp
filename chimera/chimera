@@ -293,6 +293,8 @@ def stage_payload(info, app_id, subapp_dir):
 
     # Synthesize app2Update in the staged manifest when the subapp omits it so
     # :runtime's WorkspaceUpdater applies uniform managed/seed rules for all apps.
+    # The parser requires a github source, so the placeholder chimera/bundled stands for "no update
+    # source": ChimeraUpdates.isUnlinkedSource treats it as not linked and never contacts GitHub.
     if "app2Update" not in manifest:
         managed = sorted(p for p in package_files if not p.startswith("data/"))
         seeds = sorted(p for p in package_files if p.startswith("data/"))
