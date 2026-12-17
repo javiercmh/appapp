@@ -72,7 +72,6 @@ android {
         manifestPlaceholders["appIcon"] = buildSetting("appIcon", "@mipmap/ic_launcher")
         manifestPlaceholders["appRoundIcon"] = buildSetting("appIcon", "@mipmap/ic_launcher_round")
         manifestPlaceholders["screenOrientation"] = screenOrientationValue
-        buildConfigField("int", "APP_ICON", if (chimeraProps.containsKey("appIcon")) "R.drawable.chimera_launcher" else "R.mipmap.ic_launcher_round")
         buildConfigField("String", "APP_LINK_SCHEME", "\"$appLinkSchemeValue\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

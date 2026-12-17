@@ -18,7 +18,7 @@ class ChimeraApplication : Application(), RuntimeHost {
     private val config by lazy(LazyThreadSafetyMode.PUBLICATION) { ChimeraConfig.load(this) }
 
     override val appLinkScheme: String get() = BuildConfig.APP_LINK_SCHEME
-    override val appIconResource: Int get() = BuildConfig.APP_ICON
+    override val appIconResource: Int get() = applicationInfo.icon
 
     override fun subappIntent(context: Context, subappId: String): Intent =
         Intent(context, ChimeraMainActivity::class.java)
