@@ -116,9 +116,9 @@ Move the build path into App². Retire the separate repo after replacement build
 - iOS has only the store flavor (plus TestFlight). Sideloaded GitHub builds on iOS are out of scope.
 
 ### 6. App² stops being a store (`appapp/app`)
-**Done.** The track override applies to sources on `main` or `dev`; feature branches and pinned commits are kept. No chimera or store links exist yet for Working Hours and B-log, so the README links their Releases pages.
+**Done.** Only App² Stable overrides a saved source, reading `dev` as `main`; feature branches and pinned commits are kept. No chimera or store links exist yet for Working Hours and B-log, so the README links their Releases pages.
 
-- **The variant fixes the track**: App² Stable follows each subapp's `main`, App² Dev its `dev`. Remove the per-app "Get updates from Stable/Dev" switch, the same way chimeras already fix the track by the installed app.
+- **The variant sets the track**: App² Stable follows each subapp's `main`; App² Dev starts on `dev` and can follow any branch. Remove the per-app "Get updates from Stable/Dev" switch, the same way chimeras already fix the track by the installed app.
 - **Remove Discover**: `marketplace/`, `assets/catalog/`, the Discover tab and pager, catalog refresh, and the listing section of `CONTRIBUTING.md`. Replace the README's app list with links to each subapp's chimera releases and store pages.
 - **Keep, for trying and developing subapps**: the library, import (GitHub, ZIP, starter template), subapp updates on the variant's track, shared AI setup, home-screen shortcuts, data-only JSON backup, and App² self-update.
 - **Simplify routine subapp updates.** Offer updates on the installed track and keep the installed source binding. Require explicit confirmation before accepting a publisher identity change. Preserve managed/seed rules and the backup before updating.

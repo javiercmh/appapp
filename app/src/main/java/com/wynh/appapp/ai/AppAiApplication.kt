@@ -86,8 +86,8 @@ class AppAiApplication : Application(), RuntimeHost {
         super.onCreate()
         adoptSharedAiServices()
         // Set after the migration above, which needs the branch each copy was installed from.
-        WorkspaceUpdater.trackBranch =
-            if (BuildConfig.BUILD_TYPE == "dev") WorkspaceUpdater.DEV_BRANCH else WorkspaceUpdater.STABLE_BRANCH
+        // App² Dev follows whichever branch each app was given; only new links default to dev there.
+        WorkspaceUpdater.trackBranch = if (BuildConfig.BUILD_TYPE == "dev") null else WorkspaceUpdater.STABLE_BRANCH
         ai = AppAiManager(this)
         Thread({ runCatching { com.wynh.appapp.share.ShareCache.sweep(cacheDir) } }, "share-cache-sweep").start()
         // At process start no save write or staging job of this process exists: interrupted ones are unknown and discarded.

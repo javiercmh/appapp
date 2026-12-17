@@ -53,22 +53,26 @@ class UpdateController(
             if (old != null) check(old.source, installUnlessWarned)
             else {
                 val suggested = runCatching { UpdatePackage.parse(File(record.workspaceDir, "manifest.json").readText()).source }.getOrNull()
-                chooseSource("Link this app to GitHub", "Choose the publisher repository for this app. No files change until you review and confirm the update.", suggested)
+                chooseSource("Link this app to GitHub", "Choose the publisher repository for this app. No files change until you review and confirm the update.",
+                    suggested?.let { if (it.branch == WorkspaceUpdater.STABLE_BRANCH) it.copy(branch = defaultBranch()) else it })
             }
         } catch (e: Exception) { error(e) }
     }
 
     private fun changeSource(current: GitHubSource) = chooseSource("Change update source",
         "Choose the repository and branch this app follows. " +
-            (if (trackBranch() == WorkspaceUpdater.DEV_BRANCH) "This is App² Dev: it follows dev, so use App² for main. " else "This is App²: it follows main, so use App² Dev for dev. ") +
+            (if (devHost) "" else "App² follows main; use App² Dev for dev. ") +
             "Nothing changes until you review and confirm an update.", current)
 
-    private fun trackBranch(): String = WorkspaceUpdater.trackBranch ?: WorkspaceUpdater.STABLE_BRANCH
+    private val devHost = com.wynh.appapp.BuildConfig.BUILD_TYPE == "dev"
+
+    /** The branch a new link starts on. App² fixes it; App² Dev lets any other be chosen. */
+    private fun defaultBranch(): String = if (devHost) WorkspaceUpdater.DEV_BRANCH else WorkspaceUpdater.STABLE_BRANCH
 
     /** Asks for a repository and branch, then checks that source. */
     private fun chooseSource(title: String, message: String, initial: GitHubSource?) {
         val repo = TextInputEditText(uiContext).apply { setSingleLine(); setText(initial?.let { "${it.owner}/${it.repository}" } ?: "") }
-        val branch = TextInputEditText(uiContext).apply { setSingleLine(); setText(initial?.branch?.takeUnless(WorkspaceUpdater::overridesBranch) ?: trackBranch()) }
+        val branch = TextInputEditText(uiContext).apply { setSingleLine(); setText(initial?.branch?.takeUnless(WorkspaceUpdater::overridesBranch) ?: defaultBranch()) }
         val padding = (24 * activity.resources.displayMetrics.density).toInt()
         val repoLayout = TextInputLayout(uiContext).apply {
             hint = "Repository (owner/repository)"
@@ -93,7 +97,7 @@ class UpdateController(
         showUpdateDialog(title, message, content = form, primary = Action("Check for updates") { dialog ->
             val repository = repo.text.toString()
             try {
-                parseSource(repository, trackBranch())
+                parseSource(repository, defaultBranch())
             } catch (error: IllegalArgumentException) {
                 repoLayout.error = error.message
                 return@Action
@@ -313,10 +317,10 @@ class UpdateController(
             else uiContext.getString(com.wynh.appapp.R.string.update_status_branch, source.branch)
         find<android.view.View>(com.wynh.appapp.R.id.update_status_source_change).setOnClickListener { sheet.dismiss(); changeSource(source) }
         val publisher = publisherSource()
-        if (publisher != null && (!sameRepository(publisher, source) || source.branch != trackBranch())) {
+        if (publisher != null && (!sameRepository(publisher, source) || source.branch != defaultBranch())) {
             find<android.view.View>(com.wynh.appapp.R.id.update_status_back_to_publisher).apply {
                 visibility = android.view.View.VISIBLE
-                setOnClickListener { sheet.dismiss(); check(publisher.copy(branch = trackBranch())) }
+                setOnClickListener { sheet.dismiss(); check(publisher.copy(branch = defaultBranch())) }
             }
         }
         val settings = AppSettingsManager(activity)

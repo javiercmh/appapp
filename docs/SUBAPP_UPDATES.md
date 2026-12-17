@@ -55,12 +55,12 @@ installation (App² builds before Dev build 11 still require it, so keep it on a
 release branch until phones have a newer App²). After that the
 user's chosen source decides where updates come from. Tapping Update on a linked
 app checks its source right away. When nothing is new, a status sheet shows the app,
-**✓ Up to date**, its version and the check time. The build fixes the track: App² follows
-the publisher's `main`, App² Dev its `dev`, and there is no switch between them. A source on
-the other of those two branches is read as the current build's track, and the source dialog
-rejects it. Any other source (a fork, another branch or a pinned commit) is kept. The sheet
-shows **Updates come from** with the repository and branch and **Change**, plus **Back to the
-publisher's source** when it is not the publisher's track. **Change source** on a review or a failed check
+**✓ Up to date**, its version and the check time. App² follows the publisher's `main`: a
+source on `dev` is read as `main`, and the source dialog rejects `dev`; other branches and
+pinned commits are kept. App² Dev follows whichever branch is chosen, including `main`, and
+new links start on `dev`. The sheet shows **Updates come from** with the repository and
+branch and **Change**, plus **Back to the publisher's source** when it differs from the
+publisher's `main` (App²) or `dev` (App² Dev). **Change source** on a review or a failed check
 edits the repository (`owner/repository`, a github.com URL also works) and branch (type it,
 or tap the arrow to pick from the repository's branches on GitHub). The downloaded
 manifest's `github` block does not have to match the chosen source; a dev branch can keep
@@ -131,7 +131,7 @@ Subapps such as LingoMage follow App²'s branch model (`dev` for work, `main` fo
 publisher release bumps `version` in `manifest.json` on `dev` and then fast-forwards
 `main`. Leave `app2Update.github.branch` out (it defaults to `main`); dev branches
 already do. Before a release fast-forwards a manifest without it to `main`, make sure
-an App² release that accepts it (Dev build 11 or later) is out. To try unreleased work on a phone, use App² Dev, which follows `dev`; App² follows `main`.
+an App² release that accepts it (Dev build 11 or later) is out. To try unreleased work on a phone, use App² Dev, which starts on `dev` and can follow any branch; App² follows `main`.
 A version bump on `dev` is optional: App² offers any change to managed files and reports
 **✓ Up to date** only when the files and version match what is installed. A lower `version` is
 still offered, marked **⚠ Older version** with an **Install older version** button.
