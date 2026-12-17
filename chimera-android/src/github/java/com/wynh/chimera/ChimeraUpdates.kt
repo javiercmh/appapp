@@ -143,8 +143,32 @@ class ChimeraUpdates(
         val preview: com.wynh.appapp.updates.UpdatePreview,
         /** Allowed, but the user must be warned before installing. */
         val publisherChange: PublisherChange? = null,
+        /** The verified download this review looked at; [applyContent] reuses it, and whoever drops the review must [StagedContent.discard] it. */
+        val staged: StagedContent? = null,
     ) {
         val publisherChanged: Boolean get() = publisherChange != null
+    }
+
+    /**
+     * A content download kept on disk between review and install, so the package is fetched once.
+     * It lives in the staging cache until [discard] (idempotent); [applyContent] always discards it.
+     */
+    class StagedContent internal constructor(internal val download: GitHubUpdateDownloader.Download) {
+        internal fun discard() {
+            synchronized(stagingLock) {
+                live.remove(download.directory)
+                download.directory.deleteRecursively()
+            }
+        }
+
+        /** Still on disk with every package file, and exactly [update]'s commit and version. */
+        internal fun matches(update: ContentUpdate): Boolean = synchronized(stagingLock) {
+            val dir = download.directory
+            download.commit == update.commit && download.pkg.version == update.version && dir in live && dir.isDirectory &&
+                (download.pkg.managed + download.pkg.seeds + "manifest.json").all { path ->
+                    runCatching { File(dir, path).isFile }.getOrDefault(false)
+                }
+        }
     }
 
     /** Checks the package is the offered version and returns how its publisher differs from the installed one, if it does. */
@@ -154,36 +178,53 @@ class ChimeraUpdates(
         return publisherChange(installed.appId, installed.source.copy(branch = branch), pkg.appId, pkg.source.copy(branch = branch))
     }
 
-    private fun downloadContent(update: ContentUpdate, progress: (Int, Int) -> Unit = { _, _ -> }) =
-        GitHubUpdateDownloader(File(context.cacheDir, "chimera-update"), connect)
-            .download(update.source, HostCompatibility.LEVEL.toLong(), knownCommit = update.commit, progress = progress)
+    private val stagingDir get() = File(context.cacheDir, "chimera-update")
 
+    /**
+     * Downloads the package into the staging cache and registers it as live. Staged downloads of
+     * other reviews are kept; leftovers of a crashed process (not registered) are cleared first.
+     */
+    private fun downloadContent(update: ContentUpdate, progress: (Int, Int) -> Unit = { _, _ -> }): StagedContent =
+        synchronized(stagingLock) {
+            GitHubUpdateDownloader.sweepStaged(stagingDir, keep = live)
+            val download = GitHubUpdateDownloader(stagingDir, connect)
+                .download(update.source, HostCompatibility.LEVEL.toLong(), knownCommit = update.commit, progress = progress)
+            live.add(download.directory)
+            StagedContent(download)
+        }
+
+    /** Downloads once and keeps the verified download in [ContentReview.staged]; pass it to [applyContent] or discard it. */
     fun reviewContent(update: ContentUpdate): ContentReview {
         val updater = WorkspaceUpdater(appDir)
         val installed = requireNotNull(updater.installed()) { "No installed content" }
         require(update.source == installed.source.copy(branch = branch)) { "The update source differs from the installed repository" }
-        val download = downloadContent(update)
+        val staged = downloadContent(update)
         try {
+            val download = staged.download
             val change = validateIdentity(updater, update, download.pkg)
             return ContentReview(
                 installed.commit, installed.version, download.pkg,
                 updater.preview(download.pkg, download.directory, acceptMismatch = true, source = change?.source ?: update.source),
-                change,
+                change, staged,
             )
-        } finally {
-            download.directory.deleteRecursively()
+        } catch (e: Throwable) {
+            staged.discard()
+            throw e
         }
     }
 
     /**
      * Applies the pinned content update in place with a recovery snapshot. Blocking. A changed
      * publisher is installed only when it is exactly the [acceptedChange] the user was warned about;
-     * the new repository is then the one later checks follow.
+     * the new repository is then the one later checks follow. A [staged] download from [reviewContent]
+     * is reused when it is still intact and is that exact update, otherwise the package is downloaded
+     * once here. Either way the staged download is discarded before this returns.
      */
     fun applyContent(
         update: ContentUpdate,
         expectedCommit: String? = null,
         acceptedChange: PublisherChange? = null,
+        staged: StagedContent? = null,
         progress: (done: Int, total: Int) -> Unit = { _, _ -> },
         installing: () -> Unit = {},
         installed: () -> Unit = {}
@@ -191,8 +232,14 @@ class ChimeraUpdates(
         val updater = WorkspaceUpdater(appDir)
         val before = requireNotNull(updater.installed()) { "No installed content" }
         require(update.source == before.source.copy(branch = branch)) { "The update source differs from the installed repository" }
-        val download = downloadContent(update, progress)
+        var kept: StagedContent? = staged
         try {
+            val usable = staged?.takeIf { it.matches(update) }
+            if (usable == null) staged?.discard()
+            val ready = usable ?: downloadContent(update, progress)
+            kept = ready
+            val download = ready.download
+            progress(1, 1)
             WorkspaceOperations.run(record.workspaceDir, replacement = true) {
                 val current = requireNotNull(updater.installed())
                 require(current.commit == (expectedCommit ?: before.commit)) { "The installed app changed. Review the update again." }
@@ -204,7 +251,7 @@ class ChimeraUpdates(
                 installed()
             }
         } finally {
-            download.directory.deleteRecursively()
+            kept?.discard()
         }
         prefs.edit().remove(KEY_FOUND_CONTENT).apply()
     }
@@ -239,6 +286,10 @@ class ChimeraUpdates(
         private const val KEY_DISMISSED = "dismissed"
         private const val CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
         private const val USER_AGENT = "Chimera-Updater"
+
+        /** Guards the staging cache; [live] holds the directories of staged downloads that are still owned. */
+        private val stagingLock = Any()
+        private val live = mutableSetOf<File>()
 
         /**
          * Bundles whose subapp declares no `app2Update` get this placeholder source from the chimera CLI

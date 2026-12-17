@@ -4,6 +4,7 @@ import com.wynh.appapp.updates.GitHubSource
 import com.wynh.appapp.updates.WorkspaceUpdater
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -109,5 +110,111 @@ class ChimeraUpdatesTest {
         // A later APK with a newer bundle (1.3.0) does replace it.
         launch(root, stage, "1.3.0", "4".repeat(40), "bundle 1.3.0")
         assertEquals("bundle 1.3.0", File(dir, "index.html").readText())
+    }
+
+    // Review then install fetches the content once; a missing staged copy falls back to one download.
+
+    private val newCommit = "d".repeat(40)
+
+    private fun contentManifest(version: String) =
+        """{"name":"Test App","version":"$version","app2Update":{"appId":"com.example.test","minimumHostVersionCode":1,"github":{"owner":"owner","repository":"repo","branch":"main"},"managedFiles":["index.html","manifest.json"],"seedFiles":[]}}"""
+
+    private class Response(url: java.net.URL, val body: ByteArray) : java.net.HttpURLConnection(url) {
+        override fun connect() {}
+        override fun disconnect() {}
+        override fun usingProxy() = false
+        override fun getResponseCode() = 200
+        override fun getInputStream() = body.inputStream()
+    }
+
+    private class Fixture(val updates: ChimeraUpdates, val requests: MutableList<String>, val workspace: File, val cache: File)
+
+    private fun fixture(): Fixture {
+        val files = temp.newFolder("files"); val cache = temp.newFolder("cache")
+        val record = com.wynh.appapp.workspace.SubappRecord("app1", File(files, "subapps/app1"))
+        File(record.workspaceDir, "index.html").also { it.parentFile.mkdirs() }.writeText("old")
+        File(record.workspaceDir, "manifest.json").writeText(contentManifest("1.0.0"))
+        val staging = temp.newFolder("staging-source").also {
+            File(it, "index.html").writeText("old"); File(it, "manifest.json").writeText(contentManifest("1.0.0"))
+        }
+        WorkspaceUpdater(record.directory).install(
+            com.wynh.appapp.updates.UpdatePackage.parse(contentManifest("1.0.0")), staging, "1".repeat(40), 1, acceptMismatch = true)
+        val requests = mutableListOf<String>()
+        val context = object : android.content.ContextWrapper(null) {
+            override fun getFilesDir() = files
+            override fun getCacheDir() = cache
+            override fun getPackageName() = "com.example.test"
+            override fun getSharedPreferences(name: String?, mode: Int): android.content.SharedPreferences = MemoryPrefs
+        }
+        val updates = ChimeraUpdates(context, record) { url ->
+            synchronized(requests) { requests.add(url.toString()) }
+            Response(url, if (url.path.endsWith("manifest.json")) contentManifest("1.1.0").toByteArray() else "new".toByteArray())
+        }
+        return Fixture(updates, requests, record.workspaceDir, File(cache, "chimera-update"))
+    }
+
+    private val update get() = ChimeraUpdates.ContentUpdate(source, "1.1.0", newCommit)
+
+    private fun leftovers(cache: File) = cache.listFiles()?.size ?: 0
+
+    @Test
+    fun reviewThenInstallDownloadsTheContentOnce() {
+        val f = fixture()
+        val review = f.updates.reviewContent(update)
+        val reviewRequests = f.requests.size
+        assertTrue(reviewRequests > 0)
+        assertEquals(1, leftovers(f.cache))
+        f.updates.applyContent(update, expectedCommit = review.installedCommit, staged = review.staged)
+        assertEquals(reviewRequests, f.requests.size)
+        assertEquals("new", File(f.workspace, "index.html").readText())
+        assertEquals(0, leftovers(f.cache))
+    }
+
+    @Test
+    fun missingStagedFilesFallBackToOneDownload() {
+        val f = fixture()
+        val review = f.updates.reviewContent(update)
+        val reviewRequests = f.requests.size
+        review.staged!!.download.directory.deleteRecursively()
+        f.updates.applyContent(update, expectedCommit = review.installedCommit, staged = review.staged)
+        assertEquals(reviewRequests * 2, f.requests.size)
+        assertEquals("new", File(f.workspace, "index.html").readText())
+        assertEquals(0, leftovers(f.cache))
+    }
+
+    @Test
+    fun anAbandonedReviewLeavesNothingAndANewReviewClearsCrashLeftovers() {
+        val f = fixture()
+        f.updates.reviewContent(update).staged!!.discard()
+        assertEquals(0, leftovers(f.cache))
+        File(f.cache, "update-crashed").also { it.mkdirs(); File(it, "x").writeText("x") }
+        f.updates.reviewContent(update).staged!!.discard()
+        assertEquals(0, leftovers(f.cache))
+    }
+
+    private object MemoryPrefs : android.content.SharedPreferences {
+        private val values = mutableMapOf<String, Any?>()
+        override fun getAll() = values.toMap()
+        override fun getString(key: String?, defValue: String?) = values[key] as? String ?: defValue
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?) = defValues
+        override fun getInt(key: String?, defValue: Int) = values[key] as? Int ?: defValue
+        override fun getLong(key: String?, defValue: Long) = values[key] as? Long ?: defValue
+        override fun getFloat(key: String?, defValue: Float) = values[key] as? Float ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean) = values[key] as? Boolean ?: defValue
+        override fun contains(key: String?) = key in values
+        override fun edit(): android.content.SharedPreferences.Editor = object : android.content.SharedPreferences.Editor {
+            override fun putString(k: String?, v: String?) = apply { values[k!!] = v }
+            override fun putStringSet(k: String?, v: MutableSet<String>?) = this
+            override fun putInt(k: String?, v: Int) = apply { values[k!!] = v }
+            override fun putLong(k: String?, v: Long) = apply { values[k!!] = v }
+            override fun putFloat(k: String?, v: Float) = apply { values[k!!] = v }
+            override fun putBoolean(k: String?, v: Boolean) = apply { values[k!!] = v }
+            override fun remove(k: String?) = apply { values.remove(k) }
+            override fun clear() = apply { values.clear() }
+            override fun commit() = true
+            override fun apply() {}
+        }
+        override fun registerOnSharedPreferenceChangeListener(l: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(l: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
     }
 }

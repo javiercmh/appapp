@@ -23,19 +23,35 @@ internal class ChimeraUpdateBridge(
 ) : SubappUpdateApi {
     private val updates = ChimeraUpdates(activity, record)
 
-    private data class Offer(val token: String, val update: ChimeraUpdates.ContentUpdate, val installedCommit: String, val change: ChimeraUpdates.PublisherChange?)
-    private var offer: Offer? = null
+    private data class Offer(
+        val token: String, val update: ChimeraUpdates.ContentUpdate, val installedCommit: String,
+        val change: ChimeraUpdates.PublisherChange?, val staged: ChimeraUpdates.StagedContent?,
+    )
+    @Volatile private var offer: Offer? = null
+
+    init {
+        // The reviewed download is only useful to this page: drop it with the activity.
+        activity.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) { dropOffer() }
+        })
+    }
+
+    private fun dropOffer() { offer?.staged?.discard(); offer = null }
     private var apkOffer: VersionUpdateChecker.Release? = null
 
     override suspend fun review(): JsonObject {
-        offer = null
+        dropOffer()
         val update = withContext(Dispatchers.IO) { updates.checkContent() } ?: return JsonObject().apply {
             addProperty("status", if (updates.status().linked) "up_to_date" else "not_linked")
             addProperty("version", updates.installedVersion())
         }
         val review = withContext(Dispatchers.IO) { updates.reviewContent(update) }
+        if (activity.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.DESTROYED) {
+            review.staged?.discard()
+            throw CancellationException("Activity destroyed")
+        }
         val token = UUID.randomUUID().toString()
-        offer = Offer(token, update, review.installedCommit, review.publisherChange)
+        offer = Offer(token, update, review.installedCommit, review.publisherChange, review.staged)
         return JsonObject().apply {
             addProperty("status", "available")
             addProperty("token", token)
@@ -79,7 +95,7 @@ internal class ChimeraUpdateBridge(
                     addProperty("updated", true)
                     addProperty("version", selected.update.version)
                 }
-                updates.applyContent(selected.update, selected.installedCommit, selected.change, progress = { done, total ->
+                updates.applyContent(selected.update, selected.installedCommit, selected.change, selected.staged, progress = { done, total ->
                     progress("download", if (total > 0) done.toFloat() / total else null)
                 }, installing = { progress("install", null) }, installed = { results[record.id] = outcome })
                 outcome

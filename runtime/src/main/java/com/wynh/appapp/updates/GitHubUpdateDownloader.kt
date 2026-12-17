@@ -206,10 +206,10 @@ class GitHubUpdateDownloader(private val cache: File, private val connect: (URL)
 
         /**
          * Removes staged downloads left behind when the process ended mid-check or mid-update. Call
-         * only at process start, before any review or update of this process could own one.
+         * only at process start, or pass the directories still owned in [keep].
          */
-        fun sweepStaged(cache: File) {
-            cache.listFiles { file -> file.isDirectory && file.name.startsWith(STAGING_PREFIX) }?.forEach { it.deleteRecursively() }
+        fun sweepStaged(cache: File, keep: Set<File> = emptySet()) {
+            cache.listFiles { file -> file.isDirectory && file.name.startsWith(STAGING_PREFIX) && file !in keep }?.forEach { it.deleteRecursively() }
         }
     }
 }
