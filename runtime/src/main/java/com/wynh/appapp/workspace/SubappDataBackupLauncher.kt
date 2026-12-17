@@ -3,12 +3,16 @@ package com.wynh.appapp.workspace
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wynh.appapp.SubappSessionRegistry
 import com.wynh.appapp.host.runtimeHost
@@ -84,21 +88,27 @@ class SubappDataBackupLauncher(
         dialogOpen = true
         targetUiContext = uiContext
         var launchedPicker = false
-        val dialog = MaterialAlertDialogBuilder(uiContext)
-            .setTitle(R.string.data_backup_title)
-            .setMessage(R.string.data_backup_message)
-            .setPositiveButton(R.string.data_backup_export) { _, _ ->
-                launchedPicker = true
-                targetRecord = record
-                exportLauncher.launch(SubappDataBackup.suggestedFileName(record.workspaceDir))
-            }
-            .setNeutralButton(R.string.data_backup_restore) { _, _ ->
-                launchedPicker = true
-                targetRecord = record
-                restoreLauncher.launch(arrayOf("application/json"))
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .create()
+        // A bottom sheet: Export is the main action, Restore secondary, then the privacy note and Cancel.
+        // The host theme's bottomSheetDialogTheme supplies its surface and shape (App² and Chimera each set one).
+        val view = LayoutInflater.from(uiContext).inflate(R.layout.sheet_data_backup, null)
+        val dialog = BottomSheetDialog(uiContext).apply {
+            setContentView(view)
+            behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            behavior.skipCollapsed = true
+        }
+        view.findViewById<View>(R.id.data_backup_export).setOnClickListener {
+            launchedPicker = true
+            targetRecord = record
+            dialog.dismiss()
+            exportLauncher.launch(SubappDataBackup.suggestedFileName(record.workspaceDir))
+        }
+        view.findViewById<View>(R.id.data_backup_restore).setOnClickListener {
+            launchedPicker = true
+            targetRecord = record
+            dialog.dismiss()
+            restoreLauncher.launch(arrayOf("application/json"))
+        }
+        view.findViewById<View>(R.id.data_backup_cancel).setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener {
             dialogOpen = false
             if (!launchedPicker && targetRecord?.id == record.id) targetRecord = null

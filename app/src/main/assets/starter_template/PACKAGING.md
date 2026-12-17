@@ -231,7 +231,7 @@ UI while credentials and permission stores remain native and unexported:
 - `await hostSettings.syncTheme(theme, followSystem)`: notifies the host of the active `'dark'` or `'light'` appearance (and whether it follows the OS) so native dialogs and system bars match without reloading the page.
 - `await hostSettings.openProvider(providerId, { theme, followSystem }?)`: opens focused setup/configuration for one provider ID (`'chatgpt'`, `'openrouter'`, `'gemini'`, `'claude'`, a saved `'custom'`/`'custom-<id>'` ID, or `'custom:new'`).
 - `await hostSettings.openNotifications({ theme, followSystem }?)`: opens focused notification & exact-alarm settings for the current app.
-- `await hostSettings.openBackup({ theme, followSystem }?)`: opens the native data-only JSON backup/restore dialog (available when `status.backup === true`, i.e., `manifest.json` declares `app2Update.appId` and `.json` `seedFiles`).
+- `await hostSettings.openBackup({ theme, followSystem }?)`: opens the native data-only JSON backup/restore sheet (available when `status.backup === true`, i.e., `manifest.json` declares `app2Update.appId` and `.json` `seedFiles`).
 - `await hostSettings.openPermissions({ theme, followSystem }?)`: opens per-app Internet, AI, and Notification capability grants (present in App² when `status.permissions === true`; `false` in Chimera).
 
 Native host dialogs dispatch `app2:settings` (and `chimera:settings`) on `window` when closed; notification

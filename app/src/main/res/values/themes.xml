@@ -23,6 +23,7 @@
         <item name="colorOnSurfaceVariant">@color/on_surface_muted</item>
         <item name="colorOutline">@color/border_color</item>
         <item name="materialSwitchStyle">@style/Widget.AppApp.Switch</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.AppApp.BottomSheetDialog</item>
     </style>
 
     <!-- Fullscreen Dialog Theme that matches parent dimensions 100% without floating margins -->
