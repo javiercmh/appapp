@@ -83,7 +83,6 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
     unowned let model: AppModel
     weak var presenter: UIViewController?
     weak var session: RuntimeSession?
-    private var prompting = false
     private var observers: [NSObjectProtocol] = []
     private var backgroundTasks: [String: UIBackgroundTaskIdentifier] = [:]
 
@@ -169,13 +168,7 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
                     fail(reply, id, "service", "Could not start the request.")
                 }
             }
-            if model.grants.isGranted(record.id, .ai) { begin() } else {
-                ask { [self] allowed in
-                    if allowed { model.grants.set(record.id, .ai, true); begin() } else {
-                        fail(reply, id, "permission", "AI was not allowed for this app. Allow it in the app’s settings or try again.")
-                    }
-                }
-            }
+            begin()
         case "endSession":
             if engine.endSession(appId: record.id, sessionId: text("sessionId") ?? "") { respond(reply, id, "result", true) }
             else { fail(reply, id, "not_found", "Session not found.") }
@@ -282,22 +275,6 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
         presenter.present(alert, animated: true)
     }
     #endif
-
-    /// One native disclosure at a time; nothing is sent before Allow.
-    private func ask(_ completion: @escaping (Bool) -> Void) {
-        guard !prompting, let presenter, presenter.view.window != nil else { completion(false); return }
-        prompting = true
-        let name = SubappMetadata.load(workspace: record.workspace).name
-        let provider = ["chatgpt": "ChatGPT", "openrouter": "OpenRouter", "custom": model.aiCredentials.customBaseURL ?? "your custom AI endpoint"][engine.exposure] ?? "all connected AI providers"
-        let cost = engine.exposure == "openrouter" ? (model.settings.openRouterAllowPaid ? "Requests can spend OpenRouter credits." : "Only free OpenRouter models are enabled.")
-            : engine.exposure == "custom" ? "Requests use your endpoint's own billing." : "Requests consume your plan usage or credits."
-        let alert = UIAlertController(title: "Allow AI for \(name)?",
-                                      message: "\(name) will send your prompts, selected text, story context and instructions to \(provider), using the account connected in this app’s settings.\n\n\(cost)\n\nRemoving the AI service withdraws this permission.",
-                                      preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Don't allow", style: .cancel) { [weak self] _ in self?.prompting = false; completion(false) })
-        alert.addAction(UIAlertAction(title: "Allow", style: .default) { [weak self] _ in self?.prompting = false; completion(true) })
-        presenter.present(alert, animated: true)
-    }
 
     /// iOS has no foreground service: a request gets the system's limited background time, and the
     /// page learns the outcome when it runs again.

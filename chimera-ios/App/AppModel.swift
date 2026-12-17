@@ -21,7 +21,6 @@ final class AppModel: ObservableObject {
 
     let root: URL
     let repository: SubappRepository
-    let grants: SubappGrants
     let settings: HostSettings
     let notifications: NotificationService
     let aiCredentials: KeychainCredentials
@@ -37,7 +36,6 @@ final class AppModel: ObservableObject {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let template = Bundle.main.url(forResource: "starter_template", withExtension: nil)
         repository = SubappRepository(root: root.appendingPathComponent("subapps"), starterTemplate: template)
-        grants = SubappGrants(file: root.appendingPathComponent("grants.json"))
         settings = HostSettings(file: root.appendingPathComponent("settings.json"))
         notifications = NotificationService()
         aiCredentials = KeychainCredentials(settings: settings)
@@ -162,7 +160,6 @@ final class AppModel: ObservableObject {
 
     private func cleanUp(deleted id: String) {
         Task { @MainActor in
-            grants.clear(id)
             ai.cancelApp(id)
             notifications.cancelAll(appId: id)
             await RuntimeSession.removeDataStore(for: id)

@@ -22,7 +22,6 @@ final class StandaloneSettingsHost: NSObject, SettingsHost, UIDocumentPickerDele
         model.services.list()["services"] as? [[String: Any]] ?? []
     }
     var activeProvider: String { model.settings.aiExposure }
-    var aiGranted: Bool { model.grants.isGranted(record.id, .ai) }
     var aiActive: Bool { model.ai.requests.values.contains { $0.appId == record.id && !$0.done } }
     var notificationsAllowed: Bool { model.notifications.systemAuthorized }
     func themeChanged(_ theme: String) { model.dialogScheme = theme == "light" ? .light : .dark }

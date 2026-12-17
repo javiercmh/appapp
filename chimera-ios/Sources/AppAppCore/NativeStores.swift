@@ -1,7 +1,7 @@
 import Foundation
 
 /// A small JSON dictionary file written atomically; the backing for native state that lives
-/// outside every workspace (key-value state, grants, reminders, settings).
+/// outside every workspace (key-value state, reminders, settings).
 public final class JSONFileStore: @unchecked Sendable {
     public let file: URL
     private let lock = NSLock()
@@ -55,36 +55,6 @@ public final class SubappStateStore {
     public func load(_ key: String, _ fallback: String) -> String { store.value(key) as? String ?? fallback }
     public func remove(_ key: String) -> Bool { store.update { $0[key] = nil } }
     public func clear() -> Bool { store.update { $0.removeAll() } }
-}
-
-public enum SubappCapability: String, CaseIterable, Sendable {
-    case ai
-}
-
-/// The user's consent to send a subapp's prompts to a third-party AI provider, keyed by stable ID and
-/// stored outside every workspace (App Store guideline 5.1.2). Notifications follow the system
-/// permission and Internet access needs none, so neither has an app-level grant.
-public final class SubappGrants: @unchecked Sendable {
-    let store: JSONFileStore
-    public init(file: URL) { store = JSONFileStore(file: file) }
-
-    public func granted(_ appId: String) -> Set<SubappCapability> {
-        let raw = store.value("grants_\(appId)") as? String ?? ""
-        return Set(raw.split(separator: ",").compactMap { SubappCapability(rawValue: String($0)) })
-    }
-
-    public func isGranted(_ appId: String, _ capability: SubappCapability) -> Bool { granted(appId).contains(capability) }
-
-    @discardableResult
-    public func set(_ appId: String, _ capability: SubappCapability, _ value: Bool) -> Bool {
-        var next = granted(appId)
-        if value { next.insert(capability) } else { next.remove(capability) }
-        guard next != granted(appId) else { return false }
-        let encoded = SubappCapability.allCases.filter(next.contains).map(\.rawValue).joined(separator: ",")
-        return store.update { $0["grants_\(appId)"] = encoded.isEmpty ? nil : encoded }
-    }
-
-    public func clear(_ appId: String) { store.update { $0["grants_\(appId)"] = nil } }
 }
 
 /// Host settings that Android keeps in `AppSettingsManager`.

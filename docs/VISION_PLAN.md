@@ -126,7 +126,7 @@ Move the build path into App². Retire the separate repo after replacement build
 - **Migration for current App² end users** (in the same release): no need for explicit guidance. They can already export their data and restore it from the chimera that supports it through the existing `chooseRestore`/`applyRestore`. AI credentials are not transferred; the chimera asks the user to connect again.
 
 ### 7. iOS in the same repo
-**Done**, with one deviation: iOS keeps a consent prompt before content is sent to a third-party AI provider (App Store guideline 5.1.2), withdrawn by removing the AI service. iOS has no host settings screens. Parity tests cover storage and notifications; AI, sharing and Save as are not automated on iOS.
+**Done.** Adding an AI service is the consent to send it content; turning it off or removing it withdraws it. iOS has no host settings screens. Parity tests cover storage and notifications; AI, sharing and Save as are not automated on iOS.
 
 - **Done:** `chimera/ios` (`AppAppCore`, `AppAppRuntime`, the library prototype and the standalone target) moved to `appapp/chimera-ios`, with the guide in [CHIMERA_IOS.md](CHIMERA_IOS.md). `./chimera/chimera build --platform ios` uses it directly from the same App² checkout, with no submodule or pinned version.
 - Keep one bridge contract and level for both platforms.

@@ -147,7 +147,7 @@ runtime section before implementing a capability and feature-detect APIs on olde
 installed WebView. Keep records/settings in `data/` even though browser storage is available.
 Internet needs no permission, and local or private network addresses are blocked. Bundle scripts,
 fonts and assets locally so the app works offline; remote requests can also fail because of CORS.
-Native AI has its own provider setup; iOS also asks the user's consent before sending content.
+Native AI has its own provider setup; adding a service is the user's consent to send it content.
 
 **File selection works:** `<input type="file">` opens Android's picker. Read a selected JSON file
 with `file.text()`; binary files with `file.arrayBuffer()` or `FileReader`. Choosing a file does

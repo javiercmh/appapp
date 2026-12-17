@@ -37,15 +37,9 @@ private final class StoredProvider: AIProvider {
 }
 
 @MainActor
-private final class Consent {
-    var withdrawals = 0
-}
-
-@MainActor
 private final class FakeSettingsHost: SettingsHost {
     var settingsProviders: [[String: Any]] = []
     var activeProvider = "combined"
-    var aiGranted = false
     var aiActive = false
     var notificationsAllowed = true
     var exported: Data?
@@ -65,55 +59,42 @@ private final class FakeSettingsHost: SettingsHost {
 
 @MainActor
 @Suite struct SettingsBridgeTests {
-    @Test func servicesDeriveExposureAndWithdrawConsent() async throws {
+    @Test func addedServicesAreUsableUntilTurnedOffOrRemoved() async throws {
         let store = MemoryStore()
         let engine = AIEngine(credentials: store, providers: [StoredProvider("openrouter", store), StoredProvider("custom", store)])
-        let consent = Consent()
         let services = AIServiceList(engine: engine, store: store, verify: { _, key, _ in
             if key == "bad" { throw AIFailure("authentication", "Wrong key.") }
-        }, revokeConsent: { consent.withdrawals += 1; return true }, changed: {})
+        }, changed: {})
 
         // A service that was never added is not listed, except the one that only needs a key.
         #expect((services.list()["services"] as? [[String: Any]])?.map { $0["id"] as? String } == ["openrouter"])
         await #expect(throws: AIFailure.self) { try await services.saveKey("openrouter", key: "bad", url: nil) }
-        #expect(store.openRouterKey == nil && consent.withdrawals == 0)
+        #expect(store.openRouterKey == nil)
 
         _ = try await services.saveKey("openrouter", key: "k", url: nil)
         #expect(store.exposure == "openrouter")
-        var before = consent.withdrawals
         _ = try await services.saveKey("custom:new", key: "k", url: "https://example.invalid/v1")
-        #expect(store.exposure == "combined" && consent.withdrawals > before)
+        #expect(store.exposure == "combined")
 
-        before = consent.withdrawals
         try services.setModels("custom", ["a"])
-        #expect(consent.withdrawals == before)
         #expect(try await engine.models("combined").count == 3)
 
+        // Turning a service off ends its unfinished requests and leaves the others running.
+        let kept = try engine.start(appId: "app", providerId: "combined", model: AIEngine.combinedId("custom", "a"),
+                                    instructions: "", input: "x", effort: nil, sessionId: nil)
+        let stopped = try engine.start(appId: "app", providerId: "combined", model: AIEngine.combinedId("openrouter", "a"),
+                                       instructions: "", input: "x", effort: nil, sessionId: nil)
         try services.setEnabled("openrouter", false)
-        #expect(store.exposure == "custom" && consent.withdrawals > before)
+        #expect(engine.result(appId: "app", id: stopped)?.error?.code == "provider")
+        #expect(engine.result(appId: "app", id: kept)?.error == nil)
+        #expect(store.exposure == "custom")
         #expect(try await engine.models("custom").map(\.id) == ["a"])
         #expect(throws: AIFailure.self) { try engine.route("custom", "b") }
 
-        before = consent.withdrawals
         try services.disconnect("custom")
-        #expect(store.customKey == nil && consent.withdrawals > before)
+        #expect(store.customKey == nil)
+        #expect(engine.result(appId: "app", id: kept) != nil)
         #expect(throws: AIFailure.self) { try services.disconnect("gemini") }
-    }
-
-    @Test func nothingIsSentWhenTheWithdrawalCannotBeSaved() async throws {
-        let store = MemoryStore()
-        store.openRouterKey = "k"
-        store.exposure = "openrouter"
-        let engine = AIEngine(credentials: store, providers: [StoredProvider("openrouter", store)])
-        let services = AIServiceList(engine: engine, store: store, verify: { _, _, _ in }, revokeConsent: { false }, changed: {})
-
-        #expect(throws: AIFailure.self) { try services.setEnabled("openrouter", false) }
-        #expect(store.disabledProviders.isEmpty)
-        // Switched off before this launch, with the old choice still stored.
-        store.disabledProviders = ["openrouter"]
-        services.refreshExposure()
-        #expect(store.exposure == "openrouter")
-        #expect(throws: AIFailure.self) { try engine.route("openrouter", "a") }
     }
 
     @Test func backupAndRestoreThroughTheBridge() async throws {

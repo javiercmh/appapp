@@ -45,6 +45,7 @@ public extension AICredentials {
 public final class AIEngine {
     public struct Request {
         public let appId: String
+        let provider: String
         public var done = false
         public var text: String?
         public var error: AIFailure?
@@ -161,7 +162,7 @@ public final class AIEngine {
         }
         let (provider, routed) = try route(providerId, model)
         let id = "req-\(UUID().uuidString.lowercased())"
-        var request = Request(appId: appId)
+        var request = Request(appId: appId, provider: provider.id)
         request.sessionId = sessionId
         request.task = Task { [weak self] in
             let outcome: Result<String, AIFailure>
@@ -226,6 +227,14 @@ public final class AIEngine {
     }
 
     /// Deleting or closing an app cancels its unfinished requests.
+    /// The user turned this service off or removed it: the page learns why its requests ended.
+    func cancelProvider(_ provider: String) {
+        for (id, request) in requests where request.provider == provider && !request.done {
+            request.task?.cancel()
+            finish(id, .failure(AIFailure("provider", "This AI service was turned off.")))
+        }
+    }
+
     public func cancelApp(_ appId: String) {
         for (id, request) in requests where request.appId == appId {
             request.task?.cancel()

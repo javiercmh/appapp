@@ -6,7 +6,6 @@ import Foundation
 public protocol SettingsHost: AnyObject {
     var settingsProviders: [[String: Any]] { get }
     var activeProvider: String { get }
-    var aiGranted: Bool { get }
     var aiActive: Bool { get }
     var notificationsAllowed: Bool { get }
     func themeChanged(_ theme: String)
@@ -45,7 +44,7 @@ public final class SettingsChannel: RuntimeChannel {
             value(true)
         case "status":
             let backup = StandaloneWorkspace.canBackup(record)
-            value(["providers": host.settingsProviders, "active": host.activeProvider, "aiGranted": host.aiGranted,
+            value(["providers": host.settingsProviders, "active": host.activeProvider, "aiGranted": true,
                    "notifications": true, "backup": backup, "dataBackup": backup,
                    "permissions": false, "selfPermissions": false])
         case "permissionState":

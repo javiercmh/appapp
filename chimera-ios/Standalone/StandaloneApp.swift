@@ -18,7 +18,6 @@ final class AppModel: ObservableObject {
     @Published var dialogScheme: ColorScheme?
     let root: URL
     let settings: HostSettings
-    let grants: SubappGrants
     let notifications: NotificationService
     let aiCredentials: KeychainCredentials
     let ai: AIEngine
@@ -33,14 +32,12 @@ final class AppModel: ObservableObject {
             if provider == "custom" { _ = try await CustomEndpointProvider(credentials: aiCredentials).verify(base: url ?? "", key: key) }
             else { try await OpenRouterProvider(credentials: aiCredentials).verify(key: key) }
         },
-        revokeConsent: { [unowned self] in revokeAI() },
         changed: { [unowned self] in connectionChanged() })
     var name: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "App" }
 
     init() {
         root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Chimera", isDirectory: true)
-        grants = SubappGrants(file: root.appendingPathComponent("grants.json"))
         settings = HostSettings(file: root.appendingPathComponent("settings.json"))
         notifications = NotificationService()
         let credentials = KeychainCredentials(settings: settings)
@@ -91,14 +88,6 @@ final class AppModel: ObservableObject {
         } catch {
             launchError = error.localizedDescription
         }
-    }
-
-    @discardableResult
-    func revokeAI() -> Bool {
-        guard let record else { return false }
-        grants.set(record.id, .ai, false)
-        ai.cancelApp(record.id)
-        return !grants.isGranted(record.id, .ai)
     }
 
     func connectionChanged() {

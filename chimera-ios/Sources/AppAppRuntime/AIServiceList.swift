@@ -11,25 +11,22 @@ public protocol AIServiceStore: AICredentials {
 }
 
 /// `ai.services`, so the page draws the whole settings UI itself, in Android's shapes. Nothing
-/// returned is a secret. Permission to send prompts is withdrawn whenever the service that would
-/// receive them, its key or its cost changes, which includes removing a service.
+/// returned is a secret. Adding a service is the user's consent to send it this app's prompts; turning
+/// it off or removing it takes that back and stops its unfinished requests.
 @MainActor
 public final class AIServiceList {
     let engine: AIEngine
     let store: AIServiceStore
     /// Checks a key with its provider before it is stored.
     private let verify: (_ provider: String, _ key: String, _ url: String?) async throws -> Void
-    /// False when the withdrawal could not be saved; nothing changes then.
-    private let revokeConsent: () -> Bool
     private let changed: () -> Void
 
     public init(engine: AIEngine, store: AIServiceStore,
                 verify: @escaping (String, String, String?) async throws -> Void,
-                revokeConsent: @escaping () -> Bool, changed: @escaping () -> Void) {
+                changed: @escaping () -> Void) {
         self.engine = engine
         self.store = store
         self.verify = verify
-        self.revokeConsent = revokeConsent
         self.changed = changed
     }
 
@@ -62,17 +59,10 @@ public final class AIServiceList {
         return ["services": services, "maxCustomEndpoints": engine.providers.contains { $0.id == "custom" } ? 1 : 0]
     }
 
-    /// Exposes the only switched-on service, or all of them, and asks again when that changes.
+    /// Exposes the only switched-on service, or all of them.
     public func refreshExposure() {
         let ids = engine.enabled.map(\.id)
-        let exposure = ids.count == 1 ? ids[0] : "combined"
-        // If the withdrawal cannot be saved, the old choice stays; the engine refuses switched-off services.
-        guard exposure != store.exposure, revokeConsent() else { return }
-        store.setExposure(exposure)
-    }
-
-    private func askAgain() throws {
-        guard revokeConsent() else { throw AIFailure("service", "Couldn’t save the change to the AI permission.") }
+        store.setExposure(ids.count == 1 ? ids[0] : "combined")
     }
 
     private func applied() {
@@ -94,7 +84,6 @@ public final class AIServiceList {
         }
         try await verify(id, key, address)
         try Task.checkCancellation()
-        try askAgain()
         guard store.saveKey(key, url: address, provider: id) else { throw AIFailure("service", "Couldn’t save the key on this device.") }
         store.setDisabledProviders(store.disabledProviders.subtracting([id]))
         applied()
@@ -103,8 +92,8 @@ public final class AIServiceList {
 
     public func disconnect(_ providerId: String) throws {
         let id = try resolve(providerId)
-        try askAgain()
         guard store.removeKey(id) else { throw AIFailure("service", "Couldn’t remove the saved key.") }
+        engine.cancelProvider(id)
         store.setDisabledProviders(store.disabledProviders.subtracting([id]))
         store.setAllowedModels(nil, provider: id)
         applied()
@@ -114,8 +103,8 @@ public final class AIServiceList {
         let id = try resolve(providerId)
         let disabled = enabled ? store.disabledProviders.subtracting([id]) : store.disabledProviders.union([id])
         guard disabled != store.disabledProviders else { return }
-        try askAgain()
         store.setDisabledProviders(disabled)
+        if !enabled { engine.cancelProvider(id) }
         applied()
     }
 
@@ -126,7 +115,6 @@ public final class AIServiceList {
 
     public func setAllowPaid(_ allow: Bool) throws {
         guard allow != store.allowPaidOpenRouter else { return }
-        try askAgain()
         store.setAllowPaid(allow)
         changed()
     }
