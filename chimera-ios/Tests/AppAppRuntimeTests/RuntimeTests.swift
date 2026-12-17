@@ -180,4 +180,17 @@ final class FakeSystemNotifications: NotificationHost {
     @Test func ruleListCompiles() async {
         #expect(await RuntimeSession.contentRules() != nil)
     }
+
+    @Test func localHostsAreBlockedWithOrWithoutUserinfo() throws {
+        let patterns = try RuntimeSession.blockedURLPatterns.map { try NSRegularExpression(pattern: $0) }
+        func blocked(_ url: String) -> Bool {
+            patterns.contains { $0.firstMatch(in: url, range: NSRange(url.startIndex..., in: url)) != nil }
+        }
+        for url in ["http://127.0.0.1/", "http://x@127.0.0.1/", "https://a:b@192.168.1.2:8080/", "ws://x@localhost:9/"] {
+            #expect(blocked(url), "\(url)")
+        }
+        for url in ["https://example.com/", "https://x@example.com/", "https://example.com/?q=@10.0.0.1"] {
+            #expect(!blocked(url), "\(url)")
+        }
+    }
 }

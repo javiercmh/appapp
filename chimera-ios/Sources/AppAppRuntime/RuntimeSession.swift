@@ -116,17 +116,23 @@ public final class RuntimeSession: NSObject {
 
     private static var compiled: WKContentRuleList?
 
-    /// The Internet is open, as on Android; local and private host literals stay blocked.
-    static func contentRules() async -> WKContentRuleList? {
-        if let compiled { return compiled }
+    /// URL filters for local and private host literals, with or without userinfo before the host.
+    static var blockedURLPatterns: [String] {
         // The rule compiler supports no alternation, so every scheme and host pattern is its own rule.
         let hosts = ["localhost[:/]", "[^/]*\\.localhost[:/]", "[^/]*\\.local[:/]", "[^/]*\\.internal[:/]", "127\\.", "10\\.", "0\\.",
                      "192\\.168\\.", "169\\.254\\.", "172\\.1[6-9]\\.", "172\\.2[0-9]\\.", "172\\.3[01]\\.",
                      "100\\.6[4-9]\\.", "100\\.[7-9][0-9]\\.", "100\\.1[01][0-9]\\.", "100\\.12[0-7]\\.",
                      "\\[::1\\]", "\\[::\\]", "\\[fe80", "\\[f[cd]", "\\[::ffff"]
-        let rules: [[String: Any]] = ["https?", "wss?"].flatMap { scheme in
-            hosts.map { ["trigger": ["url-filter": "^\(scheme)://\($0)"], "action": ["type": "block"]] }
+        return ["https?", "wss?"].flatMap { scheme in
+            hosts.flatMap { ["^\(scheme)://\($0)", "^\(scheme)://[^/]*@\($0)"] }
         }
+    }
+
+    /// The Internet is open, as on Android; local and private host literals stay blocked.
+    static func contentRules() async -> WKContentRuleList? {
+        if let compiled { return compiled }
+        let rules: [[String: Any]] = blockedURLPatterns.map { ["trigger": ["url-filter": $0], "action": ["type": "block"]] }
+        try? await WKContentRuleListStore.default().removeContentRuleList(forIdentifier: "app2-offline-v2")
         guard let data = try? JSONSerialization.data(withJSONObject: rules), let text = String(data: data, encoding: .utf8) else { return nil }
         compiled = try? await WKContentRuleListStore.default().compileContentRuleList(
             forIdentifier: "app2-online-v2", encodedContentRuleList: text)

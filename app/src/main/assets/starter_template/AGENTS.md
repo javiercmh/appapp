@@ -145,9 +145,9 @@ runtime section before implementing a capability and feature-detect APIs on olde
 
 **Available:** standard DOM, Canvas, WebGL, Web Audio, CSS and browser storage, subject to the
 installed WebView. Keep records/settings in `data/` even though browser storage is available.
-Internet is **off for new/imported apps**. Bundle scripts, fonts and assets locally; remote
-requests require the user to grant Internet in App² and can still fail offline or because of CORS.
-Native AI has its own provider setup and permission; it does not require a subapp Internet grant.
+Internet needs no permission, and local or private network addresses are blocked. Bundle scripts,
+fonts and assets locally so the app works offline; remote requests can also fail because of CORS.
+Native AI has its own provider setup; iOS also asks the user's consent before sending content.
 
 **File selection works:** `<input type="file">` opens Android's picker. Read a selected JSON file
 with `file.text()`; binary files with `file.arrayBuffer()` or `FileReader`. Choosing a file does
@@ -215,7 +215,7 @@ The `js/bridge.js` wrapper exposes asynchronous AI methods: `ai.providers()`, `a
 `ai.start({ providerId, model, instructions, input, reasoningEffort, images? })` (photos for OCR: see PACKAGING.md, "Images"), `ai.result(id)`, `ai.wait(id)`,
 `ai.cancel(id)` and `ai.acknowledge(id)`, alongside integrated host settings (`hostSettings`) and
 updates (`updates`). The host owns provider credentials, routing, model requests, notification
-settings, permission grants, and completed response text. Subapps expose host-managed AI
+settings, and completed response text. Subapps expose host-managed AI
 providers, theme sync, notifications, cross-platform JSON data backup, permissions, and update
 review inside their own Settings UI through `hostSettings` and `updates`, with `ai.openSettings()` as
 the fallback on older hosts. When the host supports `ai.services`, the subapp draws its own AI services UI
@@ -239,7 +239,7 @@ before using a capability:
 
 - [Subapp AI guide](PACKAGING.md#subapp-ai-guide): providers, models, requests, operation sessions, failures
 - [Integrated host settings](PACKAGING.md#integrated-host-settings): `hostSettings` for theme sync, AI providers, notifications, JSON data backup, and permissions
-- [Permissions and offline mode](PACKAGING.md#permissions-and-offline-mode): AI, notifications and Internet grants
+- [Native permissions](PACKAGING.md#native-permissions): the OS permissions and `host.capabilities()`
 - [Scheduled notifications](PACKAGING.md#scheduled-notifications)
 - [Sharing](PACKAGING.md#sharing): share story text or UTF-8 files through Android’s Sharesheet.
 - [Save as](PACKAGING.md#save-as) and [choosing a file from the phone](PACKAGING.md#choosing-a-file-from-the-phone).

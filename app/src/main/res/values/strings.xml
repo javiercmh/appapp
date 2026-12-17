@@ -106,7 +106,7 @@
     <string name="library_menu">More options for %1$s</string>
     <string name="library_open_app">Open %1$s</string>
     <string name="library_app_fallback">Personal app</string>
-    <string name="library_empty">Browse the catalog or import an app you already have.</string>
+    <string name="library_empty">Import an app, or start from the template.</string>
     <plurals name="library_count">
         <item quantity="one">%d app</item>
         <item quantity="other">%d apps</item>
@@ -271,7 +271,7 @@
     <string name="backup_restore_short">Restore</string>
     <string name="update_status_source_label">Updates come from</string>
     <string name="update_status_change">Change</string>
-    <string name="update_status_back_to_publisher">Back to the publisher’s repository</string>
+    <string name="update_status_back_to_publisher">Back to the publisher’s source</string>
     <string name="update_status_auto">Check automatically</string>
     <string name="update_status_done">Done</string>
     <string name="update_status_check_again">Check again</string>

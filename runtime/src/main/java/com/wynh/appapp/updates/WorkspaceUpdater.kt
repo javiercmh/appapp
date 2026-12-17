@@ -27,6 +27,10 @@ class WorkspaceUpdater(private val directory: File) {
          */
         @Volatile
         var trackBranch: String? = null
+
+        /** Whether the host would read [branch] back as its own track, so it cannot be chosen. */
+        fun overridesBranch(branch: String): Boolean =
+            trackBranch.let { it != null && branch != it && branch in TRACK_BRANCHES }
     }
 
     private val workspace = File(directory, "workspace")

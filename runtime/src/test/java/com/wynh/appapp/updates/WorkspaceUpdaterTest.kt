@@ -23,6 +23,22 @@ class WorkspaceUpdaterTest {
     private fun write(root: File, path: String, value: String) { val f = File(root, path); f.parentFile!!.mkdirs(); f.writeText(value) }
     private fun workspace(): File = temp.newFolder().also { write(it, "workspace/index.html", "old"); write(it, "workspace/data/stories.json", "saved stories"); write(it, "workspace/data/settings.json", "user settings"); val photo = File(it, "workspace/photos/photo.png"); photo.parentFile!!.mkdirs(); photo.writeBytes(byteArrayOf(0, -1, 42, 0)) }
 
+    @Test fun fixedTrackRewritesOnlyTheTrackBranches() {
+        val root = workspace(); val engine = WorkspaceUpdater(root)
+        val (pkg, files) = packageFiles("1")
+        engine.install(pkg, files, sha1, 3)
+        try {
+            WorkspaceUpdater.trackBranch = "dev"
+            assertEquals("dev", engine.installed()!!.source.branch)
+            assertTrue(WorkspaceUpdater.overridesBranch("main"))
+            assertFalse(WorkspaceUpdater.overridesBranch("feature/x"))
+            val state = File(root, "update-state.json")
+            state.writeText(state.readText().replace("\"main\"", "\"feature/x\""))
+            assertEquals("feature/x", engine.installed()!!.source.branch)
+        } finally { WorkspaceUpdater.trackBranch = null }
+        assertFalse(WorkspaceUpdater.overridesBranch("main"))
+    }
+
     @Test fun updatePreservesUserFilesAndRemovesOnlyManaged() {
         val root = workspace(); val engine = WorkspaceUpdater(root)
         val (v1, files1) = packageFiles("1")

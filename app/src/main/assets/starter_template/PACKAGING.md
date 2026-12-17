@@ -381,8 +381,8 @@ Use `host.capabilities()` from `js/bridge.js` to detect the bridge features avai
 | `host.capabilities()` | Android App² | Android chimera, GitHub | Android chimera, store | iOS chimera |
 | --- | --- | --- | --- | --- |
 | `storage` | yes | yes | yes | yes |
-| `ai` | yes | with AI configured | with AI configured | with AI providers declared |
-| `settings` | yes | yes | yes | with `ui.settingsEntry: "integrated"` |
+| `ai` | yes | yes | yes | with OpenRouter or a custom endpoint declared |
+| `settings` | yes | with `ui.settingsEntry: "integrated"` | with `ui.settingsEntry: "integrated"` | with `ui.settingsEntry: "integrated"` |
 | `notifications` | yes | yes | yes | yes |
 | `exactAlarms` | yes | yes | yes | yes (always allowed, nothing to open) |
 | `updates` | yes | yes | no | no |
@@ -410,8 +410,7 @@ Native `AndroidStorage.scheduleNotification` requires the timestamp **as a strin
 32-bit integer ID replaces its existing alarm; do not use `Date.now()` as the ID. Use
 `cancelScheduledNotification(id)` to remove it.
 
-Notification permission has two layers: the subapp grant and Android's permission/settings for
-App². Re-check `hasNotificationPermission()` on window `focus` and when `visibilitychange` becomes
+Notification permission is the OS permission of the host app. Re-check `hasNotificationPermission()` on window `focus` and when `visibilitychange` becomes
 visible after requesting permission or opening Settings.
 
 The host uses exact `AlarmManager` alarms. On Android 12 and later, check
@@ -698,7 +697,7 @@ During native save, restore, backup capture, or update operations, the affected 
 
 Text version history covers known UTF-8 text formats only. Binary and unknown files, and files with a text extension that are not valid UTF-8, remain untouched on text-history restore; use ZIP export or full-library backup for all workspace files.
 
-Internet-granted apps have broad web networking. Known local/private host names and literal IP addresses are filtered, but this is not complete isolation against DNS, redirect, or other networking paths. Do not treat the host's filter as a complete network sandbox.
+Apps have broad web networking. Known local/private host names and literal IP addresses are filtered, but this is not complete isolation against DNS, redirect, or other networking paths. Do not treat the host's filter as a complete network sandbox.
 
 ## Sharing
 

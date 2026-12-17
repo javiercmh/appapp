@@ -59,14 +59,16 @@ class UpdateController(
     }
 
     private fun changeSource(current: GitHubSource) = chooseSource("Change update source",
-        "Choose the repository and branch this app follows, for example a dev branch. Nothing changes until you review and confirm an update from it.", current)
+        "Choose the repository and branch this app follows. " +
+            (if (trackBranch() == WorkspaceUpdater.DEV_BRANCH) "This is App² Dev: it follows dev, so use App² for main. " else "This is App²: it follows main, so use App² Dev for dev. ") +
+            "Nothing changes until you review and confirm an update.", current)
 
     private fun trackBranch(): String = WorkspaceUpdater.trackBranch ?: WorkspaceUpdater.STABLE_BRANCH
 
     /** Asks for a repository and branch, then checks that source. */
     private fun chooseSource(title: String, message: String, initial: GitHubSource?) {
         val repo = TextInputEditText(uiContext).apply { setSingleLine(); setText(initial?.let { "${it.owner}/${it.repository}" } ?: "") }
-        val branch = TextInputEditText(uiContext).apply { setSingleLine(); setText(initial?.branch ?: trackBranch()) }
+        val branch = TextInputEditText(uiContext).apply { setSingleLine(); setText(initial?.branch?.takeUnless(WorkspaceUpdater::overridesBranch) ?: trackBranch()) }
         val padding = (24 * activity.resources.displayMetrics.density).toInt()
         val repoLayout = TextInputLayout(uiContext).apply {
             hint = "Repository (owner/repository)"
@@ -98,6 +100,11 @@ class UpdateController(
             }
             try {
                 val source = parseSource(repository, branch.text.toString())
+                if (WorkspaceUpdater.overridesBranch(source.branch)) {
+                    val app = if (source.branch == WorkspaceUpdater.DEV_BRANCH) "App² Dev" else "App²"
+                    branchLayout.error = "Use $app to follow ${source.branch}"
+                    return@Action
+                }
                 dialog.dismiss()
                 check(source)
             } catch (error: IllegalArgumentException) {
@@ -115,7 +122,8 @@ class UpdateController(
             val names = runCatching { withContext(Dispatchers.IO) { downloader.branches(target.owner, target.repository) } }
             layout.helperText = null
             if (activity.isFinishing) return@launch
-            names.onFailure { layout.error = it.message ?: "Could not load branches" }.onSuccess { list ->
+            names.onFailure { layout.error = it.message ?: "Could not load branches" }.onSuccess { all ->
+                val list = all.filterNot(WorkspaceUpdater::overridesBranch)
                 if (list.isEmpty()) { layout.error = "No branches found"; return@onSuccess }
                 val current = list.indexOf(branch.text.toString().trim())
                 MaterialAlertDialogBuilder(uiContext).setTitle("Branches of ${target.owner}/${target.repository}")
@@ -305,7 +313,7 @@ class UpdateController(
             else uiContext.getString(com.wynh.appapp.R.string.update_status_branch, source.branch)
         find<android.view.View>(com.wynh.appapp.R.id.update_status_source_change).setOnClickListener { sheet.dismiss(); changeSource(source) }
         val publisher = publisherSource()
-        if (publisher != null && !sameRepository(publisher, source)) {
+        if (publisher != null && (!sameRepository(publisher, source) || source.branch != trackBranch())) {
             find<android.view.View>(com.wynh.appapp.R.id.update_status_back_to_publisher).apply {
                 visibility = android.view.View.VISIBLE
                 setOnClickListener { sheet.dismiss(); check(publisher.copy(branch = trackBranch())) }
