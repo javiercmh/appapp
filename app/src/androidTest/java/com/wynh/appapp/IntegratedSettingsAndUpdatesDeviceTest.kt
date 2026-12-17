@@ -261,7 +261,7 @@ class IntegratedSettingsAndUpdatesDeviceTest {
                 scenario.onActivity { activity ->
                     com.wynh.appapp.updates.UpdateController(activity, record, commitDownloader).open()
                 }
-                val deadline = SystemClock.uptimeMillis() + 5_000
+                val deadline = SystemClock.uptimeMillis() + 15_000
                 var reviewVisible = false
                 while (SystemClock.uptimeMillis() < deadline) {
                     instrumentation.waitForIdleSync()

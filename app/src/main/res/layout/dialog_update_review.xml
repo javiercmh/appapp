@@ -83,15 +83,15 @@
                     android:layout_height="wrap_content"
                     android:minHeight="48dp"
                     android:text="@string/settings_auto_updates_title"
-                    android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
-                    android:textColor="@color/on_surface" />
+                    android:textColor="@color/on_surface"
+                    android:textSize="15sp" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_auto_updates_summary"
                     android:textColor="@color/on_surface_muted"
-                    android:textSize="12sp" />
+                    android:textSize="13sp" />
             </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

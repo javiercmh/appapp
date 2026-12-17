@@ -6,6 +6,7 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@color/background</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="materialSwitchStyle">@style/Widget.AppApp.Switch</item>
     </style>
 
     <!-- DayNight theme for SubappRuntimeActivity so native host dialogs follow the active subapp theme. -->
@@ -21,6 +22,7 @@
         <item name="colorOnSurface">@color/on_surface</item>
         <item name="colorOnSurfaceVariant">@color/on_surface_muted</item>
         <item name="colorOutline">@color/border_color</item>
+        <item name="materialSwitchStyle">@style/Widget.AppApp.Switch</item>
     </style>
 
     <!-- Fullscreen Dialog Theme that matches parent dimensions 100% without floating margins -->
@@ -30,6 +32,13 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+
+    <!-- Switches keep a visible off state: muted thumb and outline on the variant surface (WCAG 1.4.11). -->
+    <style name="Widget.AppApp.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="thumbTint">@color/switch_thumb</item>
+        <item name="trackTint">@color/switch_track</item>
+        <item name="trackDecorationTint">@color/switch_track_outline</item>
     </style>
 
     <style name="Widget.AppApp.BottomNavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">

@@ -54,14 +54,21 @@ The `github` block suggests the source when an app is first linked. Its optional
 installation (App² builds before Dev build 11 still require it, so keep it on a
 release branch until phones have a newer App²). After that the
 user's chosen source decides where updates come from. Tapping Update on a linked
-app checks its source right away; **Change source** on the result (up to date,
-review, or a failed check) edits the repository (`owner/repository`, a github.com URL also works) and branch
+app checks its source right away. When nothing is new, a status sheet shows the app,
+**✓ Up to date**, its version and the check time, and **Get updates from**: **Stable**
+(the publisher's `main`) or **Dev** (its `dev`), with a line describing the selected one.
+Picking the other one checks that branch and opens a review whose action is
+**Switch to Stable** or **Switch to Dev**; this switch within the publisher's repository is
+described, not shown as a source warning. Any other source (a fork, another branch or a
+pinned commit) replaces the picker with its repository and branch, **Change**, and
+**Back to the publisher's Stable version**. **Other source…** on the status sheet, and
+**Change source** on a review or a failed check, edit the repository (`owner/repository`, a github.com URL also works) and branch
 (type it, or tap the arrow to pick from the repository's branches on GitHub),
 so a phone can follow a `dev` branch or a fork. The downloaded manifest's `github`
 block does not have to match the chosen source; a dev branch can keep the main
-branch's manifest. A new source is saved only when an update from it is installed,
-and like any source change it is shown as a warning that needs **Update anyway**.
-Switching back to `main` works the same way.
+branch's manifest. A new source is saved only when an update from it is installed;
+other than a Stable/Dev switch, a source change is shown as a warning that needs
+**Update anyway**.
 
 Publisher IDs are independent of App²'s stable installed subapp IDs. The host
 resolves the branch to a commit and downloads only declared files at that commit,
@@ -72,7 +79,7 @@ The repository must be anonymously readable from the phone; SSH access on the
 development computer alone does not grant phone access. Every package must manage `index.html` and `manifest.json`. File paths must be
 relative, unique, without hidden components or traversal, and cannot overlap as
 files/directories. Update limits: 256 files, 8 MiB per asset, 256 KiB manifest and 32 MiB
-per download. The host rejects redirects. A changed publisher ID or source is shown in the review dialog as a warning and applies only after the user chooses Update anyway; the warning names the permissions the new code will inherit. Library ZIP installation
+per download. The host rejects redirects. A changed publisher ID or source (other than a Stable/Dev switch picked in the status sheet) is shown in the review dialog as a warning and applies only after the user chooses Update anyway; the warning names the permissions the new code will inherit. Library ZIP installation
 also rejects traversal, duplicate paths, missing root index.html and archives over
 1024 entries, 8 MiB per file or 32 MiB expanded total.
 
@@ -112,7 +119,7 @@ ordinary History remains independent and is not a complete binary backup.
 GitHub updates save the workspace before and after installation in **Backup & Restore → Versions**.
 Use **Save current version** to capture a text snapshot at any time. Restore earlier
 versions from the same dialog. If publisher content matches the
-last installed update, it reports **App is up to date** with no Update action, even
+last installed update, it reports **✓ Up to date** with no Update action, even
 when local edits differ or unrelated repository commits exist. Restoring also saves the current
 workspace first. By default, restore rolls back captured app files identified by
 the manifest or installed publisher metadata. Personal files, including files in
@@ -127,13 +134,12 @@ Subapps such as LingoMage follow App²'s branch model (`dev` for work, `main` fo
 publisher release bumps `version` in `manifest.json` on `dev` and then fast-forwards
 `main`. Leave `app2Update.github.branch` out (it defaults to `main`); dev branches
 already do. Before a release fast-forwards a manifest without it to `main`, make sure
-an App² release that accepts it (Dev build 11 or later) is out. To try unreleased work on a phone, tap Update, then
-**Change source** and set the branch to `dev`, then set it back to `main` to return
-to releases. Each switch is a source change that needs **Update anyway**; permissions
-and user data are kept. A version bump on `dev` is optional: App² offers any change
-to managed files and reports **App is up to date** only when the files and version
+an App² release that accepts it (Dev build 11 or later) is out. To try unreleased work on a phone, tap Update and pick **Dev**; pick
+**Stable** to return to releases. Each switch needs **Switch to Dev** or **Switch to Stable**
+in its review; permissions and user data are kept. A version bump on `dev` is optional: App² offers any change
+to managed files and reports **✓ Up to date** only when the files and version
 match what is installed. A lower `version` is still offered, marked **⚠ Older version** with an
-**Install older version** button, so switching back from `dev` to `main` works.
+**Install older version** button. After a picked switch to Stable the review's note says the version may be older instead, and the action stays **Switch to Stable**.
 Versions compare as dotted numbers with an optional pre-release suffix:
 `1.2.46 < 1.2.47-dev.3 < 1.2.47`, so a dev build can read as newer than its release.
 
@@ -149,7 +155,7 @@ earlier versions"). When the offered version has no notes (no field, a `dev` bra
 with the same version, or an older version), it lists the newest commit subjects
 instead (with "+ N more commits"). **Show changed files**
 lists the added (+), changed (~) and removed (−) files. If no managed file changed and
-the version is the same, it reports **App is up to date**. Only after **Update** does
+the version is the same, it reports **✓ Up to date**. Only after **Update** does
 App² download the reviewed commit, four files at a time with a progress bar, while
 the app keeps running. Managed files the publisher did not touch are copied from the
 workspace when they still match the hashes recorded at the last install, so only the
