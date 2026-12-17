@@ -88,6 +88,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
     buildFeatures {
         viewBinding = true
         buildConfig = true
@@ -163,5 +164,8 @@ tasks.register("assembleSignedDev") {
 androidComponents {
     onVariants(selector().withBuildType("dev")) { variant ->
         variant.outputs.forEach { it.versionCode.set(devVersionCode) }
+    }
+    onVariants { variant ->
+        variant.androidTest?.sources?.kotlin?.addStaticSourceDirectory("../runtime/device-tests")
     }
 }

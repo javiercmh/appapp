@@ -64,7 +64,7 @@ object SubappBackupArchive {
                     checkedZipDestination(staging, it.name)
                     require(!it.isDirectory && seen.add(it.name)) { "Duplicate or unexpected backup entry: ${it.name}" }
                 }
-                val metadata = zip.getEntry(MANIFEST) ?: error("Not an App² subapp backup")
+                val metadata = zip.getEntry(MANIFEST) ?: error("Not a subapp backup")
                 val json = zip.getInputStream(metadata).use { source ->
                     val out = java.io.ByteArrayOutputStream()
                     copyLimited(source, out, MAX_MANIFEST_BYTES)

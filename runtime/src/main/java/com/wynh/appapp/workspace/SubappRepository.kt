@@ -29,8 +29,15 @@ class SubappRepository(private val context: Context) {
         if (LibraryIndex(index).read() == LibraryState.Missing) LibraryIndex(index).write(emptyList())
         if (!migrationMarker.exists()) migrateLegacyWorkspace()
         migrationMarker.takeIf { it.isFile }?.readText()?.let(::cleanupLegacyStorage)
-        com.wynh.appapp.grants.SubappGrants.clearLegacyStorage(context)
+        clearLegacyPermissionStorage()
         return@synchronized list()
+    }
+
+    private fun clearLegacyPermissionStorage() {
+        for (name in listOf("subapp_capability_grants", "subapp_self_managed_permissions")) {
+            val preferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+            if (preferences.all.isNotEmpty()) preferences.edit().clear().apply()
+        }
     }
 
     fun list(): List<SubappRecord> = synchronized(operationLock) {

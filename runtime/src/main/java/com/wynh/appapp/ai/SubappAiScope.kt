@@ -1,5 +1,6 @@
 package com.wynh.appapp.ai
 
+import com.wynh.appapp.workspace.subappDisplayName
 import android.content.Context
 import androidx.annotation.VisibleForTesting
 import com.google.gson.Gson
@@ -134,7 +135,7 @@ class SubappAiScope internal constructor(
         OpenAiOAuthApi(http),
         IdTokenValidator(),
         scope,
-        displayName = { com.wynh.appapp.grants.SubappGrants.displayName(app, appId) }
+        displayName = { subappDisplayName(app, appId) }
     ).apply { setForeground(initialForeground) }
     val inference = OpenAiInferenceRepository(http, auth)
 
@@ -148,7 +149,7 @@ class SubappAiScope internal constructor(
         private set
     val openRouterConnected: Boolean get() = openRouterKey != null
     val allowPaidModels: Boolean get() = preferences.getBoolean("openrouter_allow_paid", false)
-    val openRouter = OpenRouterInferenceRepository(http, { openRouterKey }, { allowPaidModels }, { com.wynh.appapp.grants.SubappGrants.displayName(app, appId) })
+    val openRouter = OpenRouterInferenceRepository(http, { openRouterKey }, { allowPaidModels }, { subappDisplayName(app, appId) })
 
     private val geminiStore = EncryptedApiKeyStore(
         app, spec.geminiAlias, spec.geminiFile, "Gemini key", spec.geminiAad

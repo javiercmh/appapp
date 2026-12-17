@@ -19,7 +19,7 @@ internal data class AiPresentation(
 @VisibleForTesting(otherwise = VisibleForTesting.PACKAGE_PRIVATE)
 object AiNotificationCopy {
     const val DEFAULT_TITLE = "AI request in progress"
-    const val DEFAULT_BODY = "AppApp will continue while you use another app."
+    const val DEFAULT_BODY = "The request will continue while you use another app."
     const val LEASE_BODY = "Waiting for the next step."
     const val MAX_TITLE = 60
     const val MAX_BODY = 140

@@ -1,5 +1,6 @@
 package com.wynh.appapp.ai
 
+import com.wynh.appapp.workspace.subappDisplayName
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
@@ -11,7 +12,6 @@ import com.wynh.appapp.ai.auth.AuthPhase
 import com.wynh.appapp.ai.network.ApiFailure
 import com.wynh.appapp.ai.network.ClaudeInferenceRepository
 import com.wynh.appapp.ai.network.CustomEndpoint
-import com.wynh.appapp.grants.SubappGrants
 import com.wynh.appapp.host.runtimeHost
 import com.wynh.appapp.runtime.R
 import kotlinx.coroutines.launch
@@ -104,7 +104,7 @@ class AiServices(
     fun connect(providerId: String): String? {
         val scope = ai
         if (!visible()) return "not_visible"
-        val name = SubappGrants.displayName(activity, appId)
+        val name = subappDisplayName(activity, appId)
         return when {
             providerId == "chatgpt" -> { signIn(scope); null }
             providerId == AiCredentialSheet.NEW_CUSTOM && allowedKind("custom") || isKnown(scope, providerId) ->

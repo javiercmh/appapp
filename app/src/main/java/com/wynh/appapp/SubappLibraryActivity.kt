@@ -20,7 +20,6 @@ import android.os.Build
 import android.view.ViewGroup
 import android.graphics.BitmapFactory
 import android.widget.TextView
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.wynh.appapp.settings.AppSettingsManager
@@ -1057,7 +1056,6 @@ class SubappLibraryActivity : AppCompatActivity() {
                     if (!AppIdentityManager(this@SubappLibraryActivity, record).requestInstall())
                         Toast.makeText(this@SubappLibraryActivity, R.string.shortcut_request_failed, Toast.LENGTH_LONG).show()
                 }
-                content.findViewById<View>(R.id.permissions_app).visibility = View.GONE
                 content.findViewById<View>(R.id.backup_app).setOnClickListener { popup.dismiss(); showAppBackup(record, name) }
                 content.findViewById<View>(R.id.configure_app).setOnClickListener { popup.dismiss(); showConfigure(record) }
                 popup.showAsDropDown(anchor, 0, 0, android.view.Gravity.END)
@@ -1065,7 +1063,6 @@ class SubappLibraryActivity : AppCompatActivity() {
         }
     }
 
-    private fun notificationsAllowed() = NotificationManagerCompat.from(this).areNotificationsEnabled()
 
     private fun finishReorder(commit: Boolean) {
         val original = reorderOriginal

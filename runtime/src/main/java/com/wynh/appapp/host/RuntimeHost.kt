@@ -7,6 +7,10 @@ import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AppCompatActivity
 import com.wynh.appapp.ai.AppAiManager
 import com.wynh.appapp.workspace.SubappRecord
+import com.wynh.appapp.workspace.SubappDataBackup
+import com.wynh.appapp.runtime.RuntimeActivity
+import com.wynh.appapp.ai.network.ClaudeInferenceRepository
+import com.wynh.appapp.ai.network.CustomEndpoint
 
 /** Public provider metadata exposed to integrated subapp Settings (no credentials or account IDs). */
 data class HostProviderStatus(
@@ -46,6 +50,9 @@ data class SubappUpdateStatus(
 interface RuntimeHost {
     /** The process-wide AI request manager. */
     val ai: AppAiManager
+
+    /** The bundled subapp ID in a standalone host. Library hosts run more than one app. */
+    val fixedAppId: String? get() = null
 
     /** Scheme of `<scheme>://subapp/<id>` links (`appapp`, `appapp-dev`, ...). */
     val appLinkScheme: String
@@ -93,28 +100,108 @@ interface RuntimeHost {
     val supportsIntegratedSettings: Boolean get() = false
 
     /** Public status for `window.AppSettings` `action: "status"`. */
-    fun settingsCapabilities(context: Context, record: SubappRecord): HostSettingsCapabilities? = null
+    fun settingsCapabilities(context: Context, record: SubappRecord): HostSettingsCapabilities? {
+        if (!supportsIntegratedSettings) return null
+        val allowed = allowedAiProviders(record.id)
+        val appAi = ai.forApp(record.id)
+        val builtIn = listOf(
+            "chatgpt" to "ChatGPT",
+            "openrouter" to "OpenRouter",
+            "gemini" to "Gemini",
+            ClaudeInferenceRepository.ID to ClaudeInferenceRepository.NAME
+        ).filter { (id, _) -> allowed == null || id in allowed }.map { (id, name) ->
+            val connected = appAi.registry.providers.firstOrNull { it.id == id }?.connected() == true
+            HostProviderStatus(
+                id = id,
+                name = name,
+                connected = connected,
+                enabled = connected && appAi.isProviderEnabledForSubapps(id)
+            )
+        }
+        val customSaved = appAi.customEndpoints.filter { allowed == null || "custom" in allowed }.map { endpoint ->
+            val id = endpoint.providerId
+            HostProviderStatus(
+                id = id,
+                name = appAi.customDisplayName(endpoint),
+                connected = true,
+                enabled = appAi.isProviderEnabledForSubapps(id),
+                kind = "custom"
+            )
+        }
+        val customAdd = if ((allowed == null || "custom" in allowed) && appAi.customEndpoints.size < CustomEndpoint.MAX_ENDPOINTS) {
+            val addId = if (appAi.customEndpoint(CustomEndpoint.LEGACY_ID) == null) CustomEndpoint.LEGACY_ID else CustomEndpoint.NEW_ID
+            listOf(
+                HostProviderStatus(
+                    id = addId,
+                    name = CustomEndpoint.DEFAULT_NAME,
+                    connected = false,
+                    enabled = false,
+                    kind = "custom",
+                    canAdd = true
+                )
+            )
+        } else emptyList()
+
+        return HostSettingsCapabilities(
+            providers = builtIn + customSaved + customAdd,
+            active = appAi.exposure,
+            aiGranted = true,
+            notifications = true,
+            backup = SubappDataBackup.hasSeedJsonFiles(record.workspaceDir),
+            permissions = false
+        )
+    }
 
     /** Opens focused native AI provider settings over [activity] for [providerId]. */
     fun openProviderSettings(activity: AppCompatActivity, record: SubappRecord, providerId: String, onClosed: () -> Unit) {}
 
     /** Opens native notification and exact-alarm settings for [record] over [activity]. */
-    fun openNotificationSettings(activity: AppCompatActivity, record: SubappRecord, onClosed: () -> Unit) {}
+    fun openNotificationSettings(
+        activity: AppCompatActivity,
+        record: SubappRecord,
+        onClosed: () -> Unit
+    ) {
+        try {
+            activity.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.packageName)
+            )
+        } catch (_: android.content.ActivityNotFoundException) {
+            activity.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(android.net.Uri.fromParts("package", activity.packageName, null))
+            )
+        } finally {
+            onClosed()
+        }
+    }
 
     /** Opens native data-only JSON backup & restore for [record] over [activity]. */
-    fun openBackupSettings(activity: AppCompatActivity, record: SubappRecord, onClosed: () -> Unit) {}
+    fun openBackupSettings(
+        activity: AppCompatActivity,
+        record: SubappRecord,
+        onClosed: () -> Unit
+    ) {
+        (activity as? RuntimeActivity)?.let {
+            it.dataBackupLauncher.show(record, uiContext = it.runtimeDialogContext(), onClosed = onClosed)
+        } ?: onClosed()
+    }
 
     /** Opens native capability permissions for [record] over [activity]. */
-    fun openPermissionsSettings(activity: AppCompatActivity, record: SubappRecord, onClosed: () -> Unit) {}
+    fun openPermissionsSettings(activity: AppCompatActivity, record: SubappRecord, onClosed: () -> Unit) =
+        openNotificationSettings(activity, record, onClosed)
 
     /** Syncs native dialog / system bar theme with the subapp's `"light"` / `"dark"` appearance. */
-    fun onSubappThemeChanged(activity: AppCompatActivity, theme: String, followSystem: Boolean) {}
+    fun onSubappThemeChanged(activity: AppCompatActivity, theme: String, followSystem: Boolean) {
+        (activity as? RuntimeActivity)?.applySubappTheme(theme, followSystem)
+    }
 
     /**
      * The launcher behind `hostSettings.exportData()`, `chooseRestore()` and `applyRestore()` for [activity],
      * or null when this host draws backup only in its own sheet.
      */
-    fun dataBackupLauncher(activity: AppCompatActivity): com.wynh.appapp.workspace.SubappDataBackupLauncher? = null
+    fun dataBackupLauncher(activity: AppCompatActivity): com.wynh.appapp.workspace.SubappDataBackupLauncher? =
+        (activity as? RuntimeActivity)?.dataBackupLauncher
 
     /** Updates drawn by the subapp over [activity] (`updates.review()` …, level 14), or null when this host has none. */
     fun subappUpdates(activity: AppCompatActivity, record: SubappRecord): com.wynh.appapp.updates.SubappUpdateApi? = null
@@ -123,7 +210,8 @@ interface RuntimeHost {
      * The context native dialogs over [activity] are built with, carrying the subapp's current day/night choice.
      * An activity that handles uiMode itself can keep a stale theme after a local night-mode change.
      */
-    fun dialogContext(activity: androidx.activity.ComponentActivity): android.content.Context = activity
+    fun dialogContext(activity: androidx.activity.ComponentActivity): android.content.Context =
+        (activity as? RuntimeActivity)?.runtimeDialogContext() ?: activity
 }
 
 /** The embedding app's host, or null in a process without one (for example plain unit tests). */

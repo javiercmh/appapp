@@ -38,7 +38,7 @@ class AiProviderRegistry(
         return if (ready.size >= 2) ready + ExposedProvider("combined", "Combined", true) else ready
     }
     fun exposed(): ExposedProvider = if (exposure == "combined")
-        ExposedProvider("combined", "App² AI", providers.any { it.connected() && providerEnabled(it.id) })
+        ExposedProvider("combined", "Combined AI", providers.any { it.connected() && providerEnabled(it.id) })
     else providers.firstOrNull { it.id == exposure }?.let { ExposedProvider(it.id, it.name, it.connected()) }
         ?: ExposedProvider(exposure, if (com.wynh.appapp.ai.network.CustomEndpoint.isCustomProviderId(exposure))
             com.wynh.appapp.ai.network.CustomEndpoint.DEFAULT_NAME else exposure, false)

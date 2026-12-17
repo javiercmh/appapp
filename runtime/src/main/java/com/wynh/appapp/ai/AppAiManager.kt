@@ -1,5 +1,8 @@
 package com.wynh.appapp.ai
 
+import com.wynh.appapp.workspace.subappDisplayName
+import com.wynh.appapp.host.runtimeHost
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -28,7 +31,7 @@ import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
 /** Process-wide native request/session owner, foreground handshake coordinator, and per-subapp AI scope registry. */
-class AppAiManager(context: Context, private val legacySingleAppId: String? = null) {
+class AppAiManager(context: Context) {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val http = HttpGateway()
@@ -61,7 +64,7 @@ class AppAiManager(context: Context, private val legacySingleAppId: String? = nu
                 appId = id,
                 http = http,
                 parentScope = scope,
-                legacySingleApp = (id == legacySingleAppId),
+                legacySingleApp = (id == app.runtimeHost?.fixedAppId),
                 initialForeground = isForeground,
                 onConnectionChanged = { provider -> broadcastConnection(id, provider) },
                 onCancelProvider = { providerId -> cancelProvider(id, providerId) },
@@ -121,7 +124,7 @@ class AppAiManager(context: Context, private val legacySingleAppId: String? = nu
         val presentation = AiPresentation(
             notificationId = lease?.notificationId ?: nextNotificationId(),
             title = AiNotificationCopy.title(title), body = AiNotificationCopy.body(body),
-            appName = com.wynh.appapp.grants.SubappGrants.displayName(app, appId), open = openIntent)
+            appName = subappDisplayName(app, appId), open = openIntent)
         ledger.begin(id, AiRequestOwner(appId, taskId, route.provider.id, Job(), presentation, lease?.id))
         val job = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
@@ -234,7 +237,7 @@ class AppAiManager(context: Context, private val legacySingleAppId: String? = nu
         cancelApp(id)
         webViews.remove(id)
         scopes.remove(id)?.close()
-        val spec = SubappAiStorageSpec.forApp(id, legacySingleApp = (id == legacySingleAppId))
+        val spec = SubappAiStorageSpec.forApp(id, legacySingleApp = (id == app.runtimeHost?.fixedAppId))
         app.getSharedPreferences(spec.prefsName, Context.MODE_PRIVATE).edit().clear().commit()
         app.deleteSharedPreferences(spec.prefsName)
         val aliases = listOf(spec.chatGptAlias, spec.openRouterAlias, spec.geminiAlias, spec.claudeAlias, spec.customAlias)
@@ -306,7 +309,7 @@ class AppAiManager(context: Context, private val legacySingleAppId: String? = nu
         val lease = try {
             leases.open(appId, taskId, UUID.randomUUID().toString(), nextNotificationId(),
                 AiPresentation(title = AiNotificationCopy.title(title), body = AiNotificationCopy.leaseBody(body),
-                    appName = com.wynh.appapp.grants.SubappGrants.displayName(app, appId), open = openIntent), adopt)
+                    appName = subappDisplayName(app, appId), open = openIntent), adopt)
         } catch (_: IllegalStateException) {
             done(null, ApiFailure(ApiFailure.Kind.REQUEST_IN_PROGRESS, "Another task of this app already holds a background session.")); return
         }

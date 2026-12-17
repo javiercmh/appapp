@@ -553,7 +553,6 @@ internal object MarketplaceUi {
             onConfigure(installedRecord)
         }
 
-        binding.permissionsApp.visibility = View.GONE
 
         binding.deleteApp.setOnClickListener {
             popup.dismiss()

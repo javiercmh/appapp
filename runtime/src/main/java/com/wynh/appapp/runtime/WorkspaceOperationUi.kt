@@ -1,6 +1,6 @@
 package com.wynh.appapp.runtime
 
-import com.wynh.appapp.grants.SubappGrants
+import com.wynh.appapp.host.runtimeHost
 
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -36,7 +36,7 @@ object WorkspaceOperationUi {
                                 bar = body.findViewById(R.id.workspace_progress_bar)
                                 progress = MaterialAlertDialogBuilder(activity).setTitle(state.message).setView(body).setCancelable(false).show()
                             }
-                            detailView?.text = state.detail.ifEmpty { SubappGrants.uiContext(activity).getString(R.string.workspace_working) }
+                            detailView?.text = state.detail.ifEmpty { (activity.runtimeHost?.dialogContext(activity) ?: activity).getString(R.string.workspace_working) }
                             bar?.let { indicator ->
                                 val fraction = state.fraction
                                 if (fraction == null) { if (!indicator.isIndeterminate) { indicator.hide(); indicator.isIndeterminate = true; indicator.show() } }

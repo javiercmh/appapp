@@ -22,6 +22,7 @@ Existing subapps may contain an older bundled copy; consult the host repository 
 | Document | Covers |
 | --- | --- |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Ownership, transactions, threads, history and the security boundary |
+| [CHIMERA_ANDROID.md](CHIMERA_ANDROID.md) | Build and verify the shared Android runtime across both Chimera flavors |
 | [VISION_PLAN.md](VISION_PLAN.md) | Roadmap for the shared runtime and standalone chimera builds |
 | [SUBAPP_UPDATES.md](SUBAPP_UPDATES.md) | GitHub updates: publisher contract, review, recovery, publishing a subapp update |
 

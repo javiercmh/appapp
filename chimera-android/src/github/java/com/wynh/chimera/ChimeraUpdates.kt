@@ -1,0 +1,209 @@
+package com.wynh.chimera
+
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.pm.PackageInfoCompat
+import com.google.gson.JsonParser
+import com.wynh.appapp.host.HostCompatibility
+import com.wynh.appapp.host.SubappUpdateStatus
+import com.wynh.appapp.updates.GitHubClient
+import com.wynh.appapp.updates.GitHubSource
+import com.wynh.appapp.updates.GitHubUpdateDownloader
+import com.wynh.appapp.updates.HostUpdateDownloader
+import com.wynh.appapp.updates.UpdateReviewCopy
+import com.wynh.appapp.updates.VersionUpdateChecker
+import com.wynh.appapp.updates.WorkspaceUpdater
+import com.wynh.appapp.workspace.SubappRecord
+import com.wynh.appapp.workspace.WorkspaceOperations
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Update logic of a standalone Chimera app. Two things can be new, and the user sees them as one list:
+ * the app's own content (files from the GitHub branch of the channel, applied in place) and the app
+ * itself (an APK from the release feed of the same repository, installed by Android).
+ */
+class ChimeraUpdates(
+    private val context: Context,
+    private val record: SubappRecord,
+    private val connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+) {
+    data class ContentUpdate(val source: GitHubSource, val version: String, val commit: String)
+    data class Found(val content: ContentUpdate?, val app: VersionUpdateChecker.Release?, val failed: Boolean) {
+        val any: Boolean get() = content != null || app != null
+    }
+
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val appDir = File(context.filesDir, "subapps/${record.id}")
+
+    /** A Dev install (`.dev` application ID) follows Dev releases for both the app and its content. */
+    val devInstall: Boolean get() = context.packageName.endsWith(".dev")
+
+    /**
+     * The install's track, fixed by which app it is: the production app follows Stable (`main` and
+     * `v<version>` releases), the `.dev` app follows Dev (`dev` and `chimera-dev-<N>` pre-releases).
+     * The two are separate apps with separate libraries, so there is no setting to mix them.
+     */
+    val channel: String get() = if (devInstall) DEV else STABLE
+
+    var autoCheck: Boolean
+        get() = prefs.getBoolean(KEY_AUTO, true)
+        set(value) { prefs.edit().putBoolean(KEY_AUTO, value).apply() }
+
+    val lastChecked: Long get() = prefs.getLong(KEY_LAST, 0L)
+    val branch: String get() = if (channel == DEV) "dev" else "main"
+
+    /** Updates found by the last check, readable without the network. */
+    /** The version the installed content is at. */
+    fun installedVersion(): String? = WorkspaceUpdater(appDir).currentVersion()
+
+    /** Where the other track's app can be downloaded: the newest Dev pre-releases, or the latest stable release. */
+    fun otherAppUrl(): String? {
+        val source = WorkspaceUpdater(appDir).installed()?.source ?: return null
+        val releases = "https://github.com/${source.owner}/${source.repository}/releases"
+        return if (devInstall) "$releases/latest" else "$releases?q=chimera-dev&expanded=true"
+    }
+
+    fun cached(): Pair<String?, String?> = prefs.getString(KEY_FOUND_CONTENT, null) to prefs.getString(KEY_FOUND_APP, null)
+
+    fun due(now: Long = System.currentTimeMillis()): Boolean = autoCheck && now - lastChecked >= CHECK_INTERVAL_MS
+
+    /** Whether the user already dismissed the banner for exactly these updates. */
+    fun dismissed(found: Found): Boolean = prefs.getString(KEY_DISMISSED, null) == signature(found)
+    fun dismiss(found: Found) { prefs.edit().putString(KEY_DISMISSED, signature(found)).apply() }
+    private fun signature(found: Found) = "${found.content?.commit}|${found.app?.tag}"
+
+    fun status(): SubappUpdateStatus {
+        val installed = WorkspaceUpdater(appDir).let { it.installed() to it.currentVersion() }
+        val (content, app) = cached()
+        return SubappUpdateStatus(
+            version = installed.second, availableVersion = content, hostAvailableVersion = app,
+            autoCheck = autoCheck, linked = installed.first != null, source = installed.first?.source?.display,
+        )
+    }
+
+    /** Blocking; call from a background thread. */
+    fun check(): Found {
+        val updater = WorkspaceUpdater(appDir)
+        val installed = updater.installed() ?: return Found(null, null, false)
+        var failed = false
+        val app = runCatching { appRelease(installed.source) }.onFailure { failed = true }.getOrNull()
+        val content = runCatching { contentUpdate(updater, installed.source, installed.commit) }.onFailure { failed = true }.getOrNull()
+        prefs.edit().putLong(KEY_LAST, System.currentTimeMillis())
+            .putString(KEY_FOUND_CONTENT, content?.version).putString(KEY_FOUND_APP, app?.version).apply()
+        return Found(content, app, failed)
+    }
+
+    private fun contentUpdate(updater: WorkspaceUpdater, followed: GitHubSource, installedCommit: String): ContentUpdate? {
+        val source = followed.copy(branch = branch)
+        val checker = VersionUpdateChecker(connect)
+        val package_ = checker.subappPackage(source)
+        val pkg = package_.pkg ?: return null
+        // Content that needs a newer app engine is offered through the app update instead.
+        if (pkg.minimumHostVersion > HostCompatibility.LEVEL) return null
+        val published = package_.published
+        val comparison = UpdateReviewCopy.compareVersions(published.version, updater.currentVersion() ?: return null) ?: return null
+        val newer = comparison > 0 ||
+            // An installed commit GitHub does not know (a content digest) cannot be compared; versions then decide alone.
+            (comparison == 0 && published.commit != installedCommit &&
+                runCatching { checker.compare(source, installedCommit, published.commit).status == "ahead" }.getOrDefault(false))
+        return if (newer) ContentUpdate(source, published.version, published.commit) else null
+    }
+
+    /** The newest APK of this install's own track in the repository's releases. */
+    private fun appRelease(source: GitHubSource): VersionUpdateChecker.Release? {
+        val client = GitHubClient(connect, USER_AGENT, 2L * 1024 * 1024, timeoutMillis = 30_000)
+        val text = client.get("https://api.github.com/repos/${source.owner}/${source.repository}/releases?per_page=100", 2L * 1024 * 1024, "application/vnd.github+json").toString(Charsets.UTF_8)
+        val installedCode = PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0))
+        val installedName = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        return parseApp(text, source, devInstall, installedCode, installedName)
+    }
+
+    /** Applies the content update in place and reloads the running page. Blocking. */
+    fun applyContent(update: ContentUpdate, progress: (done: Int, total: Int) -> Unit = { _, _ -> }) {
+        val updater = WorkspaceUpdater(appDir)
+        val installed = requireNotNull(updater.installed()) { "No installed content" }
+        require(update.source == installed.source.copy(branch = branch)) { "The update source differs from the installed repository" }
+        val download = GitHubUpdateDownloader(File(context.cacheDir, "chimera-update"), connect)
+            .download(update.source, HostCompatibility.LEVEL.toLong(), knownCommit = update.commit, progress = progress)
+        try {
+            require(download.pkg.appId == installed.appId &&
+                download.pkg.source.copy(branch = branch) == update.source
+            ) { "The update belongs to a different publisher or repository" }
+            WorkspaceOperations.run(record.workspaceDir, replacement = true) {
+                updater.install(download.pkg, download.directory, download.commit, HostCompatibility.LEVEL.toLong(), acceptMismatch = true, source = update.source)
+            }
+        } finally { download.directory.deleteRecursively() }
+        prefs.edit().remove(KEY_FOUND_CONTENT).apply()
+    }
+
+    /** Downloads and verifies the APK of [release]; the file is only ever an update of this very app. Blocking. */
+    fun downloadApp(release: VersionUpdateChecker.Release, progress: (Long) -> Unit): File {
+        val downloader = HostUpdateDownloader(File(context.cacheDir, "host-update"), connect)
+        val file = downloader.existing(release) ?: downloader.download(release, progress)
+        if (!isUpdate(file)) { file.delete(); error("Not an update for this app") }
+        return file
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isUpdate(apk: File): Boolean {
+        val packages = context.packageManager
+        val info = packages.getPackageArchiveInfo(apk.path, 0) ?: return false
+        return info.packageName == context.packageName &&
+            PackageInfoCompat.getLongVersionCode(info) > PackageInfoCompat.getLongVersionCode(packages.getPackageInfo(context.packageName, 0))
+    }
+
+    companion object {
+        const val STABLE = "stable"
+        const val DEV = "dev"
+        private const val PREFS = "chimera_updates"
+        private const val KEY_AUTO = "auto"
+        private const val KEY_LAST = "last_checked"
+        private const val KEY_FOUND_CONTENT = "found_content"
+        private const val KEY_FOUND_APP = "found_app"
+        private const val KEY_DISMISSED = "dismissed"
+        private const val CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
+        private const val USER_AGENT = "Chimera-Updater"
+
+        /** Picks the newest release of the install's track that is newer than the installed build. */
+        internal fun parseApp(text: String, source: GitHubSource, dev: Boolean, installedCode: Long, installedName: String): VersionUpdateChecker.Release? {
+            var best: VersionUpdateChecker.Release? = null
+            for (item in JsonParser.parseString(text).asJsonArray) {
+                val obj = item.asJsonObject
+                if (obj.get("draft").asBoolean || obj.get("prerelease").asBoolean != dev) continue
+                val tag = obj.get("tag_name").asString
+                val build: Long?
+                val version: String
+                if (dev) {
+                    build = Regex("chimera-dev-([0-9]+)").matchEntire(tag)?.groupValues?.get(1)?.toLongOrNull() ?: continue
+                    version = "build $build"
+                    if (build <= installedCode) continue
+                    if (best != null && build <= best.devBuild!!) continue
+                } else {
+                    if (!Regex("v?[0-9]+(?:\\.[0-9]+)*").matches(tag)) continue
+                    build = null
+                    version = tag.removePrefix("v")
+                    if ((UpdateReviewCopy.compareVersions(version, installedName) ?: continue) <= 0) continue
+                    if (best != null && (UpdateReviewCopy.compareVersions(version, best.version) ?: continue) <= 0) continue
+                }
+                val apk = apk(obj, source, tag) ?: continue
+                best = VersionUpdateChecker.Release(
+                    version = version, url = "https://github.com/${source.owner}/${source.repository}/releases/tag/$tag",
+                    devBuild = build, tag = tag, notes = obj.get("body")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(), apk = apk,
+                )
+            }
+            return best
+        }
+
+        private fun apk(release: com.google.gson.JsonObject, source: GitHubSource, tag: String): VersionUpdateChecker.Apk? = runCatching {
+            val asset = release.getAsJsonArray("assets").map { it.asJsonObject }.single { it.get("name").asString.endsWith(".apk") }
+            val name = asset.get("name").asString
+            require(name.matches(Regex("[A-Za-z0-9._-]+")))
+            val sha256 = requireNotNull(Regex("sha256:([0-9a-f]{64})").matchEntire(asset.get("digest").asString)).groupValues[1]
+            val size = asset.get("size").asLong
+            require(size in 1..HostUpdateDownloader.MAX_BYTES)
+            VersionUpdateChecker.Apk("https://github.com/${source.owner}/${source.repository}/releases/download/$tag/$name", size, sha256)
+        }.getOrNull()
+    }
+}

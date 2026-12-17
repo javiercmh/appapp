@@ -40,18 +40,7 @@ object SubappWebViews {
         return if (gesture && !redirect && s in externalSchemes) Navigation.EXTERNAL else Navigation.BLOCK
     }
 
-    /**
-     * Content-Security-Policy for subapps without the network grant. It keeps everything on the
-     * subapp's own origin (plus data and blob URLs) and blocks remote scripts, frames, fetches,
-     * WebSockets and form posts. Inline code stays allowed because subapps rely on it.
-     */
-    fun offlinePolicy(subappId: String): String {
-        val own = "'self' ${origin(subappId)}"
-        return "default-src $own data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src $own data: blob:; " +
-            "frame-src $own data: blob:; form-action $own; base-uri $own; object-src 'none'"
-    }
-
-    /** True for hosts a network-granted subapp must still never reach: loopback, private and link-local literals. */
+    /** Identifies loopback, private and link-local literals. */
     fun isLocalNetworkHost(host: String?): Boolean {
         val h = host?.lowercase()?.trim('[', ']') ?: return true
         if (h.isEmpty() || h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return true
@@ -118,8 +107,7 @@ open class SubappWebViewClient(
     private val context: Context,
     private val subappId: String,
     private val manager: () -> WorkspaceManager,
-    private val log: (String) -> Unit,
-    private val networkAllowed: () -> Boolean = { false }
+    private val log: (String) -> Unit
 ) : WebViewClient() {
     private val reportedHosts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -167,18 +155,13 @@ open class SubappWebViewClient(
         return notFound()
     }
 
-    /** Own-origin files; subapps without the network grant also get an offline Content-Security-Policy. */
-    private fun served(mime: String, body: java.io.InputStream): WebResourceResponse {
-        val headers = if (networkAllowed()) emptyMap() else mapOf("Content-Security-Policy" to SubappWebViews.offlinePolicy(subappId))
-        return WebResourceResponse(mime, "UTF-8", 200, "OK", headers, body)
-    }
+    private fun served(mime: String, body: java.io.InputStream): WebResourceResponse =
+        WebResourceResponse(mime, "UTF-8", 200, "OK", emptyMap(), body)
 
-    /** Requests to other hosts: refused without the network grant; local-network targets are always refused. */
     private fun foreignRequest(url: android.net.Uri): WebResourceResponse? {
         val scheme = url.scheme?.lowercase()
         if (scheme != "http" && scheme != "https") return null
         val reason = when {
-            !networkAllowed() -> "this app has no internet permission (library: app menu → Permissions)"
             // Cleartext is allowed app-wide only for the native custom AI endpoint; subapps stay HTTPS-only.
             scheme == "http" -> "plain http:// is blocked; use https://"
             SubappWebViews.isLocalNetworkHost(url.host) -> "local or private host literal is blocked"

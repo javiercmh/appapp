@@ -192,8 +192,8 @@ class AiSubappIsolationDeviceTest {
             assertNull(appAiB.allowedModels(endpointId))
             assertFalse(appAiB.registry.exposed().connected)
 
-            val capsA = app.settingsCapabilities(context, recordA)
-            val capsB = app.settingsCapabilities(context, recordB)
+            val capsA = checkNotNull(app.settingsCapabilities(context, recordA))
+            val capsB = checkNotNull(app.settingsCapabilities(context, recordB))
             assertTrue(capsA.providers.any { it.id == endpointId && it.connected && it.enabled })
             assertTrue(capsB.providers.none { it.connected })
 

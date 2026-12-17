@@ -4,7 +4,6 @@ import com.google.gson.JsonParser
 import com.wynh.appapp.host.HostProviderStatus
 import com.wynh.appapp.host.HostSettingsCapabilities
 import com.wynh.appapp.workspace.DataBackupOutcome
-import com.wynh.appapp.grants.SubappCapability
 import com.google.gson.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -154,13 +153,13 @@ class SettingsWebMessageBridgeTest {
         sent: MutableList<String> = mutableListOf(),
         dataBackupAvailable: Boolean = true,
         onDataBackup: ((String, String?, (DataBackupOutcome) -> Unit) -> Unit)? = null,
-        grants: SettingsWebMessageBridge.PermissionAccess? = null
+        permissionState: (() -> JsonObject)? = null
     ): String? = SettingsWebMessageBridge.processMessage(
         raw = raw,
         send = { sent += it },
         dataBackupAvailable = dataBackupAvailable,
         onDataBackup = onDataBackup,
-        grants = grants,
+        permissionState = permissionState,
         isVisible = visible,
         capabilities = { caps },
         onTheme = { _, _ -> },
@@ -228,17 +227,14 @@ class SettingsWebMessageBridgeTest {
 
     @Test
     fun legacyPermissionSetterReportsStateWithoutChangingIt() {
-        val grants = object : SettingsWebMessageBridge.PermissionAccess {
-            override fun state() = JsonObject().apply { addProperty("notifications", false) }
-            override fun set(capability: SubappCapability, allowed: Boolean) = state()
-        }
+        val permissionState = { JsonObject().apply { addProperty("notifications", false) } }
         val caps = sampleCaps.copy(permissions = false)
         fun value(reply: String?) = JsonParser.parseString(reply).asJsonObject.getAsJsonObject("value")
-        assertFalse(value(call("""{"id":"p0","action":"status"}""", caps = caps, grants = grants)).get("selfPermissions").asBoolean)
-        assertFalse(value(call("""{"id":"p2","action":"setPermission","options":{"capability":"notifications","allowed":true}}""", caps = caps, grants = grants)).get("notifications").asBoolean)
-        assertEquals("invalid_request", errorCode(call("""{"id":"p3","action":"setPermission","options":{"capability":"camera","allowed":true}}""", caps = caps, grants = grants)!!))
-        assertEquals("invalid_request", errorCode(call("""{"id":"p4","action":"setPermission","options":{"capability":"ai"}}""", caps = caps, grants = grants)!!))
-        assertEquals("not_visible", errorCode(call("""{"id":"p5","action":"setPermission","options":{"capability":"ai","allowed":false}}""", caps = caps, visible = false, grants = grants)!!))
+        assertFalse(value(call("""{"id":"p0","action":"status"}""", caps = caps, permissionState = permissionState)).get("selfPermissions").asBoolean)
+        assertFalse(value(call("""{"id":"p2","action":"setPermission","options":{"capability":"notifications","allowed":true}}""", caps = caps, permissionState = permissionState)).get("notifications").asBoolean)
+        assertEquals("invalid_request", errorCode(call("""{"id":"p3","action":"setPermission","options":{"capability":"camera","allowed":true}}""", caps = caps, permissionState = permissionState)!!))
+        assertEquals("invalid_request", errorCode(call("""{"id":"p4","action":"setPermission","options":{"capability":"ai"}}""", caps = caps, permissionState = permissionState)!!))
+        assertEquals("not_visible", errorCode(call("""{"id":"p5","action":"setPermission","options":{"capability":"ai","allowed":false}}""", caps = caps, visible = false, permissionState = permissionState)!!))
         assertFalse(value(call("""{"id":"p7","action":"status"}""", caps = caps)).get("selfPermissions").asBoolean)
     }
 }

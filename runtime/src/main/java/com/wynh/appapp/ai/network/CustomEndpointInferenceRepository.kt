@@ -22,6 +22,7 @@ data class CustomEndpoint(val baseUrl: String, val apiKey: String, val alias: St
 
     companion object {
         const val DEFAULT_NAME = "Custom endpoint"
+        const val NEW_ID = "custom:new"
         const val LEGACY_ID = "custom"
         const val MAX_ALIAS = 40
         const val MAX_ENDPOINTS = 20

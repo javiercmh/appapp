@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 import java.util.WeakHashMap
 
 object AiSettingsController {
-    const val CUSTOM_ADD_ID = "custom:new"
+    const val CUSTOM_ADD_ID = CustomEndpoint.NEW_ID
 
     /** Whether the AI card is expanded per subapp; kept for the process so reopening Settings keeps the choice. */
     private val expandedByApp = HashMap<String, Boolean>()

@@ -543,10 +543,7 @@ export const hostSettings = {
   // The page reloads after applyRestore, usually before its reply arrives: after loading, restoreResult()
   // reports the last restore once ({restored} or an error code), or {none} when there is nothing to report.
   restoreResult: () => settingsCommand('restoreResult'),
-  // Level 14, when status().selfPermissions is true: the app's own permission screen. permissionState() ->
-  // {network, ai, notifications, androidNotifications}. setPermission('ai'|'notifications'|'network', allowed)
-  // applies at once and resolves the new state with reload: true when Internet access changed (reload the page).
-  // Once an app sets a permission, App² stops asking: a capability it left off fails with code 'permission'.
+  // Reads OS notification and exact-alarm state. Legacy setPermission does not change it.
   permissionState: () => settingsCommand('permissionState'),
   setPermission: (capability, allowed) => settingsCommand('setPermission', { capability: String(capability), allowed: Boolean(allowed) }),
   syncTheme: (theme, followSystem = false) => {
@@ -744,4 +741,21 @@ export const selectionMenu = {
     try { return selectionMenu.available && N.setSelectionMenuSuppressed(Boolean(suppressed)) === true; }
     catch { return false; }
   }
+};
+
+
+// Features available in this document, independent of host version numbering.
+export const host = {
+  capabilities: () => ({
+    ai: Boolean(window.AppAI),
+    settings: Boolean(window.AppSettings),
+    storage: Boolean(window.AndroidStorage || window.AndroidMemory),
+    notifications: typeof window.AndroidStorage?.requestNotificationPermission === 'function',
+    exactAlarms: typeof window.AndroidStorage?.openExactAlarmSettings === 'function',
+    updates: Boolean(window.AppUpdates),
+    speech: Boolean(window.AppSpeech),
+    translation: Boolean(window.AppTranslation),
+    share: Boolean(window.AppShare),
+    saveAs: Boolean(window.AppSave),
+  })
 };

@@ -269,7 +269,6 @@ class MarketplaceDeviceTest {
             }
             onView(withId(R.id.install_app)).inRoot(popupRoot).check(matches(isDisplayed()))
             onView(withId(R.id.backup_app)).inRoot(popupRoot).check(matches(isDisplayed()))
-            onView(withId(R.id.permissions_app)).inRoot(popupRoot).check(matches(isDisplayed()))
             onView(withId(R.id.delete_app)).inRoot(popupRoot).check(matches(isDisplayed()))
             onView(isRoot()).inRoot(popupRoot).perform(ViewActions.pressBack())
             instrumentation.waitForIdleSync()

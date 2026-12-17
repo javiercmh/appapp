@@ -1,0 +1,61 @@
+<resources>
+    <string name="chimera_settings_button">Settings</string>
+    <string name="chimera_settings_title">Settings</string>
+    <string name="chimera_settings_shortcut_short">Settings</string>
+    <string name="chimera_settings_shortcut_long">App settings</string>
+    <string name="close">Close</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="settings_section_notifications">Notifications</string>
+    <string name="settings_section_notifications_desc">Allow this app to post notifications and schedule precise reminders.</string>
+    <string name="settings_notifications_allowed">Allowed</string>
+    <string name="settings_notifications_blocked">Not allowed</string>
+    <string name="settings_notifications_allow">Allow Notifications</string>
+    <string name="settings_notifications_open">Open Notification Settings</string>
+    <string name="settings_exact_alarms_allowed">Precise reminders: allowed</string>
+    <string name="settings_exact_alarms_blocked">Precise reminders: access needed</string>
+    <string name="settings_exact_alarms_allow">Enable Precise Reminders</string>
+    <string name="settings_exact_alarms_allowed_button">Precise Reminders Enabled</string>
+    <string name="settings_exact_alarms_open_failed">Could not open Alarms &amp; reminders settings</string>
+
+
+    <string name="settings_section_about">About</string>
+    <string name="settings_app_version_label">Version</string>
+    <string name="settings_host_level_label">Host Level</string>
+    <string name="settings_webview_version_label">WebView Version</string>
+
+    <string name="updates_title">Updates</string>
+    <string name="updates_checking">Checking for updates…</string>
+    <string name="updates_failed">Couldn’t check for updates. Check your connection and try again.</string>
+    <string name="updates_up_to_date">✓ Up to date</string>
+    <string name="updates_ready_count">%1$d updates ready</string>
+    <string name="updates_ready_one">1 update ready</string>
+    <string name="updates_meta">Version\u00A0%1$s · checked\u00A0%2$s</string>
+    <string name="updates_meta_never">Version\u00A0%1$s</string>
+    <string name="updates_just_now">just now</string>
+    <string name="updates_check_again">Check again</string>
+    <string name="updates_stable_title">Stable version</string>
+    <string name="updates_stable_note">Tested releases of the app and its content.</string>
+    <string name="updates_dev_title">Dev version</string>
+    <string name="updates_dev_note">New features first, for the app and its content. They may have rough edges.</string>
+    <string name="updates_other_dev">Want new features first? %1$s is a separate app with its own library.</string>
+    <string name="updates_other_stable">The stable %1$s is a separate app with its own library.</string>
+    <string name="updates_auto_title">Check automatically</string>
+    <string name="updates_auto_note">When you open the app, at most twice a day.</string>
+    <string name="updates_close">Done</string>
+    <string name="updates_not_now">Not now</string>
+    <string name="updates_update">Update</string>
+    <string name="updates_row_content">%1$s %2$s</string>
+    <string name="updates_row_content_latest">Latest changes for %1$s</string>
+    <string name="updates_row_content_note">Instant, no restart</string>
+    <string name="updates_row_app">App %1$s</string>
+    <string name="updates_row_app_note">%1$d MB · installed by Android</string>
+    <string name="updates_installing">Updating…</string>
+    <string name="updates_installing_content">Updating %1$s…</string>
+    <string name="updates_downloading_app">Downloading the app update…</string>
+    <string name="updates_install_failed">The update didn’t finish. Nothing was changed. Try again.</string>
+    <string name="updates_done">Updated.</string>
+    <string name="updates_banner">Update available for %1$s</string>
+    <string name="updates_review">Review</string>
+    <string name="updates_dismiss">Later</string>
+</resources>

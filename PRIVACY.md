@@ -24,7 +24,7 @@ clearing its storage removes everything App² stores.
 
 | Feature | Sent to | What is sent |
 | --- | --- | --- |
-| ChatGPT connection | OpenAI (`auth.openai.com`, `api.openai.com`) | Sign-in through OpenAI; then, for each generation a subapp starts with your permission, its instructions, input and any photos it attaches. Requests ask OpenAI not to store responses (`store: false`). OpenAI's own privacy policy applies. |
+| ChatGPT connection | OpenAI (`auth.openai.com`, `api.openai.com`) | Sign-in through OpenAI; then, for each generation a subapp starts using your connected account, its instructions, input and any photos it attaches. Requests ask OpenAI not to store responses (`store: false`). OpenAI's own privacy policy applies. |
 | Custom endpoints | The services whose URLs you entered | Your API key, model catalogue requests, and each generation's instructions, input and any photos the subapp attaches. Each service's own terms apply; App² does not control it. |
 | Gemini connection | Google (`generativelanguage.googleapis.com`) | Your Google AI Studio API key, model catalogue requests, and each generation's instructions, input and any photos the subapp attaches. Google's Gemini API terms and privacy policy apply. |
 | OpenRouter connection | OpenRouter (`openrouter.ai`) and the model provider it routes to | Your API key, model catalogue requests, and each generation's instructions, input and any photos the subapp attaches. OpenRouter's and the routed provider's policies apply. |
@@ -44,9 +44,7 @@ notification with a Cancel action if you switch apps while one is running.
 
 ## Subapps
 
-Each subapp starts with no permissions. App² asks before a subapp may use AI or send
-notifications, and keeps subapps offline (only their own files) unless you allow Internet for that
-app in the library: app menu → Permissions. You can revoke any permission at any time.
+OS notification and exact-alarm decisions apply to the installed app. In App² they apply across subapps. A standalone chimera has its own OS settings. Subapps can use configured AI providers and can contact web services over HTTPS.
 
 Subapps are web apps that run inside App². Their authors, not App²'s developer, decide what a
 subapp does with the data you enter. App² isolates each subapp's files and browser storage from
@@ -65,6 +63,6 @@ date. Questions or requests: open an issue at <https://github.com/Javiercmh/appa
 
 ### Network-filter limits and recovery metadata
 
-Internet is off for newly imported apps. Enabling it gives the app broad web networking; host-name and literal-IP filtering does not establish complete local-network isolation. Code with Internet allowed can transmit its workspace data to the destinations it contacts. App² does not claim that this filtering controls every DNS, redirect, or request path.
+Subapp code can send data from its own workspace to HTTPS destinations it contacts. Direct cleartext and known private hosts are filtered. DNS, redirect and other request paths limit what this filtering can cover.
 
 Native GitHub import metadata retains the public repository/folder URL without query or fragment and the pinned commit beside the workspace. It contains no provider credentials and is not part of subapp exports. Recovery rebuilds library registration from existing workspace directories; it does not upload their contents.

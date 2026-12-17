@@ -36,7 +36,6 @@ import com.wynh.appapp.updates.WorkspaceUpdater
 import com.wynh.appapp.workspace.SubappDataBackup
 import com.wynh.appapp.workspace.SubappRecord
 import com.wynh.appapp.workspace.SubappRepository
-import org.hamcrest.Matchers.containsString
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -136,7 +135,7 @@ class IntegratedSettingsAndUpdatesDeviceTest {
             val statusJson = unquoteJson(awaitJs(web, "window.__statusJson"))
             val status = JsonParser.parseString(statusJson).asJsonObject
             assertTrue(status.get("notifications").asBoolean)
-            assertTrue(status.get("permissions").asBoolean)
+            assertFalse(status.get("permissions").asBoolean)
             assertFalse("Starter demo without app2Update should hide JSON backup", status.get("backup").asBoolean)
             val providers = status.getAsJsonArray("providers")
             assertTrue(providers.any { it.asJsonObject.get("id").asString == "chatgpt" })
@@ -152,23 +151,11 @@ class IntegratedSettingsAndUpdatesDeviceTest {
             }
             assertEquals("true", js(web, "window.__stayAlive === true"))
 
-            // Notifications dialog opens and dispatches app2:settings on close.
-            js(web, "window.__bridge.hostSettings.openNotifications({ theme: 'light', followSystem: false })")
-            onView(withText(R.string.subapp_notifications_title)).inRoot(isDialog()).check(matches(isDisplayed()))
-            onView(withText(R.string.library_permissions_done)).inRoot(isDialog()).perform(click())
-            awaitJs(web, "window.__settingsEvents >= 1")
-
-            // Permissions dialog opens and dispatches app2:settings on close.
-            js(web, "window.__bridge.hostSettings.openPermissions({ theme: 'light', followSystem: false })")
-            onView(withText(containsString("Permissions"))).inRoot(isDialog()).check(matches(isDisplayed()))
-            onView(withText(R.string.library_permissions_done)).inRoot(isDialog()).perform(click())
-            awaitJs(web, "window.__settingsEvents >= 2")
-
             // OpenRouter provider entry dialog opens over subapp and dispatches app2:settings when cancelled.
             js(web, "window.__bridge.hostSettings.openProvider('openrouter', { theme: 'light', followSystem: false })")
             onView(withText("Add OpenRouter")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText(android.R.string.cancel)).inRoot(isDialog()).perform(click())
-            awaitJs(web, "window.__settingsEvents >= 3")
+            awaitJs(web, "window.__settingsEvents >= 1")
         }
     }
 

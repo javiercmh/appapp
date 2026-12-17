@@ -573,7 +573,7 @@ class NativeStorageBridge(
         }
 
         const val CHANNEL_ID = "appapp_notifications"
-        const val CHANNEL_NAME = "App² Notifications"
+        const val CHANNEL_NAME = "Notifications"
         private const val ALARM_PREFS = "runtime_scheduled_alarms"
         private val alarmLock = Any()
 
@@ -588,7 +588,7 @@ class NativeStorageBridge(
                 CHANNEL_NAME,
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Notifications posted from App² runtime web applications"
+                description = "Notifications posted by web apps"
                 enableVibration(true)
             }
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

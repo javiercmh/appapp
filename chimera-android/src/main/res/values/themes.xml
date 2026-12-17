@@ -1,0 +1,45 @@
+<resources>
+    <style name="Theme.Chimera" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorOnPrimary">@color/on_primary</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="colorSurfaceContainerHigh">@color/surface</item>
+        <item name="colorSurfaceContainer">@color/surface_variant</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/on_surface_muted</item>
+        <item name="colorOutline">@color/border_color</item>
+        <item name="android:textColorPrimary">@color/on_surface</item>
+        <item name="android:textColorSecondary">@color/on_surface_muted</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Chimera.AlertDialog</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Chimera.BottomSheetDialog</item>
+        <item name="materialSwitchStyle">@style/Widget.Chimera.Switch</item>
+    </style>
+
+    <!-- Sheets use the app's surface, not Material's tinted default. -->
+    <style name="ThemeOverlay.Chimera.BottomSheetDialog" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.Chimera.BottomSheet</item>
+        <item name="android:navigationBarColor">@color/surface</item>
+    </style>
+
+    <style name="Widget.Chimera.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="backgroundTint">@color/surface</item>
+    </style>
+
+    <!-- Switches keep a visible off state: muted thumb and outline on the variant surface (WCAG 1.4.11). -->
+    <style name="Widget.Chimera.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="thumbTint">@color/switch_thumb</item>
+        <item name="trackTint">@color/switch_track</item>
+        <item name="trackDecorationTint">@color/switch_track_outline</item>
+    </style>
+
+    <style name="ThemeOverlay.Chimera.AlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="materialAlertDialogTitleTextStyle">@style/Widget.Chimera.AlertDialog.Title.Text</item>
+    </style>
+
+    <style name="Widget.Chimera.AlertDialog.Title.Text" parent="MaterialAlertDialog.Material3.Title.Text">
+        <item name="android:textColor">@color/on_surface</item>
+    </style>
+</resources>

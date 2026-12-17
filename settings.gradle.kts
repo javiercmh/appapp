@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 rootProject.name = "AppApp"
 include(":app")
 include(":runtime")
+include(":chimera-android")

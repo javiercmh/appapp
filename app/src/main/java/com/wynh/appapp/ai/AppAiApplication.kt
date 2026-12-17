@@ -6,21 +6,15 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.NotificationManagerCompat
 import com.wynh.appapp.BuildConfig
 import com.wynh.appapp.R
 import com.wynh.appapp.SubappRuntimeActivity
-import com.wynh.appapp.ai.network.ClaudeInferenceRepository
-import com.wynh.appapp.ai.network.CustomEndpoint
-import com.wynh.appapp.host.HostProviderStatus
-import com.wynh.appapp.host.HostSettingsCapabilities
 import com.wynh.appapp.host.RuntimeHost
 import com.wynh.appapp.host.SubappUpdateStatus
 import com.wynh.appapp.settings.AppSettingsManager
 import com.wynh.appapp.updates.SubappUpdateIndicators
 import com.wynh.appapp.updates.UpdateController
 import com.wynh.appapp.updates.WorkspaceUpdater
-import com.wynh.appapp.workspace.SubappDataBackup
 import com.wynh.appapp.workspace.SubappRecord
 
 class AppAiApplication : Application(), RuntimeHost {
@@ -76,56 +70,6 @@ class AppAiApplication : Application(), RuntimeHost {
 
     override val supportsIntegratedSettings: Boolean get() = true
 
-    override fun settingsCapabilities(context: Context, record: SubappRecord): HostSettingsCapabilities {
-        val appAi = ai.forApp(record.id)
-        val builtIn = listOf(
-            "chatgpt" to "ChatGPT",
-            "openrouter" to "OpenRouter",
-            "gemini" to "Gemini",
-            ClaudeInferenceRepository.ID to ClaudeInferenceRepository.NAME
-        ).map { (id, name) ->
-            val connected = appAi.registry.providers.firstOrNull { it.id == id }?.connected() == true
-            HostProviderStatus(
-                id = id,
-                name = name,
-                connected = connected,
-                enabled = connected && appAi.isProviderEnabledForSubapps(id)
-            )
-        }
-        val customSaved = appAi.customEndpoints.map { endpoint ->
-            val id = endpoint.providerId
-            HostProviderStatus(
-                id = id,
-                name = appAi.customDisplayName(endpoint),
-                connected = true,
-                enabled = appAi.isProviderEnabledForSubapps(id),
-                kind = "custom"
-            )
-        }
-        val customAdd = if (appAi.customEndpoints.size < CustomEndpoint.MAX_ENDPOINTS) {
-            val addId = if (appAi.customEndpoint(CustomEndpoint.LEGACY_ID) == null) CustomEndpoint.LEGACY_ID else AiSettingsController.CUSTOM_ADD_ID
-            listOf(
-                HostProviderStatus(
-                    id = addId,
-                    name = CustomEndpoint.DEFAULT_NAME,
-                    connected = false,
-                    enabled = false,
-                    kind = "custom",
-                    canAdd = true
-                )
-            )
-        } else emptyList()
-
-        return HostSettingsCapabilities(
-            providers = builtIn + customSaved + customAdd,
-            active = appAi.exposure,
-            aiGranted = true,
-            notifications = true,
-            backup = SubappDataBackup.hasSeedJsonFiles(record.workspaceDir),
-            permissions = false
-        )
-    }
-
     override fun openProviderSettings(
         activity: AppCompatActivity,
         record: SubappRecord,
@@ -135,48 +79,8 @@ class AppAiApplication : Application(), RuntimeHost {
         AiSettingsController.showProviderDialog(activity, record.id, providerId, uiContext = uiContextOf(activity), onClosed = onClosed)
     }
 
-    override fun openNotificationSettings(
-        activity: AppCompatActivity,
-        record: SubappRecord,
-        onClosed: () -> Unit
-    ) {
-        try {
-            activity.startActivity(
-                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.packageName)
-            )
-        } catch (_: android.content.ActivityNotFoundException) {
-            activity.startActivity(
-                android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                    .setData(android.net.Uri.fromParts("package", activity.packageName, null))
-            )
-        } finally {
-            onClosed()
-        }
-    }
-
-    override fun openBackupSettings(
-        activity: AppCompatActivity,
-        record: SubappRecord,
-        onClosed: () -> Unit
-    ) {
-        (activity as? SubappRuntimeActivity)?.let {
-            it.dataBackupLauncher.show(record, uiContext = it.uiContext(), onClosed = onClosed)
-        } ?: onClosed()
-    }
-
-    override fun onSubappThemeChanged(activity: AppCompatActivity, theme: String, followSystem: Boolean) {
-        (activity as? SubappRuntimeActivity)?.applySubappTheme(theme, followSystem)
-    }
-
     override fun subappUpdates(activity: AppCompatActivity, record: SubappRecord): com.wynh.appapp.updates.SubappUpdateApi =
         com.wynh.appapp.updates.BridgedSubappUpdates(activity, record)
-
-    override fun dataBackupLauncher(activity: AppCompatActivity): com.wynh.appapp.workspace.SubappDataBackupLauncher? =
-        (activity as? SubappRuntimeActivity)?.dataBackupLauncher
-
-    override fun dialogContext(activity: androidx.activity.ComponentActivity): android.content.Context =
-        (activity as? SubappRuntimeActivity)?.uiContext() ?: activity
 
     override fun onCreate() {
         super.onCreate()

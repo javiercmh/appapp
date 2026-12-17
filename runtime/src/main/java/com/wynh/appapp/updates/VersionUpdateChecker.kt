@@ -13,7 +13,7 @@ class VersionUpdateChecker(private val connect: (URL) -> HttpURLConnection = { i
     data class Release(val version: String, val url: String, val devBuild: Long? = null, val tag: String = version, val notes: String = "", val apk: Apk? = null) {
         fun isNewer(installed: String, installedBuild: Long, dev: Boolean): Boolean =
             if (dev) devBuild != null && devBuild > installedBuild
-            else (UpdateReviewCopy.compareVersions(version, installed) ?: error("Couldn't compare App² versions")) > 0
+            else (UpdateReviewCopy.compareVersions(version, installed) ?: error("Couldn't compare app versions")) > 0
     }
     data class PublishedVersion(val source: GitHubSource, val commit: String, val version: String)
     data class PublishedPackage(val published: PublishedVersion, val pkg: UpdatePackage?)

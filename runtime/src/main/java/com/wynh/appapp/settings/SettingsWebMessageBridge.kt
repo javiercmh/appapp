@@ -13,7 +13,6 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.wynh.appapp.ai.AiOriginPolicy
 import com.wynh.appapp.bridge.NativeStorageBridge
-import com.wynh.appapp.grants.SubappCapability
 import com.wynh.appapp.host.HostSettingsCapabilities
 import com.wynh.appapp.host.runtimeHost
 import com.wynh.appapp.workspace.DataBackupOutcome
@@ -50,11 +49,7 @@ class SettingsWebMessageBridge(
                         }
                     }
                 },
-                grants = object : PermissionAccess {
-                    override fun state() = permissionState(activity, record.id)
-                    override fun set(capability: SubappCapability, allowed: Boolean): JsonObject =
-                        permissionState(activity, record.id).apply { addProperty("reload", false) }
-                },
+                permissionState = { permissionState(activity) },
                 isVisible = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                     !activity.isFinishing && !activity.isDestroyed,
                 capabilities = { host.settingsCapabilities(activity, record) },
@@ -64,7 +59,7 @@ class SettingsWebMessageBridge(
                 },
                 onOpenNotifications = {
                     host.openNotificationSettings(activity, record) {
-                        dispatchNotificationsClosed(activity, web, record.id)
+                        dispatchNotificationsClosed(activity, web)
                     }
                 },
                 onOpenBackup = {
@@ -72,7 +67,7 @@ class SettingsWebMessageBridge(
                 },
                 onOpenPermissions = {
                     host.openPermissionsSettings(activity, record) {
-                        dispatchPermissionsClosed(activity, web, record.id)
+                        dispatchNotificationsClosed(activity, web)
                     }
                 }
             )
@@ -81,19 +76,12 @@ class SettingsWebMessageBridge(
         return true
     }
 
-    /** `hostSettings.permissionState()` / `setPermission()` (level 14): the subapp's own permission screen. */
-    internal interface PermissionAccess {
-        fun state(): JsonObject
-        fun set(capability: SubappCapability, allowed: Boolean): JsonObject
-    }
-
     internal companion object {
         const val CHANNEL_NAME = "AppSettings"
 
-        fun permissionState(context: android.content.Context, appId: String): JsonObject = JsonObject().apply {
+        fun permissionState(context: android.content.Context): JsonObject = JsonObject().apply {
             addProperty("notifications", NotificationManagerCompat.from(context).areNotificationsEnabled())
             addProperty("exactAlarms", NativeStorageBridge.canScheduleExact(context))
-            addProperty("androidNotifications", NotificationManagerCompat.from(context).areNotificationsEnabled())
         }
         private const val MAX_MESSAGE_CHARS = 2048
 
@@ -108,7 +96,7 @@ class SettingsWebMessageBridge(
             send: (String) -> Unit = {},
             dataBackupAvailable: Boolean = false,
             onDataBackup: ((action: String, token: String?, respond: (DataBackupOutcome) -> Unit) -> Unit)? = null,
-            grants: PermissionAccess? = null,
+            permissionState: (() -> JsonObject)? = null,
             isVisible: Boolean,
             capabilities: () -> HostSettingsCapabilities?,
             onTheme: (theme: String, followSystem: Boolean) -> Unit,
@@ -134,8 +122,7 @@ class SettingsWebMessageBridge(
 
             val caps = capabilities() ?: return errorReply(id, "unavailable", "Settings are unavailable.")
             if (action == "status") return valueReply(id, statusJson(caps, dataBackupAvailable && onDataBackup != null).apply {
-                // Level 14: permissionState() and setPermission() let the app draw its own permission screen.
-                addProperty("selfPermissions", caps.permissions && grants != null)
+                addProperty("selfPermissions", false)
             })
 
             if (!isVisible) return errorReply(id, "not_visible", "Settings can only be opened while the app is visible.")
@@ -174,21 +161,18 @@ class SettingsWebMessageBridge(
                     }
                 }
                 "permissionState", "setPermission" -> {
-                    if (grants == null) errorReply(id, "unavailable", "Permissions are unavailable.")
-                    else if (action == "permissionState") valueReply(id, grants.state())
+                    if (permissionState == null) errorReply(id, "unavailable", "Permissions are unavailable.")
+                    else if (action == "permissionState") valueReply(id, permissionState())
                     else {
-                        val capability = options?.let { stringProp(it, "capability") }?.let(SubappCapability::fromKey)
+                        val capability = options?.let { stringProp(it, "capability") }
                         val allowed = options?.get("allowed")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
-                        if (capability == null || allowed == null) errorReply(id, "invalid_request", "Missing capability or allowed.")
-                        else valueReply(id, grants.set(capability, allowed))
+                        if (capability !in setOf("ai", "network", "notifications") || allowed == null) errorReply(id, "invalid_request", "Missing capability or allowed.")
+                        else valueReply(id, permissionState().apply { addProperty("reload", false) })
                     }
                 }
                 "permissions" -> {
-                    if (!caps.permissions) errorReply(id, "unavailable", "Permission settings are unavailable.")
-                    else {
-                        onOpenPermissions()
-                        valueReply(id, true)
-                    }
+                    onOpenPermissions()
+                    valueReply(id, true)
                 }
                 else -> errorReply(id, "invalid_request", "Unknown settings action.")
             }
@@ -266,7 +250,7 @@ class SettingsWebMessageBridge(
             }
         }
 
-        private fun dispatchNotificationsClosed(activity: AppCompatActivity, web: WebView, appId: String) {
+        private fun dispatchNotificationsClosed(activity: AppCompatActivity, web: WebView) {
             val notifGranted = NotificationManagerCompat.from(activity).areNotificationsEnabled()
             val alarmGranted = NativeStorageBridge.canScheduleExact(activity)
             web.post {
@@ -275,18 +259,6 @@ class SettingsWebMessageBridge(
                         "window.dispatchEvent(new Event('chimera:settings'));" +
                         "window.dispatchEvent(new CustomEvent('app2:notifperm',{detail:{granted:$notifGranted}}));" +
                         "window.dispatchEvent(new CustomEvent('app2:alarmperm',{detail:{granted:$alarmGranted}}));",
-                    null
-                )
-            }
-        }
-
-        private fun dispatchPermissionsClosed(activity: AppCompatActivity, web: WebView, appId: String) {
-            val notifGranted = NotificationManagerCompat.from(activity).areNotificationsEnabled()
-            web.post {
-                web.evaluateJavascript(
-                    "window.dispatchEvent(new Event('app2:settings'));" +
-                        "window.dispatchEvent(new Event('chimera:settings'));" +
-                        "window.dispatchEvent(new CustomEvent('app2:notifperm',{detail:{granted:$notifGranted}}));",
                     null
                 )
             }

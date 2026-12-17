@@ -51,10 +51,4 @@ class SubappNetworkPolicyTest {
         listOf("example.com", "api.openai.com", "8.8.8.8", "172.32.0.1", "172.15.0.1", "192.169.0.1", "1.1.1.1")
             .forEach { org.junit.Assert.assertFalse(it, SubappWebViews.isLocalNetworkHost(it)) }
     }
-
-    @Test fun `offline policy keeps remote hosts out`() {
-        val policy = SubappWebViews.offlinePolicy("abc")
-        org.junit.Assert.assertTrue(policy.contains("connect-src 'self' https://abc.app.local"))
-        org.junit.Assert.assertFalse(policy.contains("https:;") || policy.contains(" *"))
-    }
 }

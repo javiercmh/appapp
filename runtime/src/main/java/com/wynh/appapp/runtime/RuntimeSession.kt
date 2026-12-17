@@ -60,7 +60,7 @@ class RuntimeSession(
             override fun onProgressChanged(view: WebView?, value: Int) { progress(value) }
             override fun onShowFileChooser(view: WebView?, callback: android.webkit.ValueCallback<Array<android.net.Uri>>?, params: FileChooserParams?): Boolean = chooser.open(callback, params)
         }
-        web.webViewClient = object : SubappWebViewClient(activity, record.id, { manager }, log, { true }) {
+        web.webViewClient = object : SubappWebViewClient(activity, record.id, { manager }, log) {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 chooser.complete(null); speech.pageChanged(); share.pageChanged(); save.pageChanged(); web.selectionMenuSuppressed = false; storage.pageStarted()
                 // A new page cannot hold the previous page's session; a running request keeps running.
