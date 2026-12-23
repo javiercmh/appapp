@@ -119,6 +119,18 @@ class OpenRouterInferenceTest {
             """{"choices":[{"finish_reason":"stop","message":{"content":"","reasoning":"hidden"}}]}""",
             """{"choices":[{"finish_reason":"stop","message":{"content":"text","refusal":"no"}}]}""", """{"error":{"code":429,"message":"secret"}}""")
         bad.forEach { raw -> assertThrows(ApiFailure::class.java) { OpenRouterInferenceRepository.parseText(json(raw)) } }
+        listOf(bad[3], bad[5]).forEach { raw ->
+            assertEquals(ApiFailure.Kind.REFUSED, assertThrows(ApiFailure::class.java) { OpenRouterInferenceRepository.parseText(json(raw)) }.kind)
+        }
+    }
+    @Test fun `moderation and policy errors are refusals, other 403s stay permission errors`() = runBlocking {
+        listOf("""{"error":{"code":403,"message":"flagged","metadata":{"reasons":["x"],"flagged_input":"y"}}}""" to ApiFailure.Kind.REFUSED,
+            """{"error":{"code":"content_policy_violation","message":"flagged"}}""" to ApiFailure.Kind.REFUSED,
+            """{"error":{"code":403,"message":"no access"}}""" to ApiFailure.Kind.PERMISSION).forEach { (body, kind) ->
+            val stub = Stub { 403 to body }
+            val repo = OpenRouterInferenceRepository(stub.http, { "sk-or-v1-0123456789abcdef" }, { false })
+            try { repo.models(); fail() } catch (e: ApiFailure) { assertEquals(kind, e.kind) }
+        }
     }
     @Test fun `provider http errors carry OpenRouter's reason without the key and do not mention ChatGPT`() = runBlocking {
         val key = "sk-or-v1-0123456789abcdef"

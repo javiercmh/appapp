@@ -14,8 +14,10 @@ import java.io.Reader
 object SseTextParser {
     private const val DELTA = "response.output_text.delta"
     private const val COMPLETED = "response.completed"
+    private const val REFUSAL = "response.refusal.done"
     /** Events whose data is parsed. Everything else that names itself is skipped unread. */
-    private val PARSED = setOf(DELTA, "response.failed", "error", "response.incomplete")
+    private val PARSED = setOf(DELTA, REFUSAL, "response.failed", "error", "response.incomplete")
+    private const val SOURCE = "ChatGPT"
     private const val MAX_FIELD = 16
     private const val MAX_EVENT_NAME = 256L
 
@@ -49,9 +51,14 @@ object SseTextParser {
                 COMPLETED -> { completed = true; return true }
                 "response.failed", "error" -> {
                     val error = value.getAsJsonObject("response")?.getAsJsonObject("error") ?: value.getAsJsonObject("error") ?: value
-                    throw HttpGateway.errorFor(400, error.get("code")?.asString)
+                    val code = error.get("code")?.takeIf { it.isJsonPrimitive }?.asString
+                    if (HttpGateway.isRefusal(code)) throw HttpGateway.refused(SOURCE)
+                    throw HttpGateway.errorFor(400, code)
                 }
-                "response.incomplete" -> throw HttpGateway.incomplete(reason(value))
+                REFUSAL -> throw HttpGateway.refused(SOURCE)
+                "response.incomplete" -> reason(value).let {
+                    throw if (it == "content_filter") HttpGateway.refused(SOURCE) else HttpGateway.incomplete(it)
+                }
             }
             return false
         }

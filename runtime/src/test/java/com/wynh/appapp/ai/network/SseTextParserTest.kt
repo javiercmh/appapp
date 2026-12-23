@@ -65,6 +65,15 @@ class SseTextParserTest {
         catch (e: ApiFailure) { assertEquals(ApiFailure.Kind.INCOMPLETE, e.kind); assertTrue(e.userMessage.contains("max_output_tokens")) }
     }
 
+    @Test fun `refusals and policy stops are reported as refused`() {
+        listOf("""{"type":"response.refusal.done","refusal":"no"}""",
+            """{"type":"response.failed","response":{"error":{"code":"cyber_policy"}}}""",
+            """{"type":"error","code":"content_policy_violation"}""",
+            """{"type":"response.incomplete","response":{"incomplete_details":{"reason":"content_filter"}}}""").forEach { event ->
+            assertFailure(delta("Partial") + "data: $event\n\n", ApiFailure.Kind.REFUSED)
+        }
+    }
+
     @Test fun `comments ids and overlong event names are ignored`() {
         val stream = ": keep-alive\nid: 7\nretry: 10\n\n" +
             "event: ${"n".repeat(400)}\ndata: not-json-and-skipped\n\n" + delta("fine") + COMPLETED

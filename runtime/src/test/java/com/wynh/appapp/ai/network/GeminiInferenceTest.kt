@@ -155,11 +155,10 @@ class GeminiInferenceTest {
                 GeminiInferenceRepository.parseText(json("""{"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}"""))
             }.kind
         )
-        assertThrows(ApiFailure::class.java) {
-            GeminiInferenceRepository.parseText(json("""{"choices":[{"finish_reason":"content_filter","message":{"content":"blocked"}}]}"""))
-        }
-        assertThrows(ApiFailure::class.java) {
-            GeminiInferenceRepository.parseText(json("""{"choices":[{"finish_reason":"stop","message":{"content":"hi","refusal":"no"}}]}"""))
+        listOf("""{"choices":[{"finish_reason":"content_filter","message":{"content":"blocked"}}]}""",
+            """{"choices":[{"finish_reason":"stop","message":{"content":"hi","refusal":"no"}}]}""").forEach { raw ->
+            assertEquals(ApiFailure.Kind.REFUSED,
+                assertThrows(ApiFailure::class.java) { GeminiInferenceRepository.parseText(json(raw)) }.kind)
         }
     }
 }

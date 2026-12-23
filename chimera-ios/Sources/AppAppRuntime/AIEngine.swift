@@ -430,9 +430,10 @@ enum ChatCompletions {
         }
         let finish = choices[0]["finish_reason"] as? String
         if finish == "length" { throw AIFailure("incomplete", "The answer was cut off at the model's output limit.") }
+        if finish == "content_filter" { throw AIFailure("refused", "\(service) declined this request.") }
         guard finish == "stop" else { throw AIFailure("invalid_response", "\(service) did not return a complete, unblocked response.") }
         let message = choices[0]["message"] as? [String: Any]
-        if let refusal = message?["refusal"] as? String, !refusal.isEmpty { throw AIFailure("invalid_response", "\(service) declined this request.") }
+        if let refusal = message?["refusal"] as? String, !refusal.isEmpty { throw AIFailure("refused", "\(service) declined this request.") }
         guard let content = message?["content"] as? String, !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AIFailure("invalid_response", "\(service) sent an answer without text.")
         }

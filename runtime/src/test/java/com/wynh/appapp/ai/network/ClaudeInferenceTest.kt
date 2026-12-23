@@ -115,7 +115,7 @@ class ClaudeInferenceTest {
         assertEquals("done", ClaudeInferenceRepository.parseText(json(reply("done"))))
         assertEquals(ApiFailure.Kind.INCOMPLETE,
             assertThrows(ApiFailure::class.java) { ClaudeInferenceRepository.parseText(json(reply("part", "max_tokens"))) }.kind)
-        assertEquals(ApiFailure.Kind.INVALID_RESPONSE,
+        assertEquals(ApiFailure.Kind.REFUSED,
             assertThrows(ApiFailure::class.java) { ClaudeInferenceRepository.parseText(json(reply("", "refusal"))) }.kind)
         assertThrows(ApiFailure::class.java) { ClaudeInferenceRepository.parseText(json("""{"stop_reason":"end_turn","content":[]}""")) }
     }

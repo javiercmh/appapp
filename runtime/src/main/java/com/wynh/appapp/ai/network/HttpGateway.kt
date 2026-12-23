@@ -24,6 +24,8 @@ class ApiFailure(val kind: Kind, val userMessage: String, val serviceCode: Strin
         RESPONSE_TOO_LARGE,
         /** The provider ended the answer early, for example at its output-token limit. */
         INCOMPLETE,
+        /** The provider refused the request or withheld the answer on policy grounds. */
+        REFUSED,
         /** A connection, read or whole-request time limit; never reported as [NETWORK]. */
         TIMEOUT,
         /** Bridge codes are the lower-cased names; these serve operation sessions. */
@@ -112,7 +114,7 @@ class HttpGateway(
                                 val code = runCatching {
                                     if (error?.isJsonPrimitive == true) error.asString else error?.asJsonObject?.get("code")?.asString
                                 }.getOrNull()
-                                val failure = errors(it.code, code)
+                                val failure = if (isRefusal(code, error)) refused(detail?.source ?: "ChatGPT") else errors(it.code, code)
                                 throw detail?.appendTo(failure, providerMessage(error)) ?: failure
                             }
                             val result = consume(it)
@@ -160,6 +162,13 @@ class HttpGateway(
         fun tooLarge(maxOutputUnits: Int) = ApiFailure(ApiFailure.Kind.RESPONSE_TOO_LARGE,
             "The response was larger than this app can hold on this device (${"%,d".format(java.util.Locale.ROOT, maxOutputUnits)} characters). Ask for a shorter result.")
 
+        fun refused(source: String) = ApiFailure(ApiFailure.Kind.REFUSED, "$source declined this request.")
+
+        /** Policy refusals: codes such as bio_policy, or OpenRouter's moderation error naming the flagged input. */
+        fun isRefusal(code: String?, error: JsonElement? = null): Boolean =
+            code != null && (code.endsWith("_policy") || code.endsWith("policy_violation")) ||
+                runCatching { error?.asJsonObject?.getAsJsonObject("metadata")?.has("flagged_input") == true }.getOrDefault(false)
+
         fun incomplete(reason: String?) = ApiFailure(ApiFailure.Kind.INCOMPLETE,
             "The model stopped before finishing the response" + (reason?.takeIf { it.matches(Regex("[a-z_]{1,40}")) }?.let { " ($it)" } ?: "") + ".")
 
@@ -202,7 +211,7 @@ class HttpGateway(
  * so it is bounded, control characters, URLs, bearer tokens and long key-like runs are removed, and so is every
  * literal occurrence of [secrets] (the configured key). Blank or fully removed text leaves the failure unchanged.
  */
-class ProviderDetail(private val source: String, secrets: List<String> = emptyList()) {
+class ProviderDetail(val source: String, secrets: List<String> = emptyList()) {
     private val secrets = secrets.filter { it.length >= 8 }
 
     fun appendTo(failure: ApiFailure, raw: String?): ApiFailure {

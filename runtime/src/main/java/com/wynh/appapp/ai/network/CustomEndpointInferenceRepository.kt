@@ -164,11 +164,12 @@ class CustomEndpointInferenceRepository(
             val choice = choices[0].asJsonObject
             val finish = choice.get("finish_reason")?.takeIf { !it.isJsonNull }?.asString
             if (finish == "length") throw HttpGateway.incomplete("length")
+            if (finish == "content_filter") throw HttpGateway.refused("The custom endpoint")
             if (finish != "stop")
                 throw ApiFailure(ApiFailure.Kind.INVALID_RESPONSE, "The custom endpoint did not return a complete response.")
             val message = choice.getAsJsonObject("message") ?: throw HttpGateway.malformed()
             if (message.get("refusal")?.let { !it.isJsonNull && it.asString.isNotBlank() } == true)
-                throw ApiFailure(ApiFailure.Kind.INVALID_RESPONSE, "The custom endpoint declined this request.")
+                throw HttpGateway.refused("The custom endpoint")
             return message.get("content")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
                 ?.takeIf { it.isNotBlank() } ?: throw HttpGateway.malformed()
         }

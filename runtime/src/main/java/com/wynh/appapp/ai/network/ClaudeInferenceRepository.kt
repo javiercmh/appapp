@@ -142,7 +142,7 @@ class ClaudeInferenceRepository(
             when (val stop = response.get("stop_reason")?.takeIf { !it.isJsonNull }?.asString) {
                 "end_turn", "stop_sequence" -> Unit
                 "max_tokens", "model_context_window_exceeded" -> throw HttpGateway.incomplete(stop)
-                "refusal" -> throw ApiFailure(ApiFailure.Kind.INVALID_RESPONSE, "Claude declined this request.")
+                "refusal" -> throw ApiFailure(ApiFailure.Kind.REFUSED, "Claude declined this request.")
                 else -> throw ApiFailure(ApiFailure.Kind.INVALID_RESPONSE, "Claude did not return a complete response.")
             }
             val content = response.get("content")?.takeIf { it.isJsonArray }?.asJsonArray ?: throw HttpGateway.malformed()
