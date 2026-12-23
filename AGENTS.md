@@ -163,7 +163,7 @@ Each app's `WebView` loads `https://<id>.app.local/index.html`. Requests for tha
    - Do not push with failing tests. Fix the implementation or the test, then verify the complete required suite passes on the final changes. A passing isolated retry does not override a failed full run. Inspect test reports as well as the Gradle exit status; report missing prerequisites and skips explicitly.
    - Before pushing a native change, run `./gradlew :runtime:testDebugUnitTest :app:testDebugUnitTest` and the instrumented
      tests (`./gradlew :app:connectedDebugAndroidTest` on the `Medium_Phone` emulator with
-     animations off, see the emulator section). GitHub Checks then cover lint, the release and
+     animations off, or without uninstalling App², see the emulator section). GitHub Checks then cover lint, the release and
      Dev builds and the rest on every branch.
    - Keep commits focused: split unrelated fixes into separate commits rather than one omnibus change.
 6. **Releasing**:
@@ -311,6 +311,17 @@ binary file that the current subapp's origin interceptor can then serve via `<im
   ```
   This is the one canonical command. Without `-sysdir` the AVD looks for its missing Android 36 image and fails to boot. `-gpu swangle` is required for a working renderer on this host. `-no-snapshot-load` requests a cold boot and `-no-snapshot-save` keeps the run from writing a snapshot, both preserving AVD data. Do not add `-wipe-data` for routine tests. The running emulator is API 37, not the Android 36 image named in older validation notes (those records stay as written).
 - **Keep the apps on existing emulators.** You may use an emulator that already holds subapps, but never delete the apps inside. If a test needs to delete apps, create a separate environment for it. `connectedDebugAndroidTest` counts, because it uninstalls App² when it ends.
+- **Device tests without uninstalling.** On an emulator that holds apps, install both APKs over the existing ones and run the suite with `am instrument`, in the main user:
+  ```sh
+  ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+  adb -s <serial> install -r -t app/build/outputs/apk/debug/app-debug.apk
+  adb -s <serial> install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  adb -s <serial> shell am instrument -w com.wynh.appapp.test/androidx.test.runner.AndroidJUnitRunner
+  ```
+  - `am instrument` exits with 0 even when tests fail: read the output for `OK (N tests)`.
+  - Hash `files/subapps` (through `run-as`) before and after. The tests expect a fresh install and can leave an `index.damaged-*.json` fixture behind; remove only what the run added.
+  - The screen must stay on and unlocked. The emulator reports that it is not charging, so "stay awake" has no effect: raise `screen_off_timeout` for the run and restore it afterwards.
+  - Do not use a secondary Android user: the Save as tests read the main user's shared storage.
 - Wait for the selected device to be in state `device`, and, for an emulator, wait for `adb -s <serial> shell getprop sys.boot_completed` to print `1`. If the target does not become ready, report that instead of claiming an app test ran. In the examples below, replace `<serial>` with the exact serial shown by `adb devices -l` and `<id>` with the selected test subapp ID.
 - **External-device data protection is mandatory.** Treat a connected physical device as containing valuable user data. Use `Medium_Phone` for every test that creates, edits, imports, reorders, resets, deletes, migrates, or otherwise mutates subapp data. Physical-phone tests should be read-only launch/smoke checks by default. Before any phone update, record the exact ADB serial and model. Phone updates target only the existing AppApp installation in the main profile, user 0. Check that AppApp is already installed in that same user (`pm list packages --user <userId> com.wynh.appapp` and `pm path --user <userId> com.wynh.appapp`). Samsung Secure Folder is outside the work scope and has no AppApp data. Do not access, inspect, launch, install into, or modify Secure Folder, and do not enumerate profiles as part of routine phone checks. Never use another profile as a substitute for the main-profile installation. If the expected package is absent in the intended profile, or the profile cannot be identified, stop. Do not install a fresh copy into another profile as a substitute.
 - **Phone control is user-gated by wireless debugging.** The owner keeps wireless debugging off and enables it only when they want agents to work on the phone. While the phone is connected over ADB, that is standing permission for agents to control its interface (`adb shell input`, `screencap`, `uiautomator dump`) in the main profile, user 0, to run the backup, install the verified release update, and perform the read-only checks described here. It does not relax any other rule in this section: Secure Folder and other profiles stay off limits, and never uninstall, clear data, or alter user subapps. If the phone is not connected, ask the owner to enable wireless debugging rather than working around it.
