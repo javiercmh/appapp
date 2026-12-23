@@ -39,10 +39,10 @@ neither fails the update. Older App² versions ignore the field, so it needs no 
 
 `minimumHostVersionCode` is a wire-format name kept for compatibility; its value is
 a **host compatibility level**, not an APK version code. The host compares it with
-`HostCompatibility.LEVEL` (currently `14`, a constant of the `:runtime` module and
+`HostCompatibility.LEVEL` (currently `15`, a constant of the `:runtime` module and
 therefore identical in release, Dev and debug builds). The check is strict:
-a package requiring a higher level than the host supports (for example `15` on a
-level-`14` host) is rejected after reading the manifest, before downloading package assets, with a message naming
+a package requiring a higher level than the host supports (for example `16` on a
+level-`15` host) is rejected after reading the manifest, before downloading package assets, with a message naming
 both levels and advising the user to update App². Packages requiring a lower or equal
 level (LingoMage's `4`) install. Dev builds use the run number as `versionCode`, so
 that counter no longer affects update compatibility. Raise the level only when the

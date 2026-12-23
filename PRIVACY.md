@@ -43,6 +43,9 @@ notification with a Cancel action if you switch apps while one is running.
 
 ## Subapps
 
+A subapp can read the text on the clipboard, for example for a Paste button. Android 10 and later
+allow this only while the app is focused.
+
 OS notification and exact-alarm decisions apply to the installed app. In App² they apply across subapps. A standalone chimera has its own OS settings. Subapps can use configured AI providers and can contact web services over HTTPS.
 
 Subapps are web apps that run inside App². Their authors, not App²'s developer, decide what a

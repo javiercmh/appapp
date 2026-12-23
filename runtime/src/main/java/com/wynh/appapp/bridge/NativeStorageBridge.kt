@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import com.wynh.appapp.host.runtimeHost
@@ -79,6 +80,7 @@ class NativeStorageBridge(
             "hasNotificationPermission" to BridgeMethod { hasNotificationPermission() },
             "requestNotificationPermission" to BridgeMethod { requestNotificationPermission() },
             "setSelectionMenuSuppressed" to BridgeMethod(ArgType.BOOLEAN) { setSelectionMenuSuppressed(it[0] as Boolean) },
+            "readClipboardText" to BridgeMethod { readClipboardText() },
             "openNotificationSettings" to BridgeMethod { openNotificationSettings() },
             "showNotification" to BridgeMethod(s, s) { showNotification(it[0] as String, it[1] as String) },
             "showNotificationWithId" to BridgeMethod(i, s, s) { showNotificationWithId(it[0] as Int, it[1] as String, it[2] as String) },
@@ -408,6 +410,19 @@ class NativeStorageBridge(
     }
 
     /**
+     * The clipboard's plain text, for a subapp's paste button: WebView refuses
+     * `navigator.clipboard.readText()`. Android 10+ gives it only to the focused app, and Android 12+
+     * may tell the user about the read. Only the clip's own text is read, never a URI it points to.
+     */
+    fun readClipboardText(): String = try {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboardReply(clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text)
+    } catch (e: Exception) {
+        onLogListener?.invoke("[Clipboard Error] ${e.message}")
+        CLIPBOARD_UNAVAILABLE
+    }
+
+    /**
      * Hides or restores Android's floating text-selection menu for the current page load.
      * Selection handles and selection events keep working; the subapp supplies its own actions.
      */
@@ -558,6 +573,15 @@ class NativeStorageBridge(
     companion object {
         /** Internal method the shim calls before synchronous file calls; not part of the public objects. */
         const val AWAIT_ASYNC_WRITES = "__awaitAsyncWrites"
+
+        /** Longest clipboard text handed to a page, in characters. */
+        const val MAX_CLIPBOARD_CHARS = 1_000_000
+        private const val CLIPBOARD_UNAVAILABLE = """{"error":"unavailable"}"""
+
+        /** The `readClipboardText` reply: `{"text": …}` (empty when there is none) or `{"error":"too_large"}`. */
+        fun clipboardReply(text: CharSequence?): String =
+            if ((text?.length ?: 0) > MAX_CLIPBOARD_CHARS) """{"error":"too_large"}"""
+            else com.google.gson.JsonObject().apply { addProperty("text", text?.toString().orEmpty()) }.toString()
         private const val ASYNC_RECEIVE_TIMEOUT_NANOS = 10_000_000_000L
 
         /** Methods that touch workspace files; the shim orders them after pending asynchronous writes. */

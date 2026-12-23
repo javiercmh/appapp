@@ -744,6 +744,28 @@ export const selectionMenu = {
 };
 
 
+// The clipboard's plain text, for a paste button. App² WebViews refuse navigator.clipboard.readText(),
+// so ask the host (level 15+) and use the browser API elsewhere. Call from a user action. Resolves
+// the text ('' when there is none); rejects with code `unavailable` or `too_large`.
+export const clipboard = {
+  // False where a paste button could do nothing: an older App² for Android, or no clipboard API.
+  get available() {
+    if (typeof N?.readClipboardText === 'function') return true;
+    return Boolean(navigator.clipboard?.readText) && !(N && /Android/.test(navigator.userAgent));
+  },
+  async readText() {
+    const failure = code => Object.assign(new Error('Could not read the clipboard.'), {code});
+    if (typeof N?.readClipboardText === 'function') {
+      const reply = JSON.parse(N.readClipboardText());
+      if (reply.error) throw failure(reply.error);
+      return reply.text;
+    }
+    if (!navigator.clipboard?.readText) throw failure('unavailable');
+    try { return await navigator.clipboard.readText(); }
+    catch { throw failure('unavailable'); }
+  }
+};
+
 // Features available in this document, independent of host version numbering.
 export const host = {
   capabilities: () => ({

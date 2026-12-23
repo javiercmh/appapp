@@ -508,7 +508,7 @@ then ASCII letters/digits, dots, underscores or hyphens. Use your real public Gi
 shipped file paths. Top-level `version` must be nonempty and at most 100 characters.
 
 Despite its historical name, `minimumHostVersionCode` is a **host compatibility level**, not
-Android's APK version code or a semantic release version. The current source supports level 14 (level 14 adds the bridged backup calls, `ai.services.saveKey()`, `hostSettings.permissionState()` and `setPermission()`, and the bridged update review: `updates.review()`, `install()`, `result()`, `hostReview()`, `installHost()`, `setAutoCheck()` and `drawUpdates()`);
+Android's APK version code or a semantic release version. The current source supports level 15 (level 15 adds `readClipboardText()`; level 14 adds the bridged backup calls, `ai.services.saveKey()`, `hostSettings.permissionState()` and `setPermission()`, and the bridged update review: `updates.review()`, `install()`, `result()`, `hostReview()`, `installHost()`, `setAutoCheck()` and `drawUpdates()`);
 set the minimum needed by the app, and still feature-detect optional channels. Do not copy an
 APK's versionCode into this field.
 
@@ -673,6 +673,17 @@ Import `selectionMenu` from `js/bridge.js`. `selectionMenu.available` reports a 
   in that case.
 
 
+
+## Reading the clipboard
+
+App² WebViews refuse `navigator.clipboard.readText()`, so a paste button needs the host (level 15).
+Import `clipboard` from `js/bridge.js`: `await clipboard.readText()`, from a user action, resolves the
+clipboard's plain text (`''` when there is none) and rejects with `code` `unavailable` or `too_large`
+(over 1,000,000 characters). It wraps `window.AndroidStorage.readClipboardText()`, which returns JSON
+`{"text": …}` or `{"error": …}`; elsewhere it uses the browser's clipboard API. Android gives the
+clipboard only to the focused app (10+) and may tell the user about the read (12+). `clipboard.available`
+is false where neither works (older hosts on Android): leave the button out. Keep long-press
+Paste working in your text boxes as the fallback for older hosts.
 
 ## Workspace operation guarantees
 
