@@ -1,5 +1,6 @@
 package com.wynh.appapp.parity
 
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -91,11 +92,23 @@ abstract class StarterRuntimeParity {
         instrumentation.uiAutomation.rootInActiveWindow?.packageName?.let { it != context.packageName } == true
     }
 
+    /**
+     * Closes the chooser or picker with one BACK. Its window is reported before it has input focus,
+     * and a BACK sent in between can be lost. A second BACK could instead close the runtime.
+     */
     private fun backToHost() {
+        waitUntil("Android chooser focus") { inputFocus()?.let { "${context.packageName}/" !in it } == true }
         instrumentation.uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
-        waitUntil("runtime activity foreground") {
-            instrumentation.uiAutomation.rootInActiveWindow?.packageName == context.packageName
-        }
+        waitUntil("runtime activity foreground") { inputFocus()?.let { "${context.packageName}/" in it } == true }
+    }
+
+    /** The window that receives key events, or null while none does. */
+    private fun inputFocus(): String? {
+        SystemClock.sleep(400) // Each dumpsys is a new process; do not load a slow emulator with them.
+        return ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand("dumpsys input"))
+            .bufferedReader().use { it.readText() }
+            .substringAfter("FocusedWindows:", "").lineSequence().drop(1).firstOrNull()
+            ?.takeIf { "name=" in it }
     }
 
     private fun waitUntil(label: String, ready: () -> Boolean) {
