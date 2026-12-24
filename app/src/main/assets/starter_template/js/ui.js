@@ -23,8 +23,9 @@ const backupDialog = createBackupDialog({
   hostSettings: bridge.hostSettings,
   toast: (message) => toast(message),
   classes: {
+    sheet: 'picker-sheet backup-sheet', sheetBody: 'picker-panel', handle: 'sheet-handle',
     dialog: 'picker-sheet', body: 'picker-panel', actions: 'sheet-actions',
-    primary: 'btn btn-primary', secondary: 'btn btn-ghost', danger: 'btn btn-danger'
+    secondary: 'btn btn-ghost', danger: 'btn btn-danger'
   }
 });
 

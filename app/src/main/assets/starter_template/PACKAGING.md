@@ -219,7 +219,7 @@ restores app files only. `.jsonl` and `.log` files are not versioned and keep th
 on restore. Full version history and all-file ZIP export/restore live in App²; inside a subapp (and in
 Chimera standalone builds), your app offers cross-platform data-only JSON backup through
 `hostSettings.exportData()` / `chooseRestore()`, covering `.json` files declared in `app2Update.seedFiles`
-without executable app code. `js/backup.js` is the Starter Demo's dialog for it.
+without executable app code. `js/backup.js` is the Starter Demo's bottom sheet for it.
 
 ## Integrated host settings
 
