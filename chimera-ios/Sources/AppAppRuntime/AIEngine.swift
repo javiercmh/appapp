@@ -275,7 +275,7 @@ public final class OpenRouterProvider: AIProvider {
 
     public func verify(key: String) async throws {
         let (data, response) = try await session.data(for: request("key", key: key))
-        try Self.check(response)
+        try Self.check(response, data)
         guard (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["data"] is [String: Any] else {
             throw AIFailure("invalid_response", "OpenRouter sent an unexpected answer.")
         }
@@ -283,7 +283,7 @@ public final class OpenRouterProvider: AIProvider {
 
     public func models() async throws -> [AIModel] {
         let (data, response) = try await session.data(for: request("models", key: try key()))
-        try Self.check(response)
+        try Self.check(response, data)
         guard let rows = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["data"] as? [[String: Any]] else {
             throw AIFailure("invalid_response", "OpenRouter sent an unexpected model list.")
         }
@@ -323,14 +323,15 @@ public final class OpenRouterProvider: AIProvider {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await session.data(for: request)
-        try Self.check(response)
+        try Self.check(response, data)
         return try ChatCompletions.text(data, service: "OpenRouter")
     }
 
-    static func check(_ response: URLResponse) throws {
+    static func check(_ response: URLResponse, _ data: Data) throws {
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw AIFailure("network", "No response from OpenRouter.") }
         switch status {
         case 200..<300: return
+        case _ where AIRefusal.matches(data): throw AIRefusal.failure("OpenRouter")
         case 401: throw AIFailure("authentication", "OpenRouter key is invalid or expired. Replace it in this app’s settings.")
         case 402: throw AIFailure("usage_limit", "OpenRouter credits are insufficient. Choose a free model or review your OpenRouter account.")
         case 403: throw AIFailure("permission", "OpenRouter does not permit this request. Review your account and model access.")
@@ -375,7 +376,7 @@ public final class CustomEndpointProvider: AIProvider {
 
     public func verify(base: String, key: String) async throws -> Int {
         let (data, response) = try await session.data(for: try request("models", base: base, key: key))
-        try Self.check(response)
+        try Self.check(response, data)
         return try Self.parseModels(data).count
     }
 
@@ -388,7 +389,7 @@ public final class CustomEndpointProvider: AIProvider {
 
     public func models() async throws -> [AIModel] {
         let (data, response) = try await session.data(for: try request("models"))
-        try Self.check(response)
+        try Self.check(response, data)
         return try Self.parseModels(data)
     }
 
@@ -402,19 +403,35 @@ public final class CustomEndpointProvider: AIProvider {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["model": model, "stream": false, "messages": messages])
         let (data, response) = try await session.data(for: request)
-        try Self.check(response)
+        try Self.check(response, data)
         return try ChatCompletions.text(data, service: "The custom endpoint")
     }
 
-    static func check(_ response: URLResponse) throws {
+    static func check(_ response: URLResponse, _ data: Data) throws {
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw AIFailure("network", "No response from the custom endpoint.") }
         switch status {
         case 200..<300: return
+        case _ where AIRefusal.matches(data): throw AIRefusal.failure("The custom endpoint")
         case 401, 403: throw AIFailure("authentication", "The custom endpoint refused the API key. Review it in this app’s settings.")
         case 429: throw AIFailure("usage_limit", "The custom endpoint's quota or rate limit was reached.")
         case 400, 404, 422: throw AIFailure("invalid_request", "The custom endpoint could not accept this model or request.")
         default: throw AIFailure("service", "The custom endpoint could not complete the request.")
         }
+    }
+}
+
+enum AIRefusal {
+    static func failure(_ service: String) -> AIFailure { AIFailure("refused", "\(service) declined this request.") }
+
+    /// A policy refusal sent as an HTTP error, as Android reads it: a `…_policy` code, or
+    /// OpenRouter's moderation error naming the flagged input.
+    static func matches(_ data: Data) -> Bool {
+        let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard let error = object?["error"] else { return false }
+        let fields = error as? [String: Any]
+        let code = (error as? String) ?? (fields?["code"] as? String) ?? ""
+        return code.hasSuffix("_policy") || code.hasSuffix("policy_violation")
+            || (fields?["metadata"] as? [String: Any])?["flagged_input"] != nil
     }
 }
 
@@ -430,10 +447,10 @@ enum ChatCompletions {
         }
         let finish = choices[0]["finish_reason"] as? String
         if finish == "length" { throw AIFailure("incomplete", "The answer was cut off at the model's output limit.") }
-        if finish == "content_filter" { throw AIFailure("refused", "\(service) declined this request.") }
+        if finish == "content_filter" { throw AIRefusal.failure(service) }
         guard finish == "stop" else { throw AIFailure("invalid_response", "\(service) did not return a complete, unblocked response.") }
         let message = choices[0]["message"] as? [String: Any]
-        if let refusal = message?["refusal"] as? String, !refusal.isEmpty { throw AIFailure("refused", "\(service) declined this request.") }
+        if let refusal = message?["refusal"] as? String, !refusal.isEmpty { throw AIRefusal.failure(service) }
         guard let content = message?["content"] as? String, !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AIFailure("invalid_response", "\(service) sent an answer without text.")
         }

@@ -35,4 +35,21 @@ private final class FixtureProvider: AIProvider {
         #expect(try engine.acknowledge(appId: "owner", id: id))
         #expect(engine.result(appId: "owner", id: id) == nil)
     }
+
+    @Test func policyRefusalsAreReportedAsRefused() throws {
+        func code(_ status: Int, _ body: String, custom: Bool = false) -> String? {
+            let response = HTTPURLResponse(url: URL(string: "https://example.invalid")!, statusCode: status,
+                                           httpVersion: nil, headerFields: nil)!
+            do {
+                if custom { try CustomEndpointProvider.check(response, Data(body.utf8)) }
+                else { try OpenRouterProvider.check(response, Data(body.utf8)) }
+                return nil
+            } catch { return (error as? AIFailure)?.code }
+        }
+        #expect(code(403, #"{"error":{"code":403,"metadata":{"flagged_input":"x"}}}"#) == "refused")
+        #expect(code(400, #"{"error":{"code":"content_policy_violation"}}"#, custom: true) == "refused")
+        #expect(code(403, #"{"error":{"code":403}}"#) == "permission")
+        #expect(code(403, "not JSON", custom: true) == "authentication")
+        #expect(code(200, #"{"data":[]}"#) == nil)
+    }
 }
