@@ -566,6 +566,9 @@ class NativeStorageBridge(
             NotificationManagerCompat.from(context).notify(subappId, id, notification)
             rememberNotification(context, subappId, id)
             true
+        } catch (e: SecurityException) {
+            log("[Notification Error] Permission denied: ${e.message}")
+            false
         } catch (e: Exception) {
             log("[Notification Error] Failed to show timer: ${e.message}")
             false
