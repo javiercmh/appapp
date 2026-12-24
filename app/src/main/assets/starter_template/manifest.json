@@ -9,6 +9,7 @@
     "index.html",
     "css/style.css",
     "js/app.js",
+    "js/back.js",
     "js/bridge.js",
     "js/speech-demo.js",
     "js/store.js",

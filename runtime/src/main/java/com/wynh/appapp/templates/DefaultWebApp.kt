@@ -15,6 +15,7 @@ object DefaultWebApp {
         "index.html",
         "css/style.css",
         "js/app.js",
+        "js/back.js",
         "js/backup.js",
         "js/bridge.js",
         "js/store.js",

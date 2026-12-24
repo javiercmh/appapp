@@ -95,6 +95,48 @@ class SubappRuntimeBackDeviceTest {
         }
     }
 
+    @Test fun androidBackInTheStarterReturnsToItsFirstTabBeforeExiting() {
+        val context = instrumentation.targetContext
+        val repository = SubappRepository(context)
+        repository.ensureMigrated()
+        val record = repository.createStarter()
+        try {
+            val intent = Intent(context, SubappRuntimeActivity::class.java)
+                .setData(Uri.parse("appapp://subapp/${record.id}"))
+            ActivityScenario.launch<SubappRuntimeActivity>(intent).use { scenario ->
+                lateinit var web: android.webkit.WebView
+                scenario.onActivity { web = findWeb(it.findViewById(android.R.id.content))!! }
+                await(web, "Boolean(window.__app2HistoryTracking && document.querySelector('.tab.active'))")
+                val home = "document.querySelector('#pane-demo').classList.contains('active')"
+
+                // Two tabs away: one Back returns to the first tab, not to the tab before.
+                js(web, "document.querySelector('.tab[data-pane=guide]').click();document.querySelector('.tab[data-pane=settings]').click()")
+                await(web, "window.__app2HistoryDepth === 1")
+                pressBack()
+                await(web, "$home && window.__app2HistoryDepth === 0")
+
+                // A dialog closes first and leaves its tab in place.
+                js(web, "document.querySelector('.tab[data-pane=settings]').click();document.querySelector('#settings-ai-picker').showModal()")
+                await(web, "window.__app2HistoryDepth === 1")
+                pressBack()
+                await(web, "!document.querySelector('dialog[open]') && window.__app2HistoryDepth === 1")
+                assertEquals("false", js(web, home))
+                pressBack()
+                await(web, "$home && window.__app2HistoryDepth === 0")
+
+                val exited = try {
+                    pressBack()
+                    false
+                } catch (_: NoActivityResumedException) {
+                    true
+                }
+                assertTrue("Back from the first tab must exit the runtime", exited)
+            }
+        } finally {
+            repository.delete(record.id)
+        }
+    }
+
     private fun findWeb(view: android.view.View): android.webkit.WebView? {
         if (view is android.webkit.WebView) return view
         if (view is android.view.ViewGroup) {

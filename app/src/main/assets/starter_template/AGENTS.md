@@ -228,6 +228,9 @@ require the bound app origin and may continue while the app is in the background
   valid and keep the root entry file for packaging compatibility.
 - Keep `manifest.json.files` in sync with shipped files. Do not publish real user records,
   credentials, logs or local development state. See [packaging](PACKAGING.md#app-package-and-manifest).
+- **Android Back returns to the main screen before it closes the app.** `js/back.js` does this: tell `installBack`
+  when the app is away from its main screen or has a dialog open, and how to go one step back. It owns the page's
+  history, so route new screens and sheets through it rather than calling `pushState` elsewhere.
 - **Do not maintain legacy code unless explicitly stated otherwise.** Refactor cleanly and drop dead patterns.
 - Keep the starter vanilla; follow an existing app’s documented tooling rather than replacing its architecture.
 - Prefer `textContent` over `innerHTML` when inserting user-entered text.

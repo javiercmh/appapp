@@ -8,6 +8,7 @@ import * as store from './store.js';
 import * as bridge from './bridge.js';
 import * as ui from './ui.js';
 import { initAiDemo } from './ai-demo.js';
+import { installBack, openDialogs, cancelDialog } from './back.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -26,6 +27,18 @@ function initTabs() {
       if (tab.dataset.pane === 'settings') ui.refreshHostSettings();
       window.scrollTo(0, 0);
     };
+  });
+}
+
+// Android Back closes the topmost dialog, then returns to the Demo tab. Only from there does it close the app.
+function initBack() {
+  installBack({
+    isOpen: () => openDialogs().length > 0 || !$('pane-demo').classList.contains('active'),
+    closeTop() {
+      const dialog = openDialogs().at(-1);
+      if (dialog) cancelDialog(dialog);
+      else document.querySelector('.tab[data-pane="demo"]').click();
+    }
   });
 }
 
@@ -141,6 +154,7 @@ function initNotifications() {
 
 store.load();
 initTabs();
+initBack();
 initKeyboardHandling();
 ui.initComposer();
 ui.initSwatches();
