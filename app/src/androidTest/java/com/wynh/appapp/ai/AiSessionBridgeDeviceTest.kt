@@ -147,7 +147,8 @@ class AiSessionBridgeDeviceTest : AiDeviceFixture() {
     }
 
     @Test fun noIdleExpiryWhileStoppedAndAFullIdleWindowAfterReturning() {
-        manager.timings = AppAiManager.Timings(idleMs = 1_500)
+        // Long enough that a slow emulator leaves the screen before the idle clock runs out.
+        manager.timings = AppAiManager.Timings(idleMs = 5_000)
         val app = newApp("Bridge Idle")
         page(app, "import {ai} from './js/bridge.js'; window.ai = ai; window.out = {};")
         withPage(app) { scenario, web, task ->
@@ -155,12 +156,12 @@ class AiSessionBridgeDeviceTest : AiDeviceFixture() {
             js(web, "ai.sessions.begin({model: 'fake'}).then(r => out.sid = r.sessionId)")
             val session = unquote(await(web, "window.out.sid"))
             scenario.moveToState(Lifecycle.State.CREATED)
-            SystemClock.sleep(4_000)
+            SystemClock.sleep(7_000)
             assertTrue("Stopped: no idle expiry", manager.isSessionLive(app, task, session))
             scenario.moveToState(Lifecycle.State.RESUMED)
             val back = SystemClock.uptimeMillis()
             eventually("idle expiry after returning") { if (!manager.isSessionLive(app, task, session)) true else null }
-            assertTrue("A full idle window after returning", SystemClock.uptimeMillis() - back >= 1_400)
+            assertTrue("A full idle window after returning", SystemClock.uptimeMillis() - back >= 4_900)
             assertEquals(ApiFailure.Kind.SESSION_IDLE, failureOf { start(app, task, "late", session) }.kind)
             assertEquals(0, fake.calls.get())
             eventually("service stops") { serviceStopped() }
