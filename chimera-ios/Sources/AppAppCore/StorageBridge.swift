@@ -88,6 +88,7 @@ public final class StorageBridge: @unchecked Sendable {
             "showNotificationWithId": m(i, s, s) { $0.showNotification(id: $1[0] as! Int32, $1[1] as! String, $1[2] as! String) },
             "scheduleNotification": m(i, s, s, s) { $0.schedule($1[0] as! Int32, $1[1] as! String, $1[2] as! String, $1[3] as! String) },
             "cancelScheduledNotification": m(i) { $0.cancelScheduled($1[0] as! Int32) },
+            "canScheduleInexactNotifications": m { _, _ in true },
             "canScheduleExactNotifications": m { _, _ in true },
             "requestExactNotificationPermission": m { _, _ in true },
             "openExactAlarmSettings": m { _, _ in true },

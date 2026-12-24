@@ -44,17 +44,19 @@ class ScheduledNotificationReceiver : BroadcastReceiver() {
             )
 
         val notification = NotificationCompat.Builder(context, NativeStorageBridge.CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
-            .apply { if (contentIntent != null) setContentIntent(contentIntent) }
+            .apply {
+                SubappNotificationStyle.apply(context, this, subappId)
+                if (contentIntent != null) setContentIntent(contentIntent)
+            }
             .build()
 
         try {
-            NotificationManagerCompat.from(context).notify(subappId, id, notification)
+            SubappNotificationStyle.post(context, subappId, id, notification, launchIntent)
             val prefs = context.getSharedPreferences("runtime_notifications_$subappId", Context.MODE_PRIVATE)
             prefs.edit().putStringSet("ids", prefs.getStringSet("ids", emptySet()).orEmpty() + id.toString()).apply()
         } catch (_: SecurityException) {

@@ -28,8 +28,7 @@ class AppIdentityManager(private val context: Context, private val record: Subap
 
     fun load(): Config {
         val json = runCatching { JSONObject(workspace.readFile("manifest.json")) }.getOrDefault(JSONObject())
-        val icons = json.optJSONArray("icons")
-        val iconPath = icons?.optJSONObject(0)?.optString("src")?.takeIf { it.isNotBlank() }
+        val iconPath = SubappMetadataLoader.primaryIconPath(json)
             ?: "icon.png".takeIf { workspace.getFile(it).isFile }
         return Config(
             json.optString("name").ifBlank { context.getString(R.string.library_untitled) },
@@ -51,10 +50,15 @@ class AppIdentityManager(private val context: Context, private val record: Subap
             if (!json.has("version")) json.put("version", "1.0.0")
             if (!json.has("main")) json.put("main", "index.html")
             check(history.saveSnapshot(workspace, "Before app settings change") != null)
+            // The status bar glyph is not the launcher icon, so changing that icon keeps it.
+            val glyphs = json.optJSONArray("icons")?.let { icons ->
+                (0 until icons.length()).mapNotNull(icons::optJSONObject)
+                    .filter { it.optString("purpose").trim() == "monochrome" }
+            }.orEmpty()
             when (iconChange) {
                 IconChange.Keep -> Unit
                 IconChange.Reset -> {
-                    json.remove("icons")
+                    if (glyphs.isEmpty()) json.remove("icons") else json.put("icons", JSONArray(glyphs))
                     workspace.deleteFile("icon.png")
                     removePackagedFile(json, "icon.png")
                 }
@@ -63,6 +67,7 @@ class AppIdentityManager(private val context: Context, private val record: Subap
                     workspace.files.writeBytes("icon.png", iconChange.png)
                     val icons = JSONArray().put(JSONObject()
                         .put("src", "icon.png").put("sizes", "512x512").put("type", "image/png"))
+                    glyphs.forEach(icons::put)
                     json.put("icons", icons)
                     addPackagedFile(json, "icon.png")
                 }

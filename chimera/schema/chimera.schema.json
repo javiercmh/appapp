@@ -74,6 +74,20 @@
         }
       }
     },
+    "android": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exactAlarms": {
+          "description": "none (default): reminders are approximate and no exact-alarm permission is declared. request: the user can grant Alarms & reminders (SCHEDULE_EXACT_ALARM). automatic: granted at install (USE_EXACT_ALARM, Android 13+); Google Play allows it only for alarm, timer and calendar apps.",
+          "enum": [
+            "none",
+            "request",
+            "automatic"
+          ]
+        }
+      }
+    },
     "ai": {
       "type": "object",
       "additionalProperties": false,

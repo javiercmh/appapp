@@ -49,6 +49,9 @@ def verify(path, flavor, receipt=False):
         for permission in shared:
             assert has_permission(permission), (path, permission)
         assert has_permission(installer) == github, path
+        mode = json.loads(archive.read(("base/" if bundle else "") + "assets/chimera-bundle.json")).get("exactAlarms", "none")
+        assert has_permission("android.permission.SCHEDULE_EXACT_ALARM") == (mode != "none"), (path, mode)
+        assert has_permission("android.permission.USE_EXACT_ALARM") == (mode == "automatic"), (path, mode)
         dex = b"".join(archive.read(name) for name in archive.namelist() if name.endswith(".dex"))
         for name in ("ChimeraUpdates", "ChimeraUpdateSheet", "ChimeraUpdateBanner", "ChimeraUpdateBridge"):
             assert (f"Lcom/wynh/chimera/{name};".encode() in dex) == github, (path, name)

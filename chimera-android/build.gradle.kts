@@ -179,6 +179,9 @@ dependencies {
 
 androidComponents {
     onVariants { variant ->
+        chimeraInput?.resolve("AndroidManifest.xml")?.takeIf { it.isFile }?.let {
+            variant.sources.manifests.addStaticManifestFile(it.absolutePath)
+        }
         if (chimeraInput == null && variant.buildType == "debug") {
             variant.sources.assets?.addGeneratedSourceDirectory(starterDemoAssets, PrepareStarterDemo::assets)
         }

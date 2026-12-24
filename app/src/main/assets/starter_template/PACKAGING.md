@@ -387,6 +387,7 @@ Use `host.capabilities()` from `js/bridge.js` to detect the bridge features avai
 | `storage` | yes | yes | yes | yes |
 | `notifications` | yes | yes | yes | yes |
 | `exactAlarms` | yes | yes | yes | yes (always allowed, nothing to open) |
+| `inexactAlarms` | yes (level 17) | yes | yes | yes (delivery is exact) |
 | `updates` | yes | yes | no | no |
 | `speech`, `translation`, `share`, `saveAs` | yes | yes | yes | yes |
 
@@ -415,19 +416,43 @@ Native `AndroidStorage.scheduleNotification` requires the timestamp **as a strin
 Notification permission is the OS permission of the host app. Re-check `hasNotificationPermission()` on window `focus` and when `visibilitychange` becomes
 visible after requesting permission or opening Settings.
 
-The host uses exact `AlarmManager` alarms. On Android 12 and later, check
-`canScheduleExactly()` (native `canScheduleExactNotifications()`) and offer `requestExactNotificationPermission()` from a user action
-when access is missing. That method opens Android's Alarms & reminders settings when needed.
-`true` means access was already available or the settings screen opened; it is not confirmation
-of a new grant. Re-check `canScheduleExactly()` on `focus`/visible `visibilitychange` after returning.
-Scheduling returns `false` when exact access is missing; do not create an approximate duplicate.
-Android 8 through 11 can schedule exact alarms without special access.
+Since host level 17 scheduling needs no special access: without it Android delivers approximately, never early
+but up to an hour late for a time hours ahead (a shorter delay for a time minutes ahead), and later still
+under battery restrictions. A reminder that tolerates that should ask for nothing. An app whose notification is wrong when it is late (an alarm, a timer, a shift ending) asks for exact
+access: on Android 12 and later, check `canScheduleExactly()` (native `canScheduleExactNotifications()`), offer
+`requestExactNotificationPermission()` from a user action when access is missing, and schedule only once it is
+granted if an approximate time would be useless. That method opens Android's Alarms & reminders settings;
+`true` means access was already available or the screen opened, not that it was granted. Re-check on
+`focus`/visible `visibilitychange` after returning. Android 8 through 11 schedule exactly without access.
 
-The host preserves pending reminders across reboot and app replacement, and re-arms them when exact
+Hosts below level 17 return `false` and schedule nothing while exact access is missing. To support them,
+show the access request when `host.capabilities().inexactAlarms` is false and `canScheduleExactly()` is false.
+
+A standalone app declares exact access only when its `chimera.json` sets `android.exactAlarms` to `request`
+(the user grants it) or `automatic` (granted at install; Google Play allows this only for alarm, timer and
+calendar apps). Otherwise `requestExactNotificationPermission()` returns `false` on Android 12 and later.
+
+The host preserves pending reminders across reboot and app replacement, and re-arms them as exact when exact
 access is granted. Notification permission is separate and is checked again when a reminder fires.
-Exact alarms can still be delayed by Android idle-mode limits; force-stopping App² prevents delivery
-until it is opened again. A browser preview has no background scheduler and can only use a timer while
+Force-stopping App² prevents delivery until it is opened again. A browser preview has no background scheduler and can only use a timer while
 the page remains open.
+
+### Notification appearance
+
+The host adds the app's identity; a page sends only title and text. In App², a subapp's notifications carry
+its name and manifest icon. For the status bar, list a one-colour icon with `"purpose": "monochrome"`:
+
+```json
+"icons": [
+  { "src": "icon.png", "sizes": "512x512", "type": "image/png" },
+  { "src": "icon-notification.png", "sizes": "96x96", "type": "image/png", "purpose": "monochrome" }
+]
+```
+
+Draw it as an opaque shape on a transparent background (96×96 PNG). Android uses only the transparency, so
+an image without any is ignored and a bell is shown. `theme_color` tints the notification where Android
+allows it. Newer Android versions show App²'s launcher icon in the header and the subapp's name and icon beside
+it. Level 17; iOS shows the app's own icon.
 
 
 ## Starter Demo browser development
@@ -509,7 +534,7 @@ then ASCII letters/digits, dots, underscores or hyphens. Use your real public Gi
 shipped file paths. Top-level `version` must be nonempty and at most 100 characters.
 
 Despite its historical name, `minimumHostVersionCode` is a **host compatibility level**, not
-Android's APK version code or a semantic release version. The current source supports level 16 (level 16 adds `showTimerNotification()` and `takeTimerStop()`; level 15 adds `readClipboardText()`; level 14 adds the bridged backup calls, `ai.services.saveKey()`, `hostSettings.permissionState()` and `setPermission()`, and the bridged update review: `updates.review()`, `install()`, `result()`, `hostReview()`, `installHost()`, `setAutoCheck()` and `drawUpdates()`);
+Android's APK version code or a semantic release version. The current source supports level 17 (level 17 adds scheduling without exact-alarm access, `canScheduleInexactNotifications()` and subapp notification icons; level 16 adds `showTimerNotification()` and `takeTimerStop()`; level 15 adds `readClipboardText()`; level 14 adds the bridged backup calls, `ai.services.saveKey()`, `hostSettings.permissionState()` and `setPermission()`, and the bridged update review: `updates.review()`, `install()`, `result()`, `hostReview()`, `installHost()`, `setAutoCheck()` and `drawUpdates()`);
 set the minimum needed by the app, and still feature-detect optional channels. Do not copy an
 APK's versionCode into this field.
 

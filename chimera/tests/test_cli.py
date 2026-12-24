@@ -87,6 +87,25 @@ class PackageTest(unittest.TestCase):
             api["stage_android"](api["inspect_subapp"](self.source), self.root / "stage", "store",
                                  subapp_sha=self.git("rev-parse", "HEAD"))
 
+    def test_exact_alarm_access_is_declared_only_when_configured(self):
+        def staged(name):
+            target = self.root / name
+            bundle, _ = api["stage_android"](api["inspect_subapp"](self.source), target, "github")
+            manifest = target / "AndroidManifest.xml"
+            return bundle["exactAlarms"], manifest.read_text() if manifest.is_file() else None
+
+        self.assertEqual(staged("default"), ("none", None))
+        self.config["android"] = {"exactAlarms": "request"}
+        self.save_inputs()
+        mode, manifest = staged("request")
+        self.assertIn("SCHEDULE_EXACT_ALARM", manifest)
+        self.assertNotIn("USE_EXACT_ALARM", manifest)
+        self.config["android"] = {"exactAlarms": "automatic"}
+        self.save_inputs()
+        mode, manifest = staged("automatic")
+        self.assertIn('SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"', manifest)
+        self.assertIn("USE_EXACT_ALARM", manifest)
+
     def test_compatibility_and_path_checks(self):
         self.config["minimumHostLevel"] = api["host_level"]() + 1
         self.save_inputs()

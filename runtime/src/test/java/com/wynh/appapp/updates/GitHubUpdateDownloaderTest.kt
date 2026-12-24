@@ -78,7 +78,7 @@ class GitHubUpdateDownloaderTest {
     }
     @Test fun lingoMageRequirement4IsSupportedByCurrentHostLevel() {
         val level = HostCompatibility.LEVEL.toLong()
-        assertEquals(16L, level)
+        assertEquals(17L, level)
         assertEquals(commit, downloaderFor(4).download(source, level).commit)
         assertEquals(commit, downloaderFor(11).download(source, level).commit)
         assertEquals(commit, downloaderFor(12).download(source, level).commit)

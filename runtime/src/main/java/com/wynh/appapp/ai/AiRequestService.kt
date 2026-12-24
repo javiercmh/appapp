@@ -10,6 +10,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.net.Uri
+import com.wynh.appapp.bridge.SubappNotificationStyle
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -145,6 +146,9 @@ class AiRequestService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .apply {
+                if (presentation.appId.isNotBlank()) SubappNotificationStyle.apply(this@AiRequestService, this, presentation.appId, android.R.drawable.stat_notify_sync)
+            }
             .setContentTitle(presentation.title)
             .setContentText(presentation.body)
             .setSubText(presentation.appName.takeIf { it.isNotBlank() })

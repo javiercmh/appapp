@@ -13,7 +13,8 @@ internal data class AiPresentation(
     val title: String = AiNotificationCopy.DEFAULT_TITLE,
     val body: String = AiNotificationCopy.DEFAULT_BODY,
     val appName: String = "",
-    val open: Intent? = null
+    val open: Intent? = null,
+    val appId: String = ""
 )
 
 @VisibleForTesting(otherwise = VisibleForTesting.PACKAGE_PRIVATE)

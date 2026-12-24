@@ -265,7 +265,7 @@ permissions. Document new bridge calls in the starter `PACKAGING.md` and user da
 **binary file I/O (`writeFileBase64` / `readFileBase64`)**, telemetry (`getStorageStats`), and
 notifications (`showNotification` / `showNotificationWithId` / `cancelNotification` /
 `hasNotificationPermission` / `requestNotificationPermission` / `openNotificationSettings`), and **scheduled notifications
-(`scheduleNotification` / `cancelScheduledNotification` / `canScheduleExactNotifications` /
+(`scheduleNotification` / `cancelScheduledNotification` / `canScheduleInexactNotifications` / `canScheduleExactNotifications` /
 `requestExactNotificationPermission`)**.
 
 `setSelectionMenuSuppressed(Boolean)` hides Android's floating text-selection menu for the current
@@ -276,14 +276,17 @@ page). It is the only route left for a user on API 26-32, where no runtime promp
 has already refused the prompt — Android then silently declines to show it again. App²'s own Settings
 dialog exposes the same thing in its **Notifications** card.
 
-Scheduled notifications use exact `AlarmManager` alarms, so they fire with the app closed.
-`ScheduledNotificationReceiver` posts them (it re-creates the notification channel, since the alarm
-can wake a cold process) and `AlarmBootReceiver` re-arms the persisted list after a reboot or app
-update. `SCHEDULE_EXACT_ALARM` is user-granted special access on API 31+; the app opens Android's
-Alarms & reminders screen only after a user action. A schedule request fails when access is missing
-and never silently downgrades to an inexact alarm. API 26-30 can schedule exact alarms without this
-special access. Android may still throttle exact alarms while the device is idle, and force-stopping
-the app prevents delivery until it is opened again.
+Scheduled notifications use `AlarmManager`, so they fire with the app closed: exactly while the app holds
+exact-alarm access, approximately otherwise. A subapp that needs precision asks for the access; the host never
+requires it. `ScheduledNotificationReceiver` posts them (it re-creates the notification channel, since the
+alarm can wake a cold process) and `AlarmBootReceiver` re-arms the persisted list after a reboot, app update or
+access grant. `SCHEDULE_EXACT_ALARM` is declared by `:app`, not `:runtime`: a chimera declares exact access only
+through `android.exactAlarms` in its `chimera.json`. API 26-30 schedule exactly without it. Android may throttle
+alarms while the device is idle, and force-stopping the app prevents delivery until it is opened again.
+
+`SubappNotificationStyle` gives every subapp notification its monochrome manifest icon, and in a library host
+its icon and name; use it for any new notification. Post a subapp's one-off and scheduled notifications through
+its `post`, which keeps each subapp in its own group; Android otherwise bundles them under App².
 
 `WebChromeClient.onShowFileChooser` is implemented by the shared `RuntimeSession` and `RuntimeFileChooser`, so `<input type="file">` works
 inside the runtime web app. Pair it with `writeFileBase64` to persist a picked image as a real

@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import com.wynh.appapp.host.runtimeHost
 import android.content.SharedPreferences
 import android.net.Uri
@@ -92,6 +93,7 @@ class NativeStorageBridge(
                 scheduleNotification(it[0] as Int, it[1] as String, it[2] as String, it[3] as String)
             },
             "cancelScheduledNotification" to BridgeMethod(i) { cancelScheduledNotification(it[0] as Int) },
+            "canScheduleInexactNotifications" to BridgeMethod { canScheduleInexactNotifications() },
             "canScheduleExactNotifications" to BridgeMethod { canScheduleExactNotifications() },
             "requestExactNotificationPermission" to BridgeMethod { requestExactNotificationPermission() },
             "openExactAlarmSettings" to BridgeMethod { openExactAlarmSettings() },
@@ -489,20 +491,20 @@ class NativeStorageBridge(
                 )
 
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setAutoCancel(true)
                 .apply {
+                    SubappNotificationStyle.apply(context, this, subappId)
                     if (pendingIntent != null) {
                         setContentIntent(pendingIntent)
                     }
                 }
                 .build()
 
-            NotificationManagerCompat.from(context).notify(subappId, id, notification)
+            SubappNotificationStyle.post(context, subappId, id, notification, intent)
             rememberNotification(context, subappId, id)
             log("[Notification] Posted notification #$id: '$title' - '$message'")
             true
@@ -549,7 +551,6 @@ class NativeStorageBridge(
             )
 
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(title)
                 .setWhen(since)
                 .setShowWhen(true)
@@ -557,6 +558,7 @@ class NativeStorageBridge(
                 .setOngoing(true)
                 .setSilent(true)
                 .apply {
+                    SubappNotificationStyle.apply(context, this, subappId)
                     if (content != null) setContentIntent(content)
                     if (timeout != null) setTimeoutAfter(timeout)
                 }
@@ -611,6 +613,9 @@ class NativeStorageBridge(
         return true
     }
 
+    /** Tells pages that scheduling works without exact-alarm access (host level 17). */
+    fun canScheduleInexactNotifications(): Boolean = true
+
     /** Whether the app can schedule precise reminders right now. */
     fun canScheduleExactNotifications(): Boolean = canScheduleExact(context)
 
@@ -619,6 +624,7 @@ class NativeStorageBridge(
 
     fun openExactAlarmSettings(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || canScheduleExact(context)) return true
+        if (!declaresExactAlarmAccess(context)) return false
         val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
             .setData(Uri.fromParts("package", context.packageName, null))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -634,6 +640,7 @@ class NativeStorageBridge(
     fun cancelNotification(id: Int): Boolean {
         return try {
             NotificationManagerCompat.from(context).cancel(subappId, id)
+            SubappNotificationStyle.removeEmptyGroup(context, subappId, id)
             forgetNotification(context, subappId, id)
             log("[Notification] Cancelled notification #$id")
             true
@@ -692,6 +699,11 @@ class NativeStorageBridge(
             manager.createNotificationChannel(channel)
         }
 
+        /** A standalone app built without exact-alarm access has no Alarms & reminders screen to offer. */
+        private fun declaresExactAlarmAccess(context: Context): Boolean =
+            context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+                .requestedPermissions?.contains("android.permission.SCHEDULE_EXACT_ALARM") == true
+
         fun canScheduleExact(context: Context): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -715,10 +727,13 @@ class NativeStorageBridge(
 
             return synchronized(alarmLock) {
                 try {
-                    if (!canScheduleExact(context)) {
-                        return@synchronized false
+                    // Exact when the app holds the access (a subapp asks for it when it needs it),
+                    // approximate otherwise.
+                    if (canScheduleExact(context)) {
+                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                    } else {
+                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
                     }
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
                     persistAlarm(context, subappId, id, triggerAtMillis, title, message)
                     true
                 } catch (e: Exception) {
@@ -754,12 +769,10 @@ class NativeStorageBridge(
                 }
                 prefs.edit().putString(ALARM_PREFS, stored.toString()).commit()
                 stored.keys().asSequence().toList().forEach { key -> key.toIntOrNull()?.let { cancelLegacyAlarm(context, it) } }
-                if (canScheduleExact(context)) {
-                    stored.keys().asSequence().toList().forEach { key ->
-                        val entry = stored.optJSONObject(key) ?: return@forEach
-                        val id = key.toIntOrNull() ?: return@forEach
-                        scheduleAlarm(context, subappId, id, entry.optLong("at"), entry.optString("title"), entry.optString("message"))
-                    }
+                stored.keys().asSequence().toList().forEach { key ->
+                    val entry = stored.optJSONObject(key) ?: return@forEach
+                    val id = key.toIntOrNull() ?: return@forEach
+                    scheduleAlarm(context, subappId, id, entry.optLong("at"), entry.optString("title"), entry.optString("message"))
                 }
             }
         }
@@ -839,6 +852,7 @@ class NativeStorageBridge(
             notificationPrefs.getStringSet("ids", emptySet()).orEmpty().forEach { raw ->
                 raw.toIntOrNull()?.let { NotificationManagerCompat.from(context).cancel(subappId, it) }
             }
+            NotificationManagerCompat.from(context).cancel(subappId, SubappNotificationStyle.SUMMARY_ID)
             notificationPrefs.edit().clear().commit()
             val alarms = alarmPreferences(context, subappId)
             val ids = runCatching {

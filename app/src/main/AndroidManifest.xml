@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Other permissions, the AI service, notification receivers and the file provider come from :runtime. -->
+    <!-- Subapps that need precise reminders ask for this; users grant it in Settings. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
     <application
         android:name=".ai.AppAiApplication"
         android:allowBackup="true"

@@ -124,7 +124,7 @@ class AppAiManager(context: Context) {
         val presentation = AiPresentation(
             notificationId = lease?.notificationId ?: nextNotificationId(),
             title = AiNotificationCopy.title(title), body = AiNotificationCopy.body(body),
-            appName = subappDisplayName(app, appId), open = openIntent)
+            appName = subappDisplayName(app, appId), open = openIntent, appId = appId)
         ledger.begin(id, AiRequestOwner(appId, taskId, route.provider.id, Job(), presentation, lease?.id))
         val job = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
@@ -309,7 +309,7 @@ class AppAiManager(context: Context) {
         val lease = try {
             leases.open(appId, taskId, UUID.randomUUID().toString(), nextNotificationId(),
                 AiPresentation(title = AiNotificationCopy.title(title), body = AiNotificationCopy.leaseBody(body),
-                    appName = subappDisplayName(app, appId), open = openIntent), adopt)
+                    appName = subappDisplayName(app, appId), open = openIntent, appId = appId), adopt)
         } catch (_: IllegalStateException) {
             done(null, ApiFailure(ApiFailure.Kind.REQUEST_IN_PROGRESS, "Another task of this app already holds a background session.")); return
         }

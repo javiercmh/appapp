@@ -785,6 +785,7 @@ export const host = {
     storage: Boolean(window.AndroidStorage || window.AndroidMemory),
     notifications: typeof window.AndroidStorage?.requestNotificationPermission === 'function',
     exactAlarms: typeof window.AndroidStorage?.openExactAlarmSettings === 'function',
+    inexactAlarms: typeof window.AndroidStorage?.canScheduleInexactNotifications === 'function',
     updates: Boolean(window.AppUpdates),
     speech: Boolean(window.AppSpeech),
     translation: Boolean(window.AppTranslation),

@@ -450,6 +450,17 @@ def property_line(key, value):
     return f"{key}={escaped}"
 
 
+def exact_alarm_manifest(mode):
+    """The permissions merged into a chimera that asks for exact alarms."""
+    # Android 12 (API 31-32) has no USE_EXACT_ALARM, so "automatic" still needs the older permission there.
+    limit = ' android:maxSdkVersion="32"' if mode == "automatic" else ""
+    lines = [f'    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"{limit} />']
+    if mode == "automatic":
+        lines.append('    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />')
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n' + "\n".join(lines) + "\n</manifest>\n")
+
+
 def stage_android(info, staged, flavor, dev=False, dev_build=1, app2_sha=None, subapp_sha=None):
     staged.mkdir(parents=True, exist_ok=True)
     app_id, name, version, code, signing_prefix = android_variant(info, dev, dev_build)
@@ -461,6 +472,12 @@ def stage_android(info, staged, flavor, dev=False, dev_build=1, app2_sha=None, s
     bundle.update(app2Revision=app2_sha or revision(APP2),
                   subappRevision=subapp_sha or git_commit_if_clean(info["source"], set(info["package_files"]) - info["seed_payloads"].keys()),
                   distribution=flavor)
+    exact_alarms = info["config"].get("android", {}).get("exactAlarms", "none")
+    bundle["exactAlarms"] = exact_alarms
+    if exact_alarms != "none":
+        (staged / "AndroidManifest.xml").write_text(exact_alarm_manifest(exact_alarms), encoding="utf-8")
+    if exact_alarms == "automatic" and flavor == "store":
+        print("warning: Google Play allows USE_EXACT_ALARM only for alarm, timer and calendar apps", file=sys.stderr)
     (assets / "chimera-bundle.json").write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
     properties = dict(
         applicationId=app_id, versionCode=code, versionName=version, appName=name,

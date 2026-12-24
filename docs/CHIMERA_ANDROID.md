@@ -19,6 +19,14 @@ notification delivery, AI with a fake provider, Android sharing, and the Save as
 
 The [vision plan](VISION_PLAN.md) tracks release packaging, signing and distribution.
 
+## Exact alarms
+
+Reminders work without special access and arrive approximately. A subapp that needs the exact time sets
+`"android": {"exactAlarms": "request"}` (the user grants Alarms & reminders) or `"automatic"` (granted at
+install on Android 13+, with `request` behaviour on Android 12) in `chimera.json`; the default `none` declares
+no exact-alarm permission. Google Play permits `automatic` (`USE_EXACT_ALARM`) only for apps whose core
+function is an alarm, timer or calendar, so use `request` for other store builds.
+
 ## Build a subapp
 
 Run the builder from the App² checkout. It validates the subapp's `chimera.json` against
