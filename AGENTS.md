@@ -6,7 +6,7 @@ This document provides architectural context, coding standards, and operational 
 
 ## 1. Codebase Summary & Architecture
 
-**AppApp** (stylized as **App²**) is an Android application written in **Kotlin** that allows dynamic runtime creation, editing, and execution of modular web applications (`index.html`, `style.css`, `app.js`, `manifest.json`, and custom data files) inside a hardware-accelerated Android `WebView`, while providing direct platform access via a JavaScript bridge (`window.AndroidStorage`, also aliased as `window.AndroidMemory` and `window.AndroidNotification`).
+**AppApp** (stylized as **App²**) is an Android application written in **Kotlin** that allows dynamic import, updating, and execution of modular web applications (`index.html`, `style.css`, `app.js`, `manifest.json`, and custom data files) inside a hardware-accelerated Android `WebView`, while providing direct platform access via a JavaScript bridge (`window.AndroidStorage`, also aliased as `window.AndroidMemory` and `window.AndroidNotification`).
 
 Keep device integration in the shared runtime used by App² and chimeras. App² Stable and Dev correspond to their subapps’ stable and development tracks. Route permission requests to the OS and preserve workspace and origin isolation. See the [vision plan](docs/VISION_PLAN.md) for the rollout.
 
@@ -14,11 +14,8 @@ Keep device integration in the shared runtime used by App² and chimeras. App² 
 
 | Package / File | Purpose |
 | :--- | :--- |
-| `com.wynh.appapp.SubappLibraryActivity` | Launcher library for opening, editing, installing, importing, and deleting saved subapps. |
-| `com.wynh.appapp.MainActivity` | Editor whose tools and WebView remain bound to one subapp ID. |
+| `com.wynh.appapp.SubappLibraryActivity` | Launcher library for opening, configuring, installing, importing, and deleting saved subapps. |
 | `com.wynh.appapp.SubappRuntimeActivity` | Standalone document task launched by each subapp shortcut. Handles rotation and size changes itself, so the page is resized rather than reloaded and keeps its history and AI session. |
-| `com.wynh.appapp.editor.SyntaxHighlighter` | Fast regex-based syntax highlighter for HTML, CSS, JavaScript, and JSON code in `EditText`. |
-| `com.wynh.appapp.editor.SearchHelper` | In-file text search and match navigation helper for `EditText`. |
 | `com.wynh.appapp.workspace.SubappRepository` | Owns stable app IDs and migrates the former single workspace into the library. |
 | `com.wynh.appapp.workspace.WorkspaceManager` | Manages one app workspace under `filesDir/subapps/<id>/workspace/`. |
 | `com.wynh.appapp.workspace.WorkspaceHistoryManager` | Manages snapshots in that app's `workspace_history.json`. |
@@ -28,8 +25,8 @@ Keep device integration in the shared runtime used by App² and chimeras. App² 
 | `com.wynh.appapp.share` | Origin-restricted `window.AppShare` channel for Android Sharesheet text and UTF-8 file sharing: bounded off-UI-thread message parsing, temporary `cacheDir/shares/` files behind the FileProvider, and activity-owned chooser exclusion that survives rotation. |
 | `com.wynh.appapp.saveas` / `channel` | Origin-restricted `window.AppSave` channel, built on `channel/ChannelProcessor` (bounded parsing, foreground and reservation guards, stale-page reply suppression) and `DocumentGuard` (generation and reservation checked under the workspace lock). Save as: staged snapshot in `cacheDir/saveas`, the Android create-document picker, and an application-scope write; `saved` is reported only after the write succeeded. Opening a file from the phone needs no host channel: a subapp uses a standard `<input type="file">`, served by `RuntimeFileChooser` (see the starter `PACKAGING.md`). Sizes, limits and lifecycle guarantees are in the starter `PACKAGING.md`. No capability grant is stored: the picker is the user's decision. |
 | `com.wynh.appapp.bridge.TokenGatedBridge` | The only `@JavascriptInterface` object: one `call(token, method, argsJson)` method that rejects calls without the per-WebView secret and validates arguments against `jsMethods`. Also builds the document-start shim. |
-| `com.wynh.appapp.SelectionAwareWebView` | The WebView for editor and runtime. Empties Android's floating selection menu when the page asks (`setSelectionMenuSuppressed`), and ignores window-focus loss while the soft keyboard is visible: Gboard's language picker (spacebar hold) is an IME dialog that takes window focus, and the WebView would otherwise hide the keyboard and close the picker with it. Focus gain is still forwarded. |
-| `com.wynh.appapp.runtime.SubappWebViews` / `SubappWebViewClient` | Shared hardened WebView setup for editor and runtime: settings, origin-only bridge installation, navigation policy, workspace asset serving and static 404s. |
+| `com.wynh.appapp.SelectionAwareWebView` | The runtime WebView. Empties Android's floating selection menu when the page asks (`setSelectionMenuSuppressed`), and ignores window-focus loss while the soft keyboard is visible: Gboard's language picker (spacebar hold) is an IME dialog that takes window focus, and the WebView would otherwise hide the keyboard and close the picker with it. Focus gain is still forwarded. |
+| `com.wynh.appapp.runtime.SubappWebViews` / `SubappWebViewClient` | Hardened runtime WebView setup: settings, origin-only bridge installation, navigation policy, workspace asset serving and static 404s. |
 | `com.wynh.appapp.bridge.ScheduledNotificationReceiver` | Posts a notification armed earlier via `scheduleNotification`. Runs even when the app process is cold, so it re-creates the notification channel itself. |
 | `com.wynh.appapp.bridge.AlarmBootReceiver` | Re-arms persisted scheduled notifications after `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`, which clear pending alarms. |
 | `com.wynh.appapp.templates.DefaultWebApp` | Loads the starter template files dynamically from standalone assets (`app/src/main/assets/starter_template/`). |
@@ -86,7 +83,7 @@ available for retrying a subapp save until acknowledgement or task closure.
 
 ### File-Based Persistence Standard (JSON in `data/`)
 All application data, domain entities, and user settings **must be stored in plain files inside the `data/` folder** (such as `data/entries.json` and `data/settings.json`). Do not rely on opaque host `SharedPreferences` (`saveState`/`loadState`) for domain configuration. File-based storage guarantees that:
-- Data and settings are directly inspectable and editable inside the App Editor Hub (`</>`).
+- Data and settings are directly inspectable and included in App²’s backups and ZIP export.
 - Data is bundled into ZIP archives when using the Import/Export feature or Android Sharesheet.
 - Data is versioned and safely rolled back during workspace snapshot restores.
 - Data works seamlessly with the standalone local `dev_server.py`.
@@ -99,19 +96,16 @@ Each app's `WebView` loads `https://<id>.app.local/index.html`. Requests for tha
 ## 3. Android UI & Edge-to-Edge Guidelines
 
 1. **Edge-to-Edge & WindowInsets**:
-   - `enableEdgeToEdge()` is called in `MainActivity.onCreate()`.
+   - `SubappRuntimeActivity` and `SubappLibraryActivity` call `enableEdgeToEdge()` in `onCreate()`.
    - Use `ViewCompat.setOnApplyWindowInsetsListener` to dynamically pad status bar / notch / display cutout insets (`systemBars() | displayCutout()`) on top bars, and navigation bar / soft keyboard (`WindowInsetsCompat.Type.ime()`) on bottom containers.
    - Do **not** hardcode top status bar margins or fixed heights.
    - The runtime `WebView` is rendered edge-to-edge with zero native view padding, so the inner web application owns all of its own padding and layout.
 2. **Web Safe Areas** — two sources, combined:
    - Android `WebView` derives `env(safe-area-inset-*)` from the **display cutout only**. It never reports the status or navigation bars, so `env(safe-area-inset-bottom)` is `0px` on a gesture-nav phone.
-   - `MainActivity.pushInsetsToWebView()` therefore publishes the real `systemBars() | displayCutout()` insets onto `document.documentElement` as `--app-inset-top`, `--app-inset-right`, `--app-inset-bottom` and `--app-inset-left` (CSS px), and fires an `app2:insets` event whose `detail.imeVisible` reports whether Android's on-screen keyboard is visible. The IME inset is not included in the safe-area variables. The top value is `0` while the App² toolbar is visible, because the toolbar already consumes it, and the full status bar inset in standalone mode.
+   - `SubappRuntimeActivity` therefore publishes the real `systemBars() | displayCutout()` insets onto `document.documentElement` as `--app-inset-top`, `--app-inset-right`, `--app-inset-bottom` and `--app-inset-left` (CSS px), and fires an `app2:insets` event whose `detail.imeVisible` reports whether Android's on-screen keyboard is visible. The IME inset is not included in the safe-area variables. A subapp has no App² toolbar, so the top value is the full status bar inset.
    - Web stylesheets must combine both: `max(env(safe-area-inset-bottom, 0px), var(--app-inset-bottom, 0px))`. See the `--sa-*` tokens in the starter template's `css/style.css`.
    - Set `viewport-fit=cover` in the `<meta name="viewport">` tag, or `env()` stays zero.
-3. **Editor Responsiveness & Flow**:
-   - Dialog toolbars must remain horizontally scrollable (`HorizontalScrollView`) to accommodate narrow screens.
-   - When closing the single-file editor with unsaved changes, prompt the user for confirmation.
-4. **Library & Settings UI Guidelines**:
+3. **Library & Settings UI Guidelines**:
    - **One library list, no store**: The library is a single list with the toolbar (`App²` brand, `↻` refresh/update, `+ Import` tonal pill, `⚙` Settings). Do not add an app catalog or store surface.
    - **Unified Refresh & Non-Intrusive Update Feedback**: The top-bar `↻` spins in place while checking App² and installed subapps in parallel. Do not pop up a modal dialog on every check: show a compact dismissible top banner when a newer App² release is found (its **Review** opens the `HostUpdateSheet` with what's new and the download), light up card update chips/buttons plus a snackbar with **Review** when subapp updates are found, and show a brief snackbar when everything is up to date. An update chip opens that app's `SubappUpdateSheet` at once, with no progress dialog before it and one action; installing shows progress on the card, not in a modal. Warnings are never hidden under Details, and **Update all** never installs an update that has any. Keep the explicit `Check updates` modal dialog in **Settings → About**.
    - **Single-Step Import**: Use the top-bar `+ Import` pill to open one Import bottom sheet covering ZIP import, public GitHub repo/folder import, and starting from the Starter Demo template.
@@ -207,7 +201,7 @@ Each app's `WebView` loads `https://<id>.app.local/index.html`. Requests for tha
 
 `addJavascriptInterface` injects an object into **every** frame, including cross-origin and opaque
 sandboxed iframes, so no capability may be registered with it directly. Instead
-`SubappWebViews.installStorageBridge` (used by both `MainActivity` and `SubappRuntimeActivity`):
+`SubappWebViews.installStorageBridge` (used by `SubappRuntimeActivity`):
 
 - registers one `TokenGatedBridge` as `__app2NativeBridge`, holding a per-WebView 256-bit
   `SecureRandom` token. Calls with a wrong or missing token are rejected (constant-time compare)
@@ -268,7 +262,8 @@ permissions. Document new bridge calls in the starter `PACKAGING.md` and user da
 notifications (`showNotification` / `showNotificationWithId` / `cancelNotification` /
 `hasNotificationPermission` / `requestNotificationPermission` / `openNotificationSettings`), and **scheduled notifications
 (`scheduleNotification` / `cancelScheduledNotification` / `canScheduleInexactNotifications` / `canScheduleExactNotifications` /
-`requestExactNotificationPermission`)**.
+`requestExactNotificationPermission`)**, plus **timer notifications** (`showTimerNotification` / `takeTimerStop`) and
+`readClipboardText`.
 
 `setSelectionMenuSuppressed(Boolean)` hides Android's floating text-selection menu for the current
 page load (handles and selection events remain). Only action modes that contain the standard selection items (copy, cut, paste, select all, share) are emptied; other native menus are left alone. `RuntimeSession` resets it in `onPageStarted` for both activities.
@@ -306,7 +301,7 @@ binary file that the current subapp's origin interceptor can then serve via `<im
 
 - **Gradle Validation**: Use the checked-in Gradle Wrapper for CLI builds, or build/sync in Android Studio. First check `./gradlew --version` so the Gradle version and JVM are known; then run `./gradlew :app:assembleDebug`. Run `./gradlew test` or the relevant module task when JVM tests exist. Include `--warning-mode all` when diagnosing Gradle deprecations; fix the originating build logic/plugin rather than hiding warnings. Do not install or update Gradle outside the wrapper just to build this project.
 - **Persistence Verification**: When modifying storage logic, test by adding items, terminating the process, and verifying that state reloads identically on restart.
-- **History & Snapshots**: Known UTF-8 text only; default four recent snapshots plus one baseline. Verify that workspace snapshots are taken before "Run" and that snapshot restoration properly updates the editor and runtime.
+- **History & Snapshots**: Known UTF-8 text only; default four recent snapshots plus one baseline. Verify that workspace snapshots are taken before destructive actions and that restoring one updates the runtime.
 - **Example App Device Tests**: Working Hours is maintained at https://github.com/javiercmh/working-hours; examples are linked in `README.md`. An installed App² subapp runs its own private workspace. Test changed app-owned files only in a separate disposable test subapp and compare source/device hashes before claiming coverage. Never overwrite `data/`, `app.log`, or other user files to test code.
 - **Keyboard-Aware Bottom Bars**: Do not infer that the on-screen keyboard is open from input focus. On Android, use `app2:insets` event `detail.imeVisible`; a hardware keyboard can focus a text field while the IME remains hidden. For browser previews without the host event, compare the viewport height to its pre-keyboard baseline.
 
@@ -352,7 +347,7 @@ binary file that the current subapp's origin interceptor can then serve via `<im
   sha256sum path/to/changed-file
   adb -s <serial> shell run-as com.wynh.appapp sha256sum files/subapps/<id>/workspace/path/to/changed-file
   ```
-  Only use direct sync on an emulator or a dedicated test subapp on an external device; never copy to an unknown ID or a user's app. If `run-as` is unavailable, use the app's editor or rebuild/reinstall; do not work around the app sandbox. For native Android code or manifest changes, build and install the APK rather than copying files into a web workspace.
+  Only use direct sync on an emulator or a dedicated test subapp on an external device; never copy to an unknown ID or a user's app. If `run-as` is unavailable, rebuild/reinstall; do not work around the app sandbox. For native Android code or manifest changes, build and install the APK rather than copying files into a web workspace.
 - After syncing, restart the app so the WebView reloads the files, then launch it on the explicitly selected serial:
   ```sh
   adb -s <serial> shell am force-stop com.wynh.appapp
@@ -370,7 +365,7 @@ binary file that the current subapp's origin interceptor can then serve via `<im
 2. **Terminal Sandbox Isolation**:
    - The execution sandbox isolates filesystem access outside the workspace (`~/Library/Android/sdk` etc. cannot be probed from standard sandbox mode).
 3. **Resource Binding CamelCase**:
-   - XML view IDs like `btn_reset` or `btn_edit_code` map to ViewBinding properties `binding.btnReset` and `binding.btnEditCode`. When updating layouts, ensure all references in `MainActivity.kt` stay synchronized.
+   - XML view IDs like `btn_settings` map to ViewBinding properties such as `binding.btnSettings`. When updating layouts, ensure all references in the Kotlin sources stay synchronized.
 4. **MIME Resolution & Asset URLs**:
    - Each app's `https://<id>.app.local/` requests are intercepted from its own workspace. Ensure any new file types are registered in `WorkspaceManager.getMimeType()`.
 5. **Workspace Files & Nested Subdirectories**:
