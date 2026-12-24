@@ -32,7 +32,7 @@ final class StandaloneUITests: XCTestCase {
         XCTAssertTrue(key.waitForExistence(timeout: 8))
     }
 
-    func testLingoMageLibrary() throws {
+    func testLingoMageImportEntryAndLibrary() throws {
         let app = XCUIApplication()
         app.launch()
         let web = app.webViews.firstMatch
@@ -40,13 +40,15 @@ final class StandaloneUITests: XCTestCase {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "HostConfig", withExtension: "json"))
         let config = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
         try XCTSkipUnless(config?["appId"] as? String == "com.wynh.lingomage")
+        // Importing starts on Create, the first screen; Library is its own tab.
+        XCTAssertTrue(importEntry(in: web).waitForExistence(timeout: 12))
         let library = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Library'")).firstMatch
-        XCTAssertTrue(library.waitForExistence(timeout: 12))
+        XCTAssertTrue(library.waitForExistence(timeout: 8))
         library.tap()
-        XCTAssertTrue(web.buttons["Import story"].waitForExistence(timeout: 8))
+        XCTAssertTrue(web.staticTexts["Library"].firstMatch.waitForExistence(timeout: 8))
     }
 
-    /// Library → Import story → Photos through the iOS photo picker and on-device text recognition (Vision).
+    /// Create → Import a story → Photos through the iOS photo picker and on-device text recognition (Vision).
     /// Needs photo-import-page.jpg as the newest photo in the simulator's library, so it runs only when asked:
     /// `xcrun simctl addmedia <device> StandaloneUITests/photo-import-page.jpg`, then run with
     /// `TEST_RUNNER_PHOTO_IMPORT=1` (see docs/ios.md). English, whatever the simulator's language.
@@ -60,11 +62,8 @@ final class StandaloneUITests: XCTestCase {
         app.launch()
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 20))
-        let library = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Library'")).firstMatch
-        XCTAssertTrue(library.waitForExistence(timeout: 12))
-        library.tap()
-        let importStory = web.buttons["Import story"]
-        XCTAssertTrue(importStory.waitForExistence(timeout: 8))
+        let importStory = importEntry(in: web)
+        XCTAssertTrue(importStory.waitForExistence(timeout: 12))
         importStory.tap()
         let photos = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Photo'")).firstMatch
         XCTAssertTrue(photos.waitForExistence(timeout: 8), "Photos is offered without an AI service")
@@ -82,5 +81,9 @@ final class StandaloneUITests: XCTestCase {
         let text = web.textViews.firstMatch.value as? String ?? ""
         XCTAssertEqual(text, "Es war einmal ein kleiner Fuchs, der im Wald wohnte. Jeden Morgen ging er zum Fluss.\n\n"
             + "Eines Tages sah er dort einen alten Bären, der traurig am Ufer saß.")
+    }
+
+    private func importEntry(in web: XCUIElement) -> XCUIElement {
+        web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Import a story'")).firstMatch
     }
 }
