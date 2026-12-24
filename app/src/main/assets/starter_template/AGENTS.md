@@ -3,8 +3,8 @@
 You are editing a **web app that runs inside App²**, an Android host that renders your files in a
 WebView and gives them access to native device features.
 
-The starter is vanilla HTML/CSS/JavaScript and **needs no build step**. Edit its workspace files;
-the user taps **▶ Run** to reload. Keep the starter dependency-free. For an existing subapp, follow
+The starter is vanilla HTML/CSS/JavaScript and **needs no build step**. Edit its files; the user
+imports or updates the app in App² to run them. Keep the starter dependency-free. For an existing subapp, follow
 its own project instructions and build process; App² executes the resulting static files, not
 TypeScript or a development server.
 
@@ -181,9 +181,8 @@ The Guide tab's Console does exactly this. Use that pattern instead of building 
 
 ## 7. What the user is trying to do
 
-The workflow is **edit → ▶ Run → Install**. "Install" pins a home-screen shortcut; launched from
-there, the App² toolbar is hidden and the app fills the whole screen. So the app must look finished
-on its own — it should never depend on App² chrome being visible.
+The workflow is **edit → import or update → Add to home screen**. The app fills the whole screen with
+no App² toolbar, so it must look finished on its own.
 
 Design for that:
 

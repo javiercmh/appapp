@@ -19,7 +19,7 @@ export function createAiDemoSession({ ai, load, save, changed = () => {}, pause 
     state.latest = saved.latest || null;
   } catch {
     state.storageError = true;
-    state.message = 'Saved AI demo data could not be read. Check data/ai-demo.json in the editor.';
+    state.message = 'Saved AI demo data could not be read. Check data/ai-demo.json.';
   }
 
   async function saveCompletion() {

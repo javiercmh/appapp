@@ -1,7 +1,7 @@
 [
   {
     "id": 2,
-    "text": "When it looks right, tap Install — it becomes a home-screen app with no App² bar.",
+    "text": "Choose Add to home screen from this app’s menu in App² to open it like any other app.",
     "photo": null,
     "createdAt": 1700000060000,
     "remindAt": null,
@@ -9,7 +9,7 @@
   },
   {
     "id": 1,
-    "text": "Welcome! Write a note, attach a photo, or test notifications below. Everything here is saved to a real file you can open with </>.",
+    "text": "Welcome! Write a note, attach a photo, or test notifications below. Everything here is saved to a real file in this app’s own folder.",
     "photo": null,
     "createdAt": 1700000000000,
     "remindAt": null,

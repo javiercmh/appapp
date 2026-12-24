@@ -12,7 +12,7 @@ const ACCENTS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#a855f7', '#ec4899
 const PROMPTS = [
   'Add a search field at the top of the Demo tab that filters notes as I type.',
   'Group the saved notes by day with a date heading above each group.',
-  'Add a reminder that uses scheduleNotification and explains how to enable precise alarms.'
+  'Add a reminder that uses scheduleNotification and asks for precise alarms only if it needs the exact time.'
 ];
 
 let pendingPhoto = null;   // filename of a photo saved but not yet attached to a note
@@ -234,12 +234,16 @@ export function initNotificationPlayground() {
   function refreshAlarmPermission() {
     const nativeScheduler = bridge.canScheduleWhileClosed;
     const precise = bridge.canScheduleExactly();
-    if (alarmPill) alarmPill.textContent = !nativeScheduler ? 'Unavailable in browser' : precise ? 'Allowed' : 'Access needed';
+    // Hosts below level 17 schedule nothing without exact access.
+    const approximate = bridge.host.capabilities().inexactAlarms;
+    if (alarmPill) alarmPill.textContent = !nativeScheduler ? 'Unavailable in browser' : precise ? 'Allowed' : approximate ? 'Optional' : 'Access needed';
     if (alarmButton) alarmButton.hidden = !nativeScheduler || precise;
     if (alarmHint) alarmHint.textContent = !nativeScheduler
       ? 'Background reminders require the App² Android host.'
-      : precise ? 'Scheduled reminders use precise Android alarms.' : 'Enable Alarms & reminders to schedule this test.';
-    return nativeScheduler && precise;
+      : precise ? 'Scheduled reminders use precise Android alarms.'
+      : approximate ? 'Reminders arrive approximately on time. Enable Alarms & reminders for the exact time.'
+      : 'Enable Alarms & reminders to schedule this test.';
+    return nativeScheduler && (precise || approximate);
   }
 
   function scheduleTestNotification() {
@@ -253,9 +257,10 @@ export function initNotificationPlayground() {
     }
     const at = Date.now() + 60_000;
     const scheduled = bridge.scheduleNotification(TEST_REMINDER_ID, at, 'App² Demo', 'Your one-minute reminder arrived.');
-    if (statusText) statusText.textContent = scheduled ? '⏰ Precise reminder scheduled for 1 minute from now.' : 'Reminder could not be scheduled. Check alarm and notification access.';
+    const when = bridge.canScheduleExactly() ? '1 minute' : 'about 1 minute';
+    if (statusText) statusText.textContent = scheduled ? `⏰ Reminder scheduled for ${when} from now.` : 'Reminder could not be scheduled. Check alarm and notification access.';
     if (statusBox) statusBox.hidden = false;
-    toast(scheduled ? 'Precise reminder scheduled' : 'Reminder was not scheduled');
+    toast(scheduled ? 'Reminder scheduled' : 'Reminder was not scheduled');
   }
 
   const sampleBtn = $('btn-notif-sample');
@@ -690,7 +695,9 @@ export async function refreshHostSettings() {
         notifBtn.onclick = () => bridge.hostSettings.openNotifications(currentThemePayload()).catch((err) => toast(err.message));
       }
       if (notifBadge) {
-        const ok = bridge.hasNotificationPermission() && (!bridge.canScheduleWhileClosed || bridge.canScheduleExactly());
+        // Exact access is optional wherever the host can schedule approximately.
+        const ok = bridge.hasNotificationPermission()
+          && (!bridge.canScheduleWhileClosed || bridge.host.capabilities().inexactAlarms || bridge.canScheduleExactly());
         notifBadge.textContent = ok ? 'Ready' : 'Action needed';
         notifBadge.className = `settings-badge${ok ? ' active' : ''}`;
       }

@@ -91,7 +91,7 @@
         <span id="alarm-pill" class="chip">Checking…</span>
       </div>
       <button id="btn-alarm-permission" class="btn btn-ghost btn-block" hidden>Enable precise reminders</button>
-      <p id="alarm-hint" class="hint"></p>
+      <p id="alarm-hint" class="muted"></p>
 
       <div id="notif-controls" class="notif-controls">
         <button id="btn-notif-sample" class="btn btn-primary btn-block">🔔 Send sample notification</button>
@@ -104,7 +104,7 @@
         </div>
       </div>
 
-      <p class="muted">The one-minute test uses an Android alarm and can arrive while this app is closed. It needs notification permission and, on newer Android versions, “Alarms &amp; reminders” access.</p>
+      <p class="muted">The one-minute test uses an Android alarm and can arrive while this app is closed. It needs notification permission. Without “Alarms &amp; reminders” access it arrives only approximately on time.</p>
     </div>
   </section>
 
@@ -117,10 +117,9 @@
       <p class="muted">Everything you are looking at is a handful of plain files stored on this
         phone. Nothing is compiled and nothing is downloaded.</p>
       <ol class="steps">
-        <li><strong>Edit</strong> &mdash; tap <strong>&lt;/&gt;</strong> in the App² bar to open and edit any file.</li>
-        <li><strong>Run</strong> &mdash; tap <strong>↻</strong> to see your change immediately.</li>
-        <li><strong>Install</strong> &mdash; puts it on your home screen. Opened from there the
-          App² bar disappears and this is just your app.</li>
+        <li><strong>Edit</strong> &mdash; change the files in your own copy of this app, yourself or with a coding agent.</li>
+        <li><strong>Import</strong> &mdash; bring it into App² with <strong>+ Import</strong>, from a ZIP file or a public GitHub repository.</li>
+        <li><strong>Add to home screen</strong> &mdash; choose it in the app’s menu under <strong>Your apps</strong>.</li>
       </ol>
       <button id="btn-show-tip" class="btn btn-ghost btn-block">Show the welcome tip again</button>
     </div>
@@ -299,7 +298,7 @@ await speech.stop();</pre>
       <span class="tip-title">💡 Welcome to App²</span>
       <button id="tip-close" class="tip-close" aria-label="Close tip">✕</button>
     </div>
-    <p><strong>This screen is a handful of plain files.</strong> Tap <strong>&lt;/&gt;</strong> in the App² bar to inspect and edit your project, <strong>↻</strong> to reload instantly, and <strong>Install</strong> to add it directly to your home screen without the App² bar.</p>
+    <p><strong>This screen is a handful of plain files.</strong> The <strong>Guide</strong> tab shows how to make it your own. To open it like any other app, choose <strong>Add to home screen</strong> from its menu in App².</p>
     <div class="tip-actions">
       <button id="tip-dismiss" class="btn btn-primary tip-btn">Got it</button>
     </div>
