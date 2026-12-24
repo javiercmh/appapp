@@ -199,6 +199,19 @@ class IntegratedSettingsAndUpdatesDeviceTest {
                 )
             )
 
+            // The bridge creates its own update controllers: keep them off the real GitHub.
+            com.wynh.appapp.updates.UpdateController.newDownloader = { cache ->
+                com.wynh.appapp.updates.GitHubUpdateDownloader(cache) { url ->
+                    object : java.net.HttpURLConnection(url) {
+                        override fun connect() {}
+                        override fun disconnect() {}
+                        override fun usingProxy() = false
+                        override fun getResponseCode() = 200
+                        override fun getInputStream() = "$commit2\n".byteInputStream()
+                    }
+                }
+            }
+
             val intent = Intent(context, SubappRuntimeActivity::class.java)
                 .setData(Uri.parse("${BuildConfig.APP_LINK_SCHEME}://subapp/${record.id}"))
             ActivityScenario.launch<SubappRuntimeActivity>(intent).use { scenario ->
@@ -237,52 +250,35 @@ class IntegratedSettingsAndUpdatesDeviceTest {
                 assertTrue(com.wynh.appapp.updates.UpdateBothSheet.requiresNewerHost(context, record, published))
                 SubappUpdateIndicators.of(context).record(record.id, published, UpdateDetails(source, commit1, commit2, pkg2, null, tree))
 
-                // updates.open() opens the native check/review flow and emits app2:updates when closed.
+                // updates.open() opens the native check and its review, and emits app2:updates when closed.
                 js(
                     web,
                     "window.__updClosed = 0; window.addEventListener('app2:updates', () => { window.__updClosed++; }); window.__bridge.updates.open().then(v => { window.__updOpened = String(v); });"
                 )
                 assertEquals("true", unquoteJson(awaitJs(web, "window.__updOpened")))
-                onView(withId(R.id.update_review_title)).inRoot(isDialog()).check(matches(isDisplayed()))
-                onView(withId(R.id.update_review_cancel)).inRoot(isDialog()).perform(click())
-                awaitJs(web, "window.__updClosed >= 1")
-
-                // With commit resolved, UpdateController opens Review with native auto-check switch.
-                val commitDownloader = com.wynh.appapp.updates.GitHubUpdateDownloader(context.cacheDir) { url ->
-                    object : java.net.HttpURLConnection(url) {
-                        override fun connect() {}
-                        override fun disconnect() {}
-                        override fun usingProxy() = false
-                        override fun getResponseCode() = 200
-                        override fun getInputStream() = "$commit2\n".byteInputStream()
-                    }
-                }
-                scenario.onActivity { activity ->
-                    com.wynh.appapp.updates.UpdateController(activity, record, commitDownloader).open()
-                }
+                // The check's progress dialog shares these ids, so wait for the review's switch to be laid out.
                 val deadline = SystemClock.uptimeMillis() + 15_000
-                var reviewVisible = false
-                while (SystemClock.uptimeMillis() < deadline) {
-                    instrumentation.waitForIdleSync()
-                    val found = instrumentation.uiAutomation.windows.any { w ->
-                        w.root?.findAccessibilityNodeInfosByText("Review app update")?.isNotEmpty() == true
-                    } || runCatching {
-                        onView(withId(R.id.update_review_title)).inRoot(isDialog()).check(matches(withText("Review app update")))
-                        true
-                    }.getOrDefault(false)
-                    if (found) {
-                        reviewVisible = true
-                        break
+                while (true) {
+                    val laidOut = runCatching {
+                        onView(withId(R.id.update_review_auto_check)).inRoot(isDialog()).check { view, missing ->
+                            if (missing != null) throw missing
+                            assertTrue(view.width > 0 && !view.isLayoutRequested)
+                        }
                     }
+                    if (laidOut.isSuccess) break
+                    if (SystemClock.uptimeMillis() > deadline) laidOut.getOrThrow()
                     SystemClock.sleep(50)
                 }
-                assertTrue("Timed out waiting for Review app update dialog", reviewVisible)
+                onView(withId(R.id.update_review_title)).inRoot(isDialog()).check(matches(withText("Review app update")))
+
                 onView(withId(R.id.update_review_auto_check)).inRoot(isDialog()).perform(scrollTo())
                 onView(withId(R.id.update_review_auto_check)).inRoot(isDialog()).check(matches(isDisplayed())).perform(click())
                 assertFalse("Toggling switch inside UpdateController should persist false", settings.autoCheckUpdates)
                 onView(withId(R.id.update_review_cancel)).inRoot(isDialog()).perform(click())
+                awaitJs(web, "window.__updClosed >= 1")
             }
         } finally {
+            com.wynh.appapp.updates.UpdateController.newDownloader = { com.wynh.appapp.updates.GitHubUpdateDownloader(it) }
             staged.deleteRecursively()
             SubappUpdateIndicators.of(context).clear(record.id)
             settings.clearSubappAutoCheckState(record.id)

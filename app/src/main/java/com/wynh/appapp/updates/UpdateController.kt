@@ -21,10 +21,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Shared native review flow for library and web callers. */
-/** [downloader] reaches GitHub; tests replace it. */
+/** [downloader] reaches GitHub; tests replace it, or [newDownloader] for controllers they do not create. */
 class UpdateController(
     private val activity: AppCompatActivity, private val record: SubappRecord,
-    private val downloader: GitHubUpdateDownloader = GitHubUpdateDownloader(activity.cacheDir),
+    private val downloader: GitHubUpdateDownloader = newDownloader(activity.cacheDir),
     private val uiContext: android.content.Context = activity,
     private val onClosed: () -> Unit = {},
 ) {
@@ -854,10 +854,13 @@ class UpdateController(
         }
     }
 
-    private companion object {
-        const val BUSY = "A workspace operation is already in progress."
+    companion object {
+        @androidx.annotation.VisibleForTesting
+        var newDownloader: (File) -> GitHubUpdateDownloader = { GitHubUpdateDownloader(it) }
 
-        fun applies(updater: WorkspaceUpdater, source: GitHubSource, pkg: UpdatePackage, commit: String): Boolean {
+        private const val BUSY = "A workspace operation is already in progress."
+
+        private fun applies(updater: WorkspaceUpdater, source: GitHubSource, pkg: UpdatePackage, commit: String): Boolean {
             val installed = updater.installed()
             return installed?.source == source && VersionUpdateChecker.isApplicable(pkg.version, commit, updater.currentVersion(), installed.commit)
         }
