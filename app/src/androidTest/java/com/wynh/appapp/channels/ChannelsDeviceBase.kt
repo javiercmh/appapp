@@ -185,6 +185,19 @@ abstract class ChannelsDeviceBase {
             return r.width > 0 && r.height > 0 && values.every(Number.isFinite) ? JSON.stringify(values) : null;
         })()""")
         val box = unquote(encoded).trim('[', ']').split(',').map { it.toDouble() }
+        // Android drops a touch sent before the window has focus and the page has been drawn.
+        val drawn = java.util.concurrent.CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            web.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) = drawn.countDown()
+            })
+        }
+        assertTrue("The page was not drawn", drawn.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        awaitUntil(what = "the page's window has focus") {
+            var focused = false
+            instrumentation.runOnMainSync { focused = web.hasWindowFocus() }
+            focused
+        }
         val origin = IntArray(2)
         instrumentation.runOnMainSync { web.getLocationOnScreen(origin) }
         shell("input tap ${(origin[0] + box[0] * box[2]).toInt()} ${(origin[1] + box[1] * box[2]).toInt()}")
