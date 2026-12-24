@@ -440,7 +440,7 @@ the page remains open.
 ### Notification appearance
 
 The host adds the app's identity; a page sends only title and text. In App², a subapp's notifications carry
-its name and manifest icon. For the status bar, list a one-colour icon with `"purpose": "monochrome"`:
+its name. For the status bar, list a one-colour icon with `"purpose": "monochrome"`:
 
 ```json
 "icons": [
@@ -451,8 +451,7 @@ its name and manifest icon. For the status bar, list a one-colour icon with `"pu
 
 Draw it as an opaque shape on a transparent background (96×96 PNG). Android uses only the transparency, so
 an image without any is ignored and a bell is shown. `theme_color` tints the notification where Android
-allows it. Newer Android versions show App²'s launcher icon in the header and the subapp's name and icon beside
-it. Level 17; iOS shows the app's own icon.
+allows it. Newer Android versions show App²'s launcher icon in the header and the subapp's name beside it. Level 17; iOS shows the app's own icon.
 
 
 ## Starter Demo browser development

@@ -285,7 +285,7 @@ through `android.exactAlarms` in its `chimera.json`. API 26-30 schedule exactly 
 alarms while the device is idle, and force-stopping the app prevents delivery until it is opened again.
 
 `SubappNotificationStyle` gives every subapp notification its monochrome manifest icon, and in a library host
-its icon and name; use it for any new notification. Post a subapp's one-off and scheduled notifications through
+its name (no large icon, which crowds the row); use it for any new notification. Post a subapp's one-off and scheduled notifications through
 its `post`, which keeps each subapp in its own group; Android otherwise bundles them under App².
 
 `WebChromeClient.onShowFileChooser` is implemented by the shared `RuntimeSession` and `RuntimeFileChooser`, so `<input type="file">` works

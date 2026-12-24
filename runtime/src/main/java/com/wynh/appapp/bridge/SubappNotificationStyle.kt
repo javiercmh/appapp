@@ -16,7 +16,7 @@ import com.wynh.appapp.workspace.SubappRepository
 
 /**
  * Makes a notification recognisably the subapp's: its one-colour icon in the status bar, and in a
- * library host also its icon and name. A standalone app already shows its own name and launcher icon.
+ * library host also its name; no large picture, which crowds the row. A standalone app already shows its own name and launcher icon.
  */
 internal object SubappNotificationStyle {
     const val SUMMARY_ID = Int.MIN_VALUE
@@ -28,7 +28,6 @@ internal object SubappNotificationStyle {
         SubappMetadataLoader.monochromeIcon(workspace)?.let { builder.setSmallIcon(IconCompat.createWithBitmap(it)) }
         metadata.themeColor?.let(builder::setColor)
         if (context.runtimeHost?.fixedAppId != null) return
-        metadata.icon?.let(builder::setLargeIcon)
         if (metadata.name.isNotBlank()) builder.setSubText(metadata.name)
     }
 

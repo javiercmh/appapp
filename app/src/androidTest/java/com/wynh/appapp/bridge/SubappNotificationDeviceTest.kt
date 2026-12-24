@@ -65,11 +65,11 @@ class SubappNotificationDeviceTest {
         }
     }
 
-    @Test fun carriesTheSubappsNameAndIcons() = withSubapp(glyphIsTransparent = true) { id, bridge ->
+    @Test fun carriesTheSubappsNameAndGlyph() = withSubapp(glyphIsTransparent = true) { id, bridge ->
         assertTrue(bridge.showNotificationWithId(7, "Title", "Message"))
         val notification = posted(id)
         assertEquals("Notification Test", notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
-        assertNotNull(notification.getLargeIcon())
+        assertNull(notification.getLargeIcon())
         assertEquals(Icon.TYPE_BITMAP, notification.smallIcon.type)
     }
 
