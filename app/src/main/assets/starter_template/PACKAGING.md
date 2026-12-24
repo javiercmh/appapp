@@ -509,7 +509,7 @@ then ASCII letters/digits, dots, underscores or hyphens. Use your real public Gi
 shipped file paths. Top-level `version` must be nonempty and at most 100 characters.
 
 Despite its historical name, `minimumHostVersionCode` is a **host compatibility level**, not
-Android's APK version code or a semantic release version. The current source supports level 15 (level 15 adds `readClipboardText()`; level 14 adds the bridged backup calls, `ai.services.saveKey()`, `hostSettings.permissionState()` and `setPermission()`, and the bridged update review: `updates.review()`, `install()`, `result()`, `hostReview()`, `installHost()`, `setAutoCheck()` and `drawUpdates()`);
+Android's APK version code or a semantic release version. The current source supports level 16 (level 16 adds `showTimerNotification()` and `takeTimerStop()`; level 15 adds `readClipboardText()`; level 14 adds the bridged backup calls, `ai.services.saveKey()`, `hostSettings.permissionState()` and `setPermission()`, and the bridged update review: `updates.review()`, `install()`, `result()`, `hostReview()`, `installHost()`, `setAutoCheck()` and `drawUpdates()`);
 set the minimum needed by the app, and still feature-detect optional channels. Do not copy an
 APK's versionCode into this field.
 
@@ -674,6 +674,18 @@ Import `selectionMenu` from `js/bridge.js`. `selectionMenu.available` reports a 
   in that case.
 
 
+
+## Timer notifications
+
+For a running timer, import `timerNotification` from `js/bridge.js` (Android, host level 16; hide the
+feature's notification parts when `timerNotification.available` is false).
+`timerNotification.show(id, sinceMillis, untilMillis, title, stopLabel)` posts a silent ongoing
+notification whose clock counts up from `sinceMillis`, with one button that stops it without opening
+the app. Showing the same `id` again updates it; `untilMillis` removes it at that time (`null` for
+never). Tapping the notification opens the subapp. Cancel it with `cancelNotification(id)`.
+The page is not told when the button is tapped: call `timerNotification.takeStop(id)` on load, on
+`visibilitychange` and while the timer is on screen. It returns the tap's time in epoch milliseconds
+once, or `null`. It needs notification permission, and Android 14+ lets the user swipe it away.
 
 ## Reading the clipboard
 

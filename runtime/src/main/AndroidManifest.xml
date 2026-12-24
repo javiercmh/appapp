@@ -27,6 +27,10 @@
             android:exported="false" />
 
         <receiver
+            android:name="com.wynh.appapp.bridge.TimerNotificationReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name="com.wynh.appapp.bridge.AlarmBootReceiver"
             android:exported="true"
             android:enabled="true">

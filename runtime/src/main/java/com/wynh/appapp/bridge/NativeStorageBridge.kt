@@ -82,6 +82,10 @@ class NativeStorageBridge(
             "setSelectionMenuSuppressed" to BridgeMethod(ArgType.BOOLEAN) { setSelectionMenuSuppressed(it[0] as Boolean) },
             "readClipboardText" to BridgeMethod { readClipboardText() },
             "openNotificationSettings" to BridgeMethod { openNotificationSettings() },
+            "showTimerNotification" to BridgeMethod(i, s, s, s, s) {
+                showTimerNotification(it[0] as Int, it[1] as String, it[2] as String, it[3] as String, it[4] as String)
+            },
+            "takeTimerStop" to BridgeMethod(i) { takeTimerStop(it[0] as Int) },
             "showNotification" to BridgeMethod(s, s) { showNotification(it[0] as String, it[1] as String) },
             "showNotificationWithId" to BridgeMethod(i, s, s) { showNotificationWithId(it[0] as Int, it[1] as String, it[2] as String) },
             "scheduleNotification" to BridgeMethod(i, s, s, s) {
@@ -512,6 +516,72 @@ class NativeStorageBridge(
     }
 
     /**
+     * Posts an ongoing notification whose clock counts up from [sinceMillis], with one action
+     * labelled [stopLabel] that stops it without opening the app (see [takeTimerStop]). Re-using an
+     * [id] updates it. Android removes it at [untilMillis]; pass "" to leave it until stopped.
+     * Times are epoch milliseconds, passed as strings like in [scheduleNotification].
+     */
+    fun showTimerNotification(id: Int, sinceMillis: String, untilMillis: String, title: String, stopLabel: String): Boolean {
+        return try {
+            val since = sinceMillis.toDoubleOrNull()?.toLong() ?: return false
+            val timeout = untilMillis.toDoubleOrNull()?.toLong()?.let { it - System.currentTimeMillis() }
+            if (timeout != null && timeout <= 0) return false
+            if (!hasNotificationPermission()) {
+                log("[Notification Warning] Cannot post timer: permission not granted.")
+                onRequestNotificationPermission?.invoke()
+                return false
+            }
+            ensureNotificationChannel(context)
+            takeTimerStop(id) // A stop recorded for an earlier run does not apply to this one.
+
+            val open = checkNotNull(context.runtimeHost) { "No runtime host" }.subappIntent(context, subappId)
+            val content = PendingIntent.getActivity(
+                context, scopedId(subappId, id), open,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val stop = PendingIntent.getBroadcast(
+                context, scopedId(subappId, id),
+                Intent(context, TimerNotificationReceiver::class.java)
+                    .setData(Uri.parse("appapp-timer://subapp/$subappId/$id"))
+                    .putExtra(TimerNotificationReceiver.EXTRA_SUBAPP_ID, subappId)
+                    .putExtra(TimerNotificationReceiver.EXTRA_ID, id),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setWhen(since)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setOngoing(true)
+                .setSilent(true)
+                .apply {
+                    if (content != null) setContentIntent(content)
+                    if (timeout != null) setTimeoutAfter(timeout)
+                }
+                .addAction(android.R.drawable.ic_media_pause, stopLabel, stop)
+                .build()
+
+            NotificationManagerCompat.from(context).notify(subappId, id, notification)
+            rememberNotification(context, subappId, id)
+            true
+        } catch (e: Exception) {
+            log("[Notification Error] Failed to show timer: ${e.message}")
+            false
+        }
+    }
+
+    /** When the user tapped Stop on timer [id], in epoch milliseconds, or "". Reading it clears it. */
+    fun takeTimerStop(id: Int): String {
+        val prefs = notificationPreferences(context, subappId)
+        val at = prefs.getLong("stop_$id", 0L)
+        if (at == 0L) return ""
+        prefs.edit().remove("stop_$id").apply()
+        return at.toString()
+    }
+
+    /**
      * Schedules a notification to be posted at [triggerAtMillis] (epoch milliseconds, passed as a
      * string because JS numbers cross the bridge as doubles). Re-using an [id] replaces the
      * previously scheduled alarm, which is what makes rescheduling idempotent for the caller.
@@ -743,6 +813,13 @@ class NativeStorageBridge(
             context.getSharedPreferences("${ALARM_PREFS}_$subappId", Context.MODE_PRIVATE)
 
         fun scopedId(subappId: String, id: Int): Int = 31 * subappId.hashCode() + id
+
+        private fun notificationPreferences(context: Context, subappId: String) =
+            context.getSharedPreferences("runtime_notifications_$subappId", Context.MODE_PRIVATE)
+
+        fun recordTimerStop(context: Context, subappId: String, id: Int, at: Long) {
+            notificationPreferences(context, subappId).edit().putLong("stop_$id", at).commit()
+        }
 
         private fun rememberNotification(context: Context, subappId: String, id: Int) {
             val prefs = context.getSharedPreferences("runtime_notifications_$subappId", Context.MODE_PRIVATE)

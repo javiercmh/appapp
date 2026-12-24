@@ -744,6 +744,19 @@ export const selectionMenu = {
 };
 
 
+// A running timer in the notification shade, with a Stop button (Android, level 16+).
+export const timerNotification = {
+  get available() { return typeof N?.showTimerNotification === 'function'; },
+  show(id, sinceMillis, untilMillis, title, stopLabel) {
+    if (!this.available) return false;
+    return N.showTimerNotification(id, String(sinceMillis), untilMillis ? String(untilMillis) : '', title, stopLabel);
+  },
+  // The time Stop was tapped, returned once; null when it was not.
+  takeStop(id) {
+    return this.available ? Number(N.takeTimerStop(id)) || null : null;
+  }
+};
+
 // The clipboard's plain text, for a paste button. App² WebViews refuse navigator.clipboard.readText(),
 // so ask the host (level 15+) and use the browser API elsewhere. Call from a user action. Resolves
 // the text ('' when there is none); rejects with code `unavailable` or `too_large`.
