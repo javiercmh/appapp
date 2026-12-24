@@ -1,0 +1,23 @@
+#!/bin/sh
+# Runs CI's Android lint before a push that changes the Android build, so lint errors are found
+# here and not in GitHub Checks. Enable once per clone: git config core.hooksPath .githooks
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+needed=
+while read -r _ local_sha _ remote_sha; do
+  case $local_sha in *[!0]*) ;; *) continue ;; esac # deleting a ref
+  # A new ref, or a remote commit this clone lacks: compare with main instead.
+  git cat-file -e "$remote_sha^{commit}" 2>/dev/null ||
+    remote_sha=$(git merge-base origin/main "$local_sha" 2>/dev/null) || { needed=1; continue; }
+  git diff --quiet "$remote_sha" "$local_sha" -- app runtime gradle gradle.properties '*.gradle.kts' || needed=1
+done
+[ -n "$needed" ] || exit 0
+
+brew_jdk=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+if [ -z "${JAVA_HOME:-}" ] && [ -d "$brew_jdk" ]; then export JAVA_HOME="$brew_jdk"; fi
+
+echo 'pre-push: running Android lint (skip once with git push --no-verify)'
+# Git exports GIT_DIR and friends to hooks; the build must not inherit them.
+unset $(git rev-parse --local-env-vars)
+exec ./gradlew -q :runtime:lintDebug :app:lintDebug

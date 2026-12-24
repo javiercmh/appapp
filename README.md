@@ -102,6 +102,12 @@ Run the unit tests with:
 ./gradlew :runtime:testDebugUnitTest :app:testDebugUnitTest
 ```
 
+Before contributing, enable the tracked pre-push hook, which runs Android lint:
+
+```sh
+git config core.hooksPath .githooks
+```
+
 Developer documentation is indexed in [docs/README.md](docs/README.md).
 
 ## License

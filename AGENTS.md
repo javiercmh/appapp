@@ -163,8 +163,12 @@ Each app's `WebView` loads `https://<id>.app.local/index.html`. Requests for tha
    - Do not push with failing tests. Fix the implementation or the test, then verify the complete required suite passes on the final changes. A passing isolated retry does not override a failed full run. Inspect test reports as well as the Gradle exit status; report missing prerequisites and skips explicitly.
    - Before pushing a native change, run `./gradlew :runtime:testDebugUnitTest :app:testDebugUnitTest` and the instrumented
      tests (`./gradlew :app:connectedDebugAndroidTest` on the `Medium_Phone` emulator with
-     animations off, or without uninstalling App², see the emulator section). GitHub Checks then cover lint, the release and
-     Dev builds and the rest on every branch.
+     animations off, or without uninstalling App², see the emulator section). GitHub Checks then cover the release and Dev
+     builds and the rest on every branch.
+   - Lint runs before the push, not only in CI: enable the tracked hook once per clone with
+     `git config core.hooksPath .githooks`. `.githooks/pre-push` runs `:runtime:lintDebug :app:lintDebug` when the pushed
+     commits change the Android build. It lints the checked-out files, so push the commit you have checked out. Do not
+     bypass it with `--no-verify` to get a lint error past it.
    - Keep commits focused: split unrelated fixes into separate commits rather than one omnibus change.
 6. **Releasing**:
    - Only on the user's request. On `dev`, bump `versionCode` (+1) and `versionName` in `app/build.gradle.kts`.
