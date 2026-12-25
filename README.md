@@ -36,9 +36,9 @@ Get the latest APK from [Releases](https://github.com/javiercmh/appapp/releases/
 
 End users install an app as a chimera: a standalone app that bundles App² and that one app. Published builds appear on each app's Releases page; none of these apps is in an app store yet.
 
-- **LingoMage**: learn languages with AI stories that match your interests and reading level. [Source](https://github.com/javiercmh/lingomage) · [Releases](https://github.com/javiercmh/lingomage/releases) (chimera builds are Dev prereleases so far)
-- **Working Hours**: track shifts, breaks and overtime, with end-of-day reminders. [Source](https://github.com/javiercmh/working-hours) · [Releases](https://github.com/javiercmh/working-hours/releases) (no chimera build yet)
-- **B-log**: log bouldering sessions on your gym's map by difficulty and hold colour. [Source](https://github.com/javiercmh/b-log) · [Releases](https://github.com/javiercmh/b-log/releases) (no chimera build yet)
+- **LingoMage**: learn languages with AI stories that match your interests and reading level. [Source](https://github.com/javiercmh/lingomage) · [Releases](https://github.com/javiercmh/lingomage/releases)
+- **Working Hours**: track shifts, breaks and overtime, with end-of-day reminders. [Source](https://github.com/javiercmh/working-hours) · [Releases](https://github.com/javiercmh/working-hours/releases)
+- **B-log**: log bouldering sessions on your gym's map by difficulty and hold colour. [Source](https://github.com/javiercmh/b-log) · [Releases](https://github.com/javiercmh/b-log/releases)
 - **[Starter Demo](app/src/main/assets/starter_template/)**: included in App². Shows storage, photos, notifications, speech and AI, with a guide to building your own app.
 
 To try or develop one of them in App², paste its source link into **+ Import**. Each app has its own licence.
