@@ -137,7 +137,9 @@ class AiServices(
     suspend fun saveKey(providerId: String, key: String, url: String?, name: String?): String {
         val scope = ai
         val trimmed = key.trim()
-        if (trimmed.isEmpty() || trimmed.length > 4096) throw KeyRefusal("empty_key", "Enter the API key.")
+        // A saved custom endpoint keeps its key when none is typed, as on the host's own sheet.
+        val keepsKey = trimmed.isEmpty() && CustomEndpoint.isCustomProviderId(providerId)
+        if ((trimmed.isEmpty() && !keepsKey) || trimmed.length > 4096) throw KeyRefusal("empty_key", "Enter the API key.")
         val id = when {
             providerId == "openrouter" && allowedKind("openrouter") -> { scope.saveOpenRouterKey(trimmed); providerId }
             providerId == "gemini" && allowedKind("gemini") -> { scope.saveGeminiKey(trimmed); providerId }
@@ -148,6 +150,7 @@ class AiServices(
                 val address = url?.trim().takeUnless { it.isNullOrEmpty() } ?: existing?.baseUrl
                 if (address == null || address.length > 2048 || CustomEndpoint.normalizeUrl(address) == null) throw KeyRefusal("invalid_url", "Enter the server address, ending in /v1.")
                 if (existing == null && scope.customEndpoints.size >= CustomEndpoint.MAX_ENDPOINTS) throw KeyRefusal("too_many", "No more custom endpoints can be added.")
+                if (keepsKey && CustomEndpoint.normalizeUrl(address) != existing?.baseUrl) throw KeyRefusal("empty_key", "Enter the API key.")
                 LocalNetworkAccess.ensure(activity, address)
                 scope.saveCustomEndpoint(address, trimmed, alias = name?.take(60), endpointId = existing?.providerId).first
             }

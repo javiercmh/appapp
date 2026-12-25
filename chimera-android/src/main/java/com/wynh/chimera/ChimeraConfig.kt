@@ -13,7 +13,9 @@ data class ChimeraConfig(
     val aiProviders: List<String>,
     val orientation: String,
     val settingsEntry: String,
-    val files: List<String>
+    val files: List<String>,
+    /** When [commit] was made, in epoch seconds; null when the builder had no real commit. */
+    val commitTime: Long? = null,
 ) {
     companion object {
         const val ASSET_PATH = "chimera-bundle.json"
@@ -41,7 +43,8 @@ data class ChimeraConfig(
                 orientation = root.get("orientation")?.asString ?: "any",
                 // `menu` and `button` were the host's gear button; the page now draws its own settings.
                 settingsEntry = if (root.get("settingsEntry")?.asString == "none") "none" else "integrated",
-                files = files
+                files = files,
+                commitTime = root.get("commitTime")?.asLong,
             )
         }
     }

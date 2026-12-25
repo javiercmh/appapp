@@ -97,6 +97,9 @@ content updates in the subapp when it uses the update bridge. The native update 
 is available as a fallback. Content updates follow the installed repository and track.
 A changed publisher ID or repository is allowed but never silent: the review reports it
 as `identityChange` (and `otherRepository`), the update sheet asks for confirmation, and
-after the install later checks follow the new source. A bundle whose subapp declares no
+after the install later checks follow the new source. A new APK installs its bundled files
+unless the installed content is newer: a later version, or a later commit of the same version
+(`commitTime` in the bundle against the recorded time of the in-place update). The first launch
+of a new APK checks for updates at once, so content that needed it is offered then. A bundle whose subapp declares no
 `app2Update` is not linked to any update source and never contacts GitHub. The store
 variant leaves out both update paths.

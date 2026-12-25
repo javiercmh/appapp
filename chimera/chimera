@@ -384,6 +384,12 @@ def git_commit_if_clean(source, package_files):
     return head if re.fullmatch(r"[0-9a-f]{40}", head) and not dirty else None
 
 
+def commit_time(source, commit):
+    """When `commit` was made, in epoch seconds; None for a content digest."""
+    result = subprocess.run(["git", "-C", str(source), "show", "-s", "--format=%ct", f"{commit}^{{commit}}"], capture_output=True, text=True)
+    return int(result.stdout.strip()) if result.returncode == 0 else None
+
+
 def bundle_metadata(info, app_id, commit, app_name=None):
     config = info["config"]
     ai_providers = config.get("ai", {}).get("providers", ["chatgpt", "openrouter", "gemini", "claude", "custom"])
@@ -395,7 +401,9 @@ def bundle_metadata(info, app_id, commit, app_name=None):
         settings_entry = "integrated"
     subapp_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"chimera:{app_id}"))
 
+    made = commit_time(info["source"], commit)
     return {
+        **({} if made is None else {"commitTime": made}),
         "appId": app_id,
         "subappUuid": subapp_uuid,
         "name": app_name or info["name"],

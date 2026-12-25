@@ -149,6 +149,36 @@ class ChimeraBundleInstallerTest {
         assertEquals("1.1.0", WorkspaceUpdater(record.directory).installed()?.version)
     }
 
+    @Test
+    fun newApkKeepsContentUpdatedPastItsBundleAtTheSameVersion() {
+        val subappsRoot = temp.newFolder("subapps")
+        val stageDir = temp.newFolder("stage")
+        fun assets(page: String) = mapOf(
+            "index.html" to page,
+            "data/entries.json" to "[]",
+            "manifest.json" to manifest("1.0.0", listOf("index.html", "manifest.json"), listOf("data/entries.json"))
+        )
+        fun launch(commit: String, time: Long, page: String) = assets(page).let { files ->
+            ChimeraBundleInstaller.ensureInstalled(
+                subappsRoot, stageDir, testConfig(files).copy(commit = commit, commitTime = time),
+                openAsset = { path -> ByteArrayInputStream(files.getValue(path).toByteArray()) },
+            )
+        }
+        val record = launch(commit1, 100, "bundled")
+        // The page's files were updated in place to a commit made at 300.
+        File(record.workspaceDir, "index.html").writeText("updated")
+        val state = File(record.directory, "update-state.json")
+        state.writeText(state.readText().replace(commit1, commit2))
+        ContentUpdateRecord.write(record.directory, commit2, 300)
+
+        launch("3".repeat(40), 200, "older bundle")
+        assertEquals("updated", File(record.workspaceDir, "index.html").readText())
+        assertEquals(commit2, WorkspaceUpdater(record.directory).installed()?.commit)
+
+        launch("4".repeat(40), 400, "newer bundle")
+        assertEquals("newer bundle", File(record.workspaceDir, "index.html").readText())
+    }
+
     private fun testConfig(assets: Map<String, String>) = ChimeraConfig(
         appId = "com.example.test",
         subappUuid = uuid,

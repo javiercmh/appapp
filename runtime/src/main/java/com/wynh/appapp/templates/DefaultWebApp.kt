@@ -20,6 +20,7 @@ object DefaultWebApp {
         "js/bridge.js",
         "js/store.js",
         "js/ui.js",
+        "js/updates.js",
         "js/ai-demo.js",
         "js/speech-demo.js",
         "manifest.json",

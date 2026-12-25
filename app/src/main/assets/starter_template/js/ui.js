@@ -4,6 +4,10 @@
 import * as store from './store.js';
 import * as bridge from './bridge.js';
 import { createBackupDialog } from './backup.js';
+import { createUpdates } from './updates.js';
+
+const updateScreens = createUpdates({ updates: bridge.updates, name: 'Starter Demo', toast: (message) => toast(message) });
+updateScreens.start();
 
 const $ = (id) => document.getElementById(id);
 
@@ -760,10 +764,10 @@ export async function refreshHostSettings() {
       if (updatesNote) {
         updatesNote.textContent = uStatus?.linked && uStatus.source
           ? `Update source: ${uStatus.source}`
-          : 'Opens native App² update review or source linking.';
+          : 'Review and install updates.';
       }
       const btn = $('settings-btn-updates');
-      if (btn) btn.onclick = () => bridge.updates.open().catch((err) => toast(err.message));
+      if (btn) btn.onclick = () => updateScreens.open().catch((err) => toast(err.message));
     }
   }
 }

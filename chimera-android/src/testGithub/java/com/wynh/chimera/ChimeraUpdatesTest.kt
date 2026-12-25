@@ -171,6 +171,26 @@ class ChimeraUpdatesTest {
     }
 
     @Test
+    fun aFailedHalfOfACheckKeepsWhatWasFoundAndStaysDue() {
+        ChimeraUpdates.record(MemoryPrefs, 100, 7, Result.success("1.1.0"), Result.success("2.0.0"))
+        assertEquals(100L, MemoryPrefs.getLong("last_checked", 0))
+        ChimeraUpdates.record(MemoryPrefs, 200, 8, Result.failure(IllegalStateException("403")), Result.success(null))
+        assertEquals("1.1.0", MemoryPrefs.getString("found_content", null))
+        assertEquals(null, MemoryPrefs.getString("found_app", null))
+        assertEquals(100L, MemoryPrefs.getLong("last_checked", 0))
+        assertEquals(7L, MemoryPrefs.getLong("checked_build", 0))
+    }
+
+    @Test
+    fun checkFailuresCarryTheCodesAPageCanWord() {
+        fun code(e: Exception) = ChimeraUpdateBridge.checkFailureCode(e)
+        assertEquals("rate_limited", code(IllegalStateException("GitHub request failed (403): API rate limit exceeded")))
+        assertEquals("repository_not_found", code(IllegalStateException("GitHub request failed (404)")))
+        assertEquals("offline", code(java.net.UnknownHostException("api.github.com")))
+        assertEquals("failed", code(IllegalStateException("anything else")))
+    }
+
+    @Test
     fun missingStagedFilesFallBackToOneDownload() {
         val f = fixture()
         val review = f.updates.reviewContent(update)

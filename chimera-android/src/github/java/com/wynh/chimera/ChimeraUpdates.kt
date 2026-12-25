@@ -18,6 +18,7 @@ import com.wynh.appapp.workspace.WorkspaceOperations
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
 
 /**
  * Update logic of a standalone Chimera app. Two things can be new, and the user sees them as one list:
@@ -36,6 +37,7 @@ class ChimeraUpdates(
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val appDir = File(context.filesDir, "subapps/${record.id}")
+    val appId: String get() = record.id
 
     /** A Dev install (`.dev` application ID) follows Dev releases for both the app and its content. */
     val devInstall: Boolean get() = context.packageName.endsWith(".dev")
@@ -67,7 +69,12 @@ class ChimeraUpdates(
     /** Updates found by the last check, readable without the network. */
     fun cached(): Pair<String?, String?> = prefs.getString(KEY_FOUND_CONTENT, null) to prefs.getString(KEY_FOUND_APP, null)
 
-    fun due(now: Long = System.currentTimeMillis()): Boolean = autoCheck && now - lastChecked >= CHECK_INTERVAL_MS
+    /** Also due on the first launch of a new APK: content that needed it can now be offered. */
+    fun due(now: Long = System.currentTimeMillis()): Boolean =
+        autoCheck && (now - lastChecked >= CHECK_INTERVAL_MS || prefs.getLong(KEY_CHECKED_BUILD, 0L) != installedBuild())
+
+    private fun installedBuild(): Long =
+        PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0))
 
     /** Whether the user already dismissed the banner for exactly these updates. */
     fun dismissed(found: Found): Boolean = prefs.getString(KEY_DISMISSED, null) == signature(found)
@@ -87,12 +94,10 @@ class ChimeraUpdates(
     fun check(): Found {
         val updater = WorkspaceUpdater(appDir)
         val installed = linkedInstall(updater) ?: return Found(null, null, false)
-        var failed = false
-        val app = runCatching { appRelease(installed.source) }.onFailure { failed = true }.getOrNull()
-        val content = runCatching { contentUpdate(updater, installed.source, installed.commit) }.onFailure { failed = true }.getOrNull()
-        prefs.edit().putLong(KEY_LAST, System.currentTimeMillis())
-            .putString(KEY_FOUND_CONTENT, content?.version).putString(KEY_FOUND_APP, app?.version).apply()
-        return Found(content, app, failed)
+        val app = runCatching { appRelease(installed.source) }
+        val content = runCatching { contentUpdate(updater, installed.source, installed.commit) }
+        record(prefs, System.currentTimeMillis(), installedBuild(), content.map { it?.version }, app.map { it?.version })
+        return Found(content.getOrNull(), app.getOrNull(), content.isFailure || app.isFailure)
     }
 
     fun checkContent(): ContentUpdate? {
@@ -153,7 +158,11 @@ class ChimeraUpdates(
      * A content download kept on disk between review and install, so the package is fetched once.
      * It lives in the staging cache until [discard] (idempotent); [applyContent] always discards it.
      */
-    class StagedContent internal constructor(internal val download: GitHubUpdateDownloader.Download) {
+    class StagedContent internal constructor(
+        internal val download: GitHubUpdateDownloader.Download,
+        /** For the next APK's bundle installer; without it that bundle wins at the same version. */
+        internal val commitTime: Long?,
+    ) {
         internal fun discard() {
             synchronized(stagingLock) {
                 live.remove(download.directory)
@@ -190,7 +199,7 @@ class ChimeraUpdates(
             val download = GitHubUpdateDownloader(stagingDir, connect)
                 .download(update.source, HostCompatibility.LEVEL.toLong(), knownCommit = update.commit, progress = progress)
             live.add(download.directory)
-            StagedContent(download)
+            StagedContent(download, runCatching { commitTime(update.source, download.commit) }.getOrNull())
         }
 
     /** Downloads once and keeps the verified download in [ContentReview.staged]; pass it to [applyContent] or discard it. */
@@ -248,12 +257,19 @@ class ChimeraUpdates(
                 require((UpdateReviewCopy.compareVersions(download.pkg.version, current.version) ?: -1) >= 0) { "The update is older than the installed app." }
                 installing()
                 updater.install(download.pkg, download.directory, download.commit, HostCompatibility.LEVEL.toLong(), acceptMismatch = true, source = change?.source ?: update.source)
+                ready.commitTime?.let { runCatching { ContentUpdateRecord.write(appDir, download.commit, it) } }
                 installed()
             }
         } finally {
             kept?.discard()
         }
         prefs.edit().remove(KEY_FOUND_CONTENT).apply()
+    }
+
+    private fun commitTime(source: GitHubSource, commit: String): Long {
+        val client = GitHubClient(connect, USER_AGENT, 64L * 1024, timeoutMillis = 30_000)
+        val text = client.get("https://api.github.com/repos/${source.owner}/${source.repository}/git/commits/$commit", 64L * 1024, "application/vnd.github+json").toString(Charsets.UTF_8)
+        return Instant.parse(JsonParser.parseString(text).asJsonObject.getAsJsonObject("committer").get("date").asString).epochSecond
     }
 
     /** Downloads and verifies the APK of [release]; the file is only ever an update of this very app. Blocking. */
@@ -281,11 +297,24 @@ class ChimeraUpdates(
         private const val PREFS = "chimera_updates"
         private const val KEY_AUTO = "auto"
         private const val KEY_LAST = "last_checked"
+        private const val KEY_CHECKED_BUILD = "checked_build"
         private const val KEY_FOUND_CONTENT = "found_content"
         private const val KEY_FOUND_APP = "found_app"
         private const val KEY_DISMISSED = "dismissed"
         private const val CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
         private const val USER_AGENT = "Chimera-Updater"
+
+        /**
+         * Keeps what a check learnt. A half that failed keeps what was found before, and the check stays
+         * due, so a failure at launch does not hide updates for the next interval.
+         */
+        internal fun record(prefs: android.content.SharedPreferences, now: Long, build: Long, content: Result<String?>, app: Result<String?>) {
+            val edit = prefs.edit()
+            content.onSuccess { edit.putString(KEY_FOUND_CONTENT, it) }
+            app.onSuccess { edit.putString(KEY_FOUND_APP, it) }
+            if (content.isSuccess && app.isSuccess) edit.putLong(KEY_LAST, now).putLong(KEY_CHECKED_BUILD, build)
+            edit.apply()
+        }
 
         /** Guards the staging cache; [live] holds the directories of staged downloads that are still owned. */
         private val stagingLock = Any()

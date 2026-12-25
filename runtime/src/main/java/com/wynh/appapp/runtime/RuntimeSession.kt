@@ -46,6 +46,17 @@ class RuntimeSession(
     private var suspended = false
     private var webPaused = false
     private var reloadPending = false
+    private var reloadAttempts = 0
+    /**
+     * A navigation by the outgoing page cancels a reload that has not started yet, such as the
+     * `history.back()` of a sheet closing on the update's reply. Ask again until a new page starts.
+     */
+    private val retryReload = Runnable { if (!closed && !suspended && !webPaused && reloadPending) reload() }
+    private fun reload() {
+        web.removeCallbacks(retryReload)
+        web.reload()
+        if (++reloadAttempts < MAX_RELOAD_ATTEMPTS) web.postDelayed(retryReload, RELOAD_RETRY_MS)
+    }
     init {
         SubappWebViews.configure(web, cacheMode)
         speech.install(); translation.install(); share.install(); save.install()
@@ -62,6 +73,7 @@ class RuntimeSession(
         }
         web.webViewClient = object : SubappWebViewClient(activity, record.id, { manager }, log) {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                reloadPending = false; web.removeCallbacks(retryReload)
                 chooser.complete(null); speech.pageChanged(); share.pageChanged(); save.pageChanged(); web.selectionMenuSuppressed = false; storage.pageStarted()
                 // A new page cannot hold the previous page's session; a running request keeps running.
                 activity.runtimeHost?.ai?.releaseTask(activity.taskId)
@@ -94,7 +106,7 @@ class RuntimeSession(
         if (closed || suspended) return
         if (webPaused) { web.onResume(); webPaused = false }
         speech.resume(); translation.resume(); share.resume(); save.resume()
-        if (reloadPending) { reloadPending = false; web.reload() }
+        if (reloadPending) reload()
     }
 
     /** A workspace replacement is starting: stop the page, which can no longer write to the new generation. */
@@ -107,8 +119,13 @@ class RuntimeSession(
      */
     fun resumeAfterOperation() {
         if (closed) return
-        suspended = false; reloadPending = true; web.visibility = View.VISIBLE
+        suspended = false; reloadPending = true; reloadAttempts = 0; web.visibility = View.VISIBLE
         if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) resume()
     }
-    fun close() { if (!closed) { closed = true; chooser.complete(null); speech.close(); translation.close(); share.close(); save.close() } }
+    fun close() { if (!closed) { closed = true; web.removeCallbacks(retryReload); chooser.complete(null); speech.close(); translation.close(); share.close(); save.close() } }
+
+    private companion object {
+        const val RELOAD_RETRY_MS = 1000L
+        const val MAX_RELOAD_ATTEMPTS = 4
+    }
 }

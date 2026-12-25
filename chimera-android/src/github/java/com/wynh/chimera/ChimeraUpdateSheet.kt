@@ -148,6 +148,7 @@ class ChimeraUpdateSheet(
 
     private fun setBusy(on: Boolean, message: String? = null, indeterminate: Boolean = true) {
         busy = on
+        if (!on) { dialog.setCancelable(true); dialog.setCanceledOnTouchOutside(true) }
         progress.visibility = if (on) View.VISIBLE else View.GONE
         progress.isIndeterminate = indeterminate
         install.isEnabled = !on
@@ -213,6 +214,8 @@ class ChimeraUpdateSheet(
         val wantApp = app?.isChecked == true && result.app != null
         if (!wantContent && !wantApp) { dialog.dismiss(); return }
         setBusy(true, activity.getString(R.string.updates_installing))
+        // A stray tap or Back must not drop the app half: its installer opens from this sheet.
+        dialog.setCancelable(false)
         thread(name = "chimera-update") {
             // A changed publisher is allowed, but only after the user has seen a warning and confirmed.
             // The review's download is kept and installed, so the content is fetched once.
@@ -236,7 +239,7 @@ class ChimeraUpdateSheet(
             val problem = runCatching {
                 if (wantContent) {
                     main.post { stateText(activity.getString(R.string.updates_installing_content, appName)) }
-                    updates.applyContent(result.content!!, acceptedChange = accepted, staged = staged)
+                    updates.applyContentAndReload(result.content!!, acceptedChange = accepted, staged = staged)
                 } else staged?.discard()
                 var apk: File? = null
                 if (wantApp) {

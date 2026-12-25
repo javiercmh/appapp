@@ -6,6 +6,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.wynh.appapp.updates.IncompatibleHostException
 import com.wynh.appapp.updates.ReleaseNotes
 import com.wynh.appapp.updates.SubappUpdateApi
 import com.wynh.appapp.updates.UpdateApiException
@@ -14,6 +15,9 @@ import com.wynh.appapp.workspace.SubappRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -41,11 +45,11 @@ internal class ChimeraUpdateBridge(
 
     override suspend fun review(): JsonObject {
         dropOffer()
-        val update = withContext(Dispatchers.IO) { updates.checkContent() } ?: return JsonObject().apply {
+        val update = explained { updates.checkContent() } ?: return JsonObject().apply {
             addProperty("status", if (updates.status().linked) "up_to_date" else "not_linked")
             addProperty("version", updates.installedVersion())
         }
-        val review = withContext(Dispatchers.IO) { updates.reviewContent(update) }
+        val review = explained { updates.reviewContent(update) }
         if (activity.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.DESTROYED) {
             review.staged?.discard()
             throw CancellationException("Activity destroyed")
@@ -95,7 +99,7 @@ internal class ChimeraUpdateBridge(
                     addProperty("updated", true)
                     addProperty("version", selected.update.version)
                 }
-                updates.applyContent(selected.update, selected.installedCommit, selected.change, selected.staged, progress = { done, total ->
+                updates.applyContentAndReload(selected.update, selected.installedCommit, selected.change, selected.staged, progress = { done, total ->
                     progress("download", if (total > 0) done.toFloat() / total else null)
                 }, installing = { progress("install", null) }, installed = { results[record.id] = outcome })
                 outcome
@@ -118,7 +122,7 @@ internal class ChimeraUpdateBridge(
 
     override suspend fun hostReview(): JsonObject {
         apkOffer = null
-        val release = withContext(Dispatchers.IO) { updates.checkApp() }
+        val release = explained { updates.checkApp() }
         apkOffer = release
         return JsonObject().apply {
             addProperty("available", release != null)
@@ -158,6 +162,17 @@ internal class ChimeraUpdateBridge(
         return JsonObject().apply { addProperty("installing", true) }
     }
 
+    /** Runs a check off the main thread and names its failure with App²'s codes, so the page can word it. */
+    private suspend fun <T> explained(check: () -> T): T = withContext(Dispatchers.IO) {
+        try {
+            check()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw UpdateApiException(checkFailureCode(e), e.message.orEmpty())
+        }
+    }
+
     override fun setAutoCheck(enabled: Boolean) { updates.autoCheck = enabled }
 
     override fun pageDrawsUpdates() {
@@ -167,9 +182,22 @@ internal class ChimeraUpdateBridge(
         }
     }
 
-    private companion object {
-        val results = ConcurrentHashMap<String, JsonObject>()
-        fun identityChange(json: JsonObject, change: ChimeraUpdates.PublisherChange) {
+    internal companion object {
+        /** The codes App²'s `UpdateController` gives the same failures. */
+        fun checkFailureCode(e: Exception): String {
+            val message = e.message.orEmpty()
+            return when {
+                e is IncompatibleHostException -> "needs_host"
+                "(422)" in message || "No commit found" in message || "Branch not found" in message -> "branch_not_found"
+                "(404)" in message -> "repository_not_found"
+                "(403)" in message || "(429)" in message -> "rate_limited"
+                e is UnknownHostException || e is SocketTimeoutException || e is ConnectException -> "offline"
+                else -> "failed"
+            }
+        }
+
+        private val results = ConcurrentHashMap<String, JsonObject>()
+        private fun identityChange(json: JsonObject, change: ChimeraUpdates.PublisherChange) {
             if (change.previousSource.owner != change.source.owner || change.previousSource.repository != change.source.repository)
                 json.addProperty("otherRepository", true)
             json.add("identityChange", JsonObject().apply {
@@ -177,6 +205,6 @@ internal class ChimeraUpdateBridge(
                 if (change.previousSource != change.source) { addProperty("sourceFrom", change.previousSource.display); addProperty("sourceTo", change.source.display) }
             })
         }
-        fun strings(values: List<String>) = JsonArray().apply { values.forEach { add(it) } }
+        private fun strings(values: List<String>) = JsonArray().apply { values.forEach { add(it) } }
     }
 }

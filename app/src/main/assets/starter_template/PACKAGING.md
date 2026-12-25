@@ -284,7 +284,7 @@ Import `ai` from `js/bridge.js`. `ai.available` means the native channel exists,
 | `ai.services.supported()` | `true`/`false`; whether the host implements `ai.services`. Older hosts use `hostSettings` and `ai.openSettings()` instead |
 | `ai.services.list()` | `{services: [{id, name, kind, status, connected, enabled, models?, allowPaid?, url?}], maxCustomEndpoints}` for this app only. `status` is `connected`, `connecting`, `restoring`, `signin_required`, `unavailable` or `not_connected`. Never contains a secret |
 | `ai.services.connect(providerId)` | `true` once the host's native sheet (key or endpoint) or the ChatGPT browser sign-in is shown; use `custom:new` for a new custom endpoint. Call from a user action while visible. The outcome arrives as `app2:ai:connection`; read `list()` again. From level 14 use it for ChatGPT, and `saveKey` for key providers |
-| `ai.services.saveKey(providerId, {key, url?, name?})` | Level 14 (`capabilities.services >= 2`): verifies a key your app collected with the provider and stores it encrypted, then resolves `{providerId}`. `openrouter`, `gemini`, `claude`, a saved custom endpoint ID or `custom:new` (with `url`, ending in `/v1`, and optional `name`). Errors carry `code`: `empty_key`, `invalid_url`, `too_many`, `unknown_provider`, or the provider's refusal (`authentication`, `permission`, `network`, `timeout`, `usage_limit`, `service`). `list()` adds `keyUrl`, where the user creates a key |
+| `ai.services.saveKey(providerId, {key, url?, name?})` | Level 14 (`capabilities.services >= 2`): verifies a key your app collected with the provider and stores it encrypted, then resolves `{providerId}`. `openrouter`, `gemini`, `claude`, a saved custom endpoint ID or `custom:new` (with `url`, ending in `/v1`, and optional `name`). A saved custom endpoint also accepts an empty `key` while its address is unchanged and keeps the stored one (older hosts answer `empty_key`). Errors carry `code`: `empty_key`, `invalid_url`, `too_many`, `unknown_provider`, or the provider's refusal (`authentication`, `permission`, `network`, `timeout`, `usage_limit`, `service`). `list()` adds `keyUrl`, where the user creates a key |
 | `ai.services.setEnabled(providerId, enabled)`, `setModels(providerId, ids \| null)`, `disconnect(providerId)` | `true`; scoped to this app |
 | `ai.services.setAllowPaid(allow)` | `true`; applies at once and the host shows no confirmation, so ask the user in your own UI first, then read `allowPaid` from `list()` |
 | `ai.services.models(providerId)` | `{models: [{id, name, reasoningLevels}]}`: everything the provider offers, for a model selection UI |
@@ -502,8 +502,12 @@ releaseNotes, commits?, otherRepository?, identityChange?, files: {added, change
 autoCheck}`, `{status: 'up_to_date', version}` or `{status: 'not_linked'}`. Show the warnings yourself (`goesBack`,
 `identityChange`, `editedFiles`; Chimera Android builds also allow a changed publisher and report it the same way, then follow the new source after the install), then `updates.install(token)` downloads, keeps a recovery snapshot and replaces the
 files; `app2:update-progress` events on `window` report `{phase: 'download' | 'install', fraction}`. The page reloads
-when the files are replaced, usually before `install` resolves, so mark the attempt in `sessionStorage` and read
-`updates.result()` after the reload: `{updated, version}`, `{error: {code, message}}` or `{none: true}`, once.
+when the files are replaced, usually before `install` resolves, so mark the attempt in `localStorage` and read
+`updates.result()` after the reload: `{updated, version}`, `{error: {code, message}}` or `{none: true}`, once. The
+outcome is held in memory; after a restart compare `status().version` with the version you installed. Installing the
+app package restarts the app, so install the files first and keep what is still to come in `localStorage`.
+`js/updates.js` is a complete sheet and banner that does all of this; copy it with its `.update-*` styles and add it
+to `files` and `managedFiles`.
 `updates.hostReview()` describes App²'s own update (`{available: false, installed}` or `{available: true, version,
 devBuild?, installed, size?, notes: [{heading, text}]}`), `updates.installHost()` downloads it and opens Android's
 installer, and `updates.setAutoCheck(enabled)` changes the automatic checks. Errors carry `code`: `needs_host`,

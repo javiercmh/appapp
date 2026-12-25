@@ -52,15 +52,18 @@ object ChimeraBundleInstaller {
 
         val installed = updater.installed()
         // A new APK brings a new bundle. Content the user updated in place since is kept when it is
-        // newer than that bundle, so installing the app never turns the content back.
+        // newer than that bundle (a later version, or a later commit of the same one), so installing
+        // the app never turns the content back.
         val seedMarker = File(appDir, "bundle-seed")
         val seedKey = "${config.version}|${config.commit}"
         val bundleIsNew = !seedMarker.isFile || seedMarker.readText() != seedKey
         val bundleDiffers = installed == null || installed.commit != config.commit || installed.version != config.version
         val bundleIsNotOlder = installed == null ||
             (UpdateReviewCopy.compareVersions(config.version, installed.version) ?: 0) >= 0
+        val updatedPast = installed != null && installed.version == config.version && config.commitTime != null &&
+            (ContentUpdateRecord.time(appDir, installed.commit) ?: 0) > config.commitTime
         val needsInstall = !File(workspaceDir, "index.html").isFile || installed == null ||
-            (bundleDiffers && bundleIsNew && bundleIsNotOlder)
+            (bundleDiffers && bundleIsNew && bundleIsNotOlder && !updatedPast)
 
         if (needsInstall) {
             stageDir.deleteRecursively()
