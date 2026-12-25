@@ -148,6 +148,7 @@ class AiServices(
                 val address = url?.trim().takeUnless { it.isNullOrEmpty() } ?: existing?.baseUrl
                 if (address == null || address.length > 2048 || CustomEndpoint.normalizeUrl(address) == null) throw KeyRefusal("invalid_url", "Enter the server address, ending in /v1.")
                 if (existing == null && scope.customEndpoints.size >= CustomEndpoint.MAX_ENDPOINTS) throw KeyRefusal("too_many", "No more custom endpoints can be added.")
+                LocalNetworkAccess.ensure(activity, address)
                 scope.saveCustomEndpoint(address, trimmed, alias = name?.take(60), endpointId = existing?.providerId).first
             }
             else -> throw KeyRefusal("unknown_provider", "Unknown AI provider.")

@@ -128,6 +128,7 @@ class SubappAiScope internal constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob(parentScope.coroutineContext[Job]) + Dispatchers.Main.immediate)
     private val spec = SubappAiStorageSpec.forApp(appId, legacySingleApp)
+    private val context = app.applicationContext
     private val preferences = app.getSharedPreferences(spec.prefsName, Context.MODE_PRIVATE)
 
     val auth = AuthRepository(
@@ -186,7 +187,12 @@ class SubappAiScope internal constructor(
     val customConnected: Boolean get() = customEndpointsList.isNotEmpty()
     private val customRepos = ConcurrentHashMap<String, CustomEndpointInferenceRepository>()
     private fun customRepo(id: String) =
-        customRepos.getOrPut(id) { CustomEndpointInferenceRepository(http) { customEndpoint(id) } }
+        customRepos.getOrPut(id) { CustomEndpointInferenceRepository(http, ::requireReachable) { customEndpoint(id) } }
+
+    private suspend fun requireReachable(endpoint: CustomEndpoint) {
+        if (!LocalNetworkAccess.restricted(context)) return
+        if (withContext(Dispatchers.IO) { LocalNetworkAccess.needed(endpoint.baseUrl) }) throw LocalNetworkAccess.denied()
+    }
 
     /** Display label for a custom endpoint; appends the host when two saved endpoints share a name. */
     fun customDisplayName(endpoint: CustomEndpoint): String {
@@ -493,7 +499,7 @@ class SubappAiScope internal constructor(
     }
 
     private suspend fun verifyCustom(candidate: CustomEndpoint): Int = try {
-        CustomEndpointInferenceRepository(http) { candidate }.verify(candidate)
+        CustomEndpointInferenceRepository(http, ::requireReachable) { candidate }.verify(candidate)
     } catch (e: ApiFailure) {
         throw when (e.kind) {
             ApiFailure.Kind.AUTHENTICATION -> ApiFailure(e.kind, "The service rejected this API key.")

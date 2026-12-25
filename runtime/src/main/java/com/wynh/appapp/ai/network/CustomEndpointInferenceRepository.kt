@@ -112,12 +112,18 @@ data class CustomEndpoint(val baseUrl: String, val apiKey: String, val alias: St
 /** Generic OpenAI-compatible Chat Completions adapter. No raw errors or credentials reach subapps. */
 class CustomEndpointInferenceRepository(
     private val http: HttpGateway,
+    /** Throws when this device may not open a connection to the endpoint. */
+    private val requireReachable: suspend (CustomEndpoint) -> Unit = {},
     private val endpoint: () -> CustomEndpoint?
 ) : InferenceRepository {
-    suspend fun verify(candidate: CustomEndpoint): Int = parseModels(http.json(request("models", candidate).build(), maxBytes = 8_388_608, errors = ::errorFor, detail = detail(candidate))).size
+    suspend fun verify(candidate: CustomEndpoint): Int {
+        requireReachable(candidate)
+        return parseModels(http.json(request("models", candidate).build(), maxBytes = 8_388_608, errors = ::errorFor, detail = detail(candidate))).size
+    }
 
     override suspend fun models(): List<ModelChoice> {
         val config = endpoint() ?: throw notConfigured()
+        requireReachable(config)
         val models = parseModels(http.json(request("models", config).build(), maxBytes = 8_388_608, errors = ::errorFor, detail = detail(config)))
         if (endpoint() != config) throw ApiFailure(ApiFailure.Kind.AUTHENTICATION, "The custom endpoint changed. Load models again.")
         return models

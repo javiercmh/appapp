@@ -169,6 +169,7 @@ object AiCredentialSheet {
             form = form,
             errorField = { e -> if ((e as? ApiFailure)?.kind == ApiFailure.Kind.AUTHENTICATION) keyLayout else urlLayout },
             verify = {
+                LocalNetworkAccess.ensure(activity, urlField.text?.toString().orEmpty())
                 val id = ai.saveCustomEndpoint(
                     urlField.text?.toString().orEmpty(),
                     keyField.text?.toString().orEmpty(),

@@ -250,6 +250,8 @@ When adding new bridge methods for the runtime web app:
 
 Use Android's permission and special-access APIs for notifications and exact alarms. The bridge
 reports OS state. AI and Internet use the configured provider and the host's network access.
+`ACCESS_LOCAL_NETWORK` (Android 17+) is requested only when a custom AI endpoint on the local network is saved
+(`ai/LocalNetworkAccess.kt`, from both the key dialog and `ai.services.saveKey`). Without it, connections there only time out.
 Keep WebView navigation, workspace isolation and local host and cleartext filtering separate from
 permissions. Document new bridge calls in the starter `PACKAGING.md` and user data flows in `PRIVACY.md`.
 
