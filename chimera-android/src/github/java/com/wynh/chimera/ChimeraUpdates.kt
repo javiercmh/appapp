@@ -67,7 +67,7 @@ class ChimeraUpdates(
     }
 
     /** Updates found by the last check, readable without the network. */
-    fun cached(): Pair<String?, String?> = prefs.getString(KEY_FOUND_CONTENT, null) to prefs.getString(KEY_FOUND_APP, null)
+    fun cached(): Pair<String?, String?> = cached(prefs, installedBuild())
 
     /** Also due on the first launch of a new APK: content that needed it can now be offered. */
     fun due(now: Long = System.currentTimeMillis()): Boolean =
@@ -104,13 +104,13 @@ class ChimeraUpdates(
         val updater = WorkspaceUpdater(appDir)
         val installed = linkedInstall(updater) ?: return null
         return contentUpdate(updater, installed.source, installed.commit).also {
-            prefs.edit().putString(KEY_FOUND_CONTENT, it?.version).apply()
+            found(prefs, installedBuild()).putString(KEY_FOUND_CONTENT, it?.version).apply()
         }
     }
 
     fun checkApp(): VersionUpdateChecker.Release? {
         val installed = linkedInstall(WorkspaceUpdater(appDir)) ?: return null
-        return appRelease(installed.source).also { prefs.edit().putString(KEY_FOUND_APP, it?.version).apply() }
+        return appRelease(installed.source).also { found(prefs, installedBuild()).putString(KEY_FOUND_APP, it?.version).apply() }
     }
 
     private fun contentUpdate(updater: WorkspaceUpdater, followed: GitHubSource, installedCommit: String): ContentUpdate? {
@@ -300,6 +300,7 @@ class ChimeraUpdates(
         private const val KEY_CHECKED_BUILD = "checked_build"
         private const val KEY_FOUND_CONTENT = "found_content"
         private const val KEY_FOUND_APP = "found_app"
+        private const val KEY_FOUND_BUILD = "found_build"
         private const val KEY_DISMISSED = "dismissed"
         private const val CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000
         private const val USER_AGENT = "Chimera-Updater"
@@ -309,11 +310,23 @@ class ChimeraUpdates(
          * due, so a failure at launch does not hide updates for the next interval.
          */
         internal fun record(prefs: android.content.SharedPreferences, now: Long, build: Long, content: Result<String?>, app: Result<String?>) {
-            val edit = prefs.edit()
+            val edit = found(prefs, build)
             content.onSuccess { edit.putString(KEY_FOUND_CONTENT, it) }
             app.onSuccess { edit.putString(KEY_FOUND_APP, it) }
             if (content.isSuccess && app.isSuccess) edit.putLong(KEY_LAST, now).putLong(KEY_CHECKED_BUILD, build)
             edit.apply()
+        }
+
+        /** What an earlier APK found may be installed by now, so only this build's findings count. */
+        internal fun cached(prefs: android.content.SharedPreferences, build: Long): Pair<String?, String?> =
+            if (prefs.getLong(KEY_FOUND_BUILD, 0L) != build) null to null
+            else prefs.getString(KEY_FOUND_CONTENT, null) to prefs.getString(KEY_FOUND_APP, null)
+
+        /** An editor for new findings of [build]; those of another APK are dropped first. */
+        private fun found(prefs: android.content.SharedPreferences, build: Long): android.content.SharedPreferences.Editor {
+            val edit = prefs.edit()
+            if (prefs.getLong(KEY_FOUND_BUILD, 0L) != build) edit.remove(KEY_FOUND_CONTENT).remove(KEY_FOUND_APP)
+            return edit.putLong(KEY_FOUND_BUILD, build)
         }
 
         /** Guards the staging cache; [live] holds the directories of staged downloads that are still owned. */

@@ -174,11 +174,22 @@ class ChimeraUpdatesTest {
     fun aFailedHalfOfACheckKeepsWhatWasFoundAndStaysDue() {
         ChimeraUpdates.record(MemoryPrefs, 100, 7, Result.success("1.1.0"), Result.success("2.0.0"))
         assertEquals(100L, MemoryPrefs.getLong("last_checked", 0))
-        ChimeraUpdates.record(MemoryPrefs, 200, 8, Result.failure(IllegalStateException("403")), Result.success(null))
+        ChimeraUpdates.record(MemoryPrefs, 200, 7, Result.failure(IllegalStateException("403")), Result.success(null))
         assertEquals("1.1.0", MemoryPrefs.getString("found_content", null))
         assertEquals(null, MemoryPrefs.getString("found_app", null))
         assertEquals(100L, MemoryPrefs.getLong("last_checked", 0))
         assertEquals(7L, MemoryPrefs.getLong("checked_build", 0))
+    }
+
+    @Test
+    fun findingsOfAnEarlierApkAreNotReported() {
+        MemoryPrefs.edit().clear().apply()
+        ChimeraUpdates.record(MemoryPrefs, 100, 7, Result.success("1.1.0"), Result.success("2.0.0"))
+        assertEquals("1.1.0" to "2.0.0", ChimeraUpdates.cached(MemoryPrefs, 7))
+        assertEquals(null to null, ChimeraUpdates.cached(MemoryPrefs, 8))
+        // A check on the new APK that fails for the app must not bring the old finding back.
+        ChimeraUpdates.record(MemoryPrefs, 200, 8, Result.success(null), Result.failure(IllegalStateException("offline")))
+        assertEquals(null to null, ChimeraUpdates.cached(MemoryPrefs, 8))
     }
 
     @Test
