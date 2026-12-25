@@ -43,6 +43,12 @@ abstract class RuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
     private var lastExactAlarmState: Boolean? = null
 
     private var runtimeRecord: SubappRecord? = null
+
+    /**
+     * Set by a screen that hands over to another instance before attaching a page. It may share that
+     * instance's task, so finishing it must not end the task's AI requests.
+     */
+    protected var handedOver = false
     private val chooser = RuntimeFileChooser(this) { message ->
         currentRuntimeWebView()?.post { runtimeRecord?.let { WorkspaceLog.append(applicationContext, it.workspaceDir, message) } }
     }
@@ -215,7 +221,7 @@ abstract class RuntimeActivity : AppCompatActivity(), UpdatableSubappSession {
 
     override fun onDestroy() {
         detachRuntime()
-        runtimeHost?.ai?.let { if (isFinishing) it.cancelTask(taskId) else it.releaseTask(taskId) }
+        if (!handedOver) runtimeHost?.ai?.let { if (isFinishing) it.cancelTask(taskId) else it.releaseTask(taskId) }
         super.onDestroy()
     }
 

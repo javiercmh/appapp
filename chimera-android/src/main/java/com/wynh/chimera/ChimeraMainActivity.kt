@@ -1,7 +1,9 @@
 package com.wynh.chimera
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import androidx.activity.SystemBarStyle
@@ -18,6 +20,7 @@ import com.wynh.appapp.SubappSessionRegistry
 import com.wynh.appapp.runtime.WorkspaceOperationUi
 import com.wynh.appapp.workspace.SubappRecord
 import com.wynh.appapp.workspace.WorkspaceManager
+import java.lang.ref.WeakReference
 
 class ChimeraMainActivity : RuntimeActivity() {
     private lateinit var config: ChimeraConfig
@@ -33,6 +36,7 @@ class ChimeraMainActivity : RuntimeActivity() {
     internal var pageDrawsUpdates = false
     internal var hideUpdateBanner: (() -> Unit)? = null
     private var pendingSettings = false
+    private var pageReady = false
 
     override fun currentRuntimeWebView() = webView
 
@@ -42,6 +46,9 @@ class ChimeraMainActivity : RuntimeActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        // Before anything touches the workspace: an open page may be using it.
+        if (handOver()) return
+        liveInstance = WeakReference(this)
 
         config = ChimeraConfig.load(this)
         record = ChimeraBundleInstaller.ensureInstalled(this, config)
@@ -67,6 +74,7 @@ class ChimeraMainActivity : RuntimeActivity() {
         }
 
         attachRuntime(web, record, manager) {
+            pageReady = true
             if (pendingSettings) {
                 pendingSettings = false
                 showIntegratedSettings()
@@ -81,8 +89,47 @@ class ChimeraMainActivity : RuntimeActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (shouldOpenSettings(intent)) showIntegratedSettings()
+        if (shouldOpenSettings(intent)) openSettings()
     }
+
+    private fun openSettings() {
+        if (pageReady) showIntegratedSettings() else pendingSettings = true
+    }
+
+    /**
+     * A chimera shows its page in one place. Two copies share the workspace and overwrite each other's
+     * changes, and only one can hold the AI session. An intent that would open a second copy (a document
+     * or new-task flag, an old Recents entry) is passed on to the open one instead.
+     */
+    private fun handOver(): Boolean {
+        val live = liveInstance?.get()?.takeUnless { it === this || it.isFinishing || it.isDestroyed }
+        if (live == null) {
+            // A link from another app can start the page inside that app's task, where the app icon
+            // could not return to it. Move it to the chimera's own task.
+            if (isTaskRoot || intent.getBooleanExtra(EXTRA_IN_OWN_TASK, false)) return false
+            handedOver = true
+            // Finish first: singleTop would hand the intent back to this instance while it counts as the top one.
+            finish()
+            startActivity(Intent(intent).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_IN_OWN_TASK, true))
+            return true
+        }
+        val otherTask = live.taskId != taskId
+        if (otherTask) {
+            // Android offers no way to reach a task it does not list; open a page rather than do nothing.
+            val task = getSystemService(ActivityManager::class.java).appTasks
+                .firstOrNull { it.idOrNull() == live.taskId } ?: return false
+            task.moveToFront()
+        }
+        handedOver = true
+        if (shouldOpenSettings(intent)) live.openSettings()
+        if (otherTask && isTaskRoot) finishAndRemoveTask() else finish()
+        return true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun ActivityManager.AppTask.idOrNull(): Int? = runCatching {
+        taskInfo?.let { if (Build.VERSION.SDK_INT >= 29) it.taskId else it.id }
+    }.getOrNull()
 
     /** Settings belong to the app's own page: ask it to show them. */
     private fun showIntegratedSettings() {
@@ -124,5 +171,11 @@ class ChimeraMainActivity : RuntimeActivity() {
     companion object {
         const val ACTION_SETTINGS = "com.wynh.chimera.ACTION_SETTINGS"
         const val EXTRA_OPEN_SETTINGS = "open_settings"
+        private const val EXTRA_IN_OWN_TASK = "com.wynh.chimera.IN_OWN_TASK"
+
+        /** The one instance that shows the page. */
+        @VisibleForTesting
+        internal var liveInstance: WeakReference<ChimeraMainActivity>? = null
+            private set
     }
 }

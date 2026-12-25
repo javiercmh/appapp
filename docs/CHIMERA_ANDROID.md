@@ -21,9 +21,19 @@ The [vision plan](VISION_PLAN.md) tracks release packaging, signing and distribu
 
 ## One window
 
-A chimera shows its page in one task. A running AI request's notification therefore returns to it
-with the launcher intent, not with the per-app document intent App² uses: that would open a second
-page over the same workspace, which cannot take over the first page's AI session.
+A chimera shows its page in one place. Two pages over one workspace overwrite each other's changes,
+and only one can hold the AI session.
+
+`ChimeraMainActivity` keeps the one instance that shows the page. When an intent would start another
+(a document or new-task flag while the app is in the background, a link while a file picker is open,
+an old Recents entry), the new instance closes before it reads the workspace or loads anything: it
+brings the open instance's task to the front and passes on a settings request. Without an open
+instance, a page started inside another app's task moves to the chimera's own task, where the app
+icon can reach it. A running AI request's notification still returns with the launcher intent, which
+starts no new instance.
+
+`launchMode="singleTask"` is not used, because reopening the app from its icon could then close a
+file picker, Save as or sign-in screen above the page.
 
 ## Exact alarms
 
