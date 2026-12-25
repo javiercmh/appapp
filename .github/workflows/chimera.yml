@@ -113,7 +113,17 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$CHIMERA_SIGNING_STORE_FILE"
           flags=()
           [[ -z "$DEV_BUILD" ]] || flags+=(--dev --dev-build "$DEV_BUILD")
-          app2/chimera/chimera build subapp --platform android --flavor github --release \
+          # One retry, only when a dependency download was refused or failed (Maven Central
+          # rate limit, HTTP 429). Build and signing failures are never retried.
+          build_with_retry() {
+            local log="$RUNNER_TEMP/chimera-build.log"
+            if "$@" 2>&1 | tee "$log"; then return 0; fi
+            grep -Eq 'status code (429|5[0-9][0-9])|Could not (GET|HEAD) .https?://|Connection reset|Read timed out|Connect timed out' "$log" || return 1
+            echo "::warning::Dependency download failed (network or rate limit); retrying once in 60 s."
+            sleep 60
+            "$@"
+          }
+          build_with_retry app2/chimera/chimera build subapp --platform android --flavor github --release \
             --app2-revision "$APP2_REVISION" --subapp-revision "$SUBAPP_REVISION" "${flags[@]}" --output "$RUNNER_TEMP/chimeras"
       - name: Build signed store bundle
         if: steps.track.outputs.dev-build == ''
@@ -134,7 +144,17 @@ jobs:
           trap 'rm -f "$CHIMERA_SIGNING_STORE_FILE"' EXIT
           umask 077
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$CHIMERA_SIGNING_STORE_FILE"
-          app2/chimera/chimera build subapp --platform android --flavor store --release \
+          # One retry, only when a dependency download was refused or failed (Maven Central
+          # rate limit, HTTP 429). Build and signing failures are never retried.
+          build_with_retry() {
+            local log="$RUNNER_TEMP/chimera-build.log"
+            if "$@" 2>&1 | tee "$log"; then return 0; fi
+            grep -Eq 'status code (429|5[0-9][0-9])|Could not (GET|HEAD) .https?://|Connection reset|Read timed out|Connect timed out' "$log" || return 1
+            echo "::warning::Dependency download failed (network or rate limit); retrying once in 60 s."
+            sleep 60
+            "$@"
+          }
+          build_with_retry app2/chimera/chimera build subapp --platform android --flavor store --release \
             --app2-revision "$APP2_REVISION" --subapp-revision "$SUBAPP_REVISION" --output "$RUNNER_TEMP/chimeras"
       - name: Verify the packaged distribution and pinned revisions
         env:

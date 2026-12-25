@@ -65,6 +65,8 @@ and pass a tested runtime SHA for each track. Configure base64-encoded keystores
 passwords as repository secrets. The GitHub keystore secrets are required; the four
 `store-*` secrets are optional, and without them the workflow skips the signed store bundle
 with a warning and still publishes the GitHub APK.
+A build that stops because a dependency download was refused or failed is retried once
+after a minute; callers get this only once their pin includes it.
 
 Release precondition: the workflow checks with `merge-base --is-ancestor` that the App²
 revision belongs to the track of the tag. A stable `vX.Y.Z` release needs `APP2_STABLE_SHA`
