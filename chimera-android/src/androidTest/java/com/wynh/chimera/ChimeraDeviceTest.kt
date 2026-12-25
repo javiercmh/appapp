@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,6 +77,20 @@ class ChimeraDeviceTest {
             lateinit var web: WebView
             scenario.onActivity { web = it.webView!! }
             assertEquals("true", await(web, "Boolean(window.AppSettings && window.chimeraSettingsRequested)"))
+        }
+    }
+
+    @Test
+    fun requestNotificationReturnsToTheIconsTask() {
+        ActivityScenario.launch(ChimeraMainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val intent = (activity.application as ChimeraApplication).returnIntent(activity, "any")
+                // Data or a document flag would open a second copy of the page beside this one.
+                assertEquals(Intent.ACTION_MAIN, intent.action)
+                assertTrue(intent.hasCategory(Intent.CATEGORY_LAUNCHER))
+                assertNull(intent.data)
+                assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK, intent.flags)
+            }
         }
     }
 }

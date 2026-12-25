@@ -1,5 +1,6 @@
 package com.wynh.chimera
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -25,6 +26,17 @@ class ChimeraApplication : Application(), RuntimeHost {
         Intent(context, ChimeraMainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
             .setData(Uri.parse("$appLinkScheme://subapp/$subappId"))
+
+    /**
+     * A chimera has one screen, so a running request's notification returns to it the way the app icon does.
+     * The runtime's default opens a document task, which here is a second copy of the page beside the one
+     * opened from the icon: both share the workspace, and only one can hold the AI session.
+     */
+    override fun returnIntent(activity: Activity, subappId: String): Intent =
+        Intent(activity, ChimeraMainActivity::class.java)
+            .setAction(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     override val fixedAppId get() = config.subappUuid
     override val supportsSubappUpdates get() = ChimeraUpdateHooks.available

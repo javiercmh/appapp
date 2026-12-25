@@ -19,6 +19,12 @@ notification delivery, AI with a fake provider, Android sharing, and the Save as
 
 The [vision plan](VISION_PLAN.md) tracks release packaging, signing and distribution.
 
+## One window
+
+A chimera shows its page in one task. A running AI request's notification therefore returns to it
+with the launcher intent, not with the per-app document intent App² uses: that would open a second
+page over the same workspace, which cannot take over the first page's AI session.
+
 ## Exact alarms
 
 Reminders work without special access and arrive approximately. A subapp that needs the exact time sets
