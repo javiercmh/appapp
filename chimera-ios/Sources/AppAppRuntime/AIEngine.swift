@@ -98,17 +98,29 @@ public final class AIEngine {
         if providerId != "combined" {
             guard let provider = providers.first(where: { $0.id == providerId }) else { throw AIFailure("provider", "Unsupported provider.") }
             guard provider.connected else { throw AIFailure("authentication", "Connect \(provider.name) in this app’s settings.") }
-            return allowed(providerId, try await provider.models())
+            return allowed(providerId, try await Self.modelList(provider))
         }
         let connected = enabled
         guard !connected.isEmpty else { throw AIFailure("authentication", "Connect an AI provider in this app’s settings.") }
         var all: [AIModel] = []
         for provider in connected {
-            all += allowed(provider.id, try await provider.models()).map {
+            all += allowed(provider.id, try await Self.modelList(provider)).map {
                 AIModel(id: Self.combinedId(provider.id, $0.id), name: "\(provider.name) · \($0.name)", reasoningLevels: $0.reasoningLevels)
             }
         }
         return all
+    }
+
+    /// A provider's model list, with a lost connection reported as such, like a request's: pages wait on `network`
+    /// and `timeout` instead of treating the service as broken.
+    static func modelList(_ provider: AIProvider) async throws -> [AIModel] {
+        do { return try await provider.models() }
+        catch let error as URLError { throw connectionFailure(error) }
+    }
+
+    private static func connectionFailure(_ error: URLError) -> AIFailure {
+        error.code == .timedOut ? AIFailure("timeout", "The AI service did not answer in time.")
+            : AIFailure("network", "The connection to the AI service failed.")
     }
 
     func route(_ providerId: String, _ model: String) throws -> (AIProvider, String) {
@@ -176,8 +188,7 @@ public final class AIEngine {
             } catch is CancellationError {
                 return
             } catch let error as URLError {
-                outcome = .failure(error.code == .timedOut ? AIFailure("timeout", "The AI service did not answer in time.")
-                                   : AIFailure("network", "The connection to the AI service failed."))
+                outcome = .failure(Self.connectionFailure(error))
             } catch {
                 outcome = .failure(AIFailure("service", "The AI service could not complete the request."))
             }

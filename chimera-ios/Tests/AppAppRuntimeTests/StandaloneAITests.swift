@@ -14,7 +14,11 @@ private final class FixtureProvider: AIProvider {
     let id = "custom"
     let name = "Fixture"
     let connected = true
-    func models() async throws -> [AIModel] { [] }
+    var listError: Error?
+    func models() async throws -> [AIModel] {
+        if let listError { throw listError }
+        return []
+    }
     func generate(model: String, instructions: String, input: String, effort: String?) async throws -> String {
         try await Task.sleep(nanoseconds: 1_000_000_000)
         return "finished"
@@ -34,6 +38,16 @@ private final class FixtureProvider: AIProvider {
         #expect(engine.result(appId: "owner", id: id)?.error?.code == "timeout")
         #expect(try engine.acknowledge(appId: "owner", id: id))
         #expect(engine.result(appId: "owner", id: id) == nil)
+    }
+
+    @Test func aModelListWithoutAConnectionSaysSo() async throws {
+        let provider = FixtureProvider()
+        let engine = AIEngine(credentials: FixtureCredentials(), providers: [provider])
+        for (error, code) in [(URLError.Code.cannotConnectToHost, "network"), (.notConnectedToInternet, "network"), (.timedOut, "timeout")] {
+            provider.listError = URLError(error)
+            do { _ = try await engine.models("custom"); Issue.record("expected a failure") }
+            catch { #expect((error as? AIFailure)?.code == code) }
+        }
     }
 
     @Test func policyRefusalsAreReportedAsRefused() throws {

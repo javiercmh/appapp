@@ -126,6 +126,6 @@ public final class AIServiceList {
         guard let provider = engine.providers.first(where: { $0.id == id }), provider.connected else {
             throw AIFailure("authentication", "Connect this AI service first.")
         }
-        return try await provider.models()
+        return try await AIEngine.modelList(provider)
     }
 }
