@@ -103,7 +103,7 @@ Move the build path into App². Retire the separate repo after replacement build
   - On a `v*` tag: build a signed GitHub chimera and a store bundle (AAB), then attach both to the subapp's release.
   - On a `chimera-dev-*` tag: build the Dev chimera.
 - **`chimera.json`** keeps only the build-time facts: identity (application ID, bundle ID, name, icon), AI provider list, orientation, settings entry (`integrated` or `none`; subapps draw their own settings) and signing reference.
-- **Done (code):** the separate `chimera` repo is retired. Its Android and iOS build code now lives in `appapp/chimera`, `appapp/chimera-android` and `appapp/chimera-ios`; its `dev` branch holds only a README pointing here. **Pending (owner):** archive `javiercmh/chimera` on GitHub.
+- **Done (code):** the separate `chimera` repo is retired. Its Android and iOS build code now lives in `appapp/chimera`, `appapp/chimera-android` and `appapp/chimera-ios`. It is archived on GitHub; **pending (owner):** delete it there.
 
 ### 5. Two chimera flavors (`chimera-android`)
 - **`github`**

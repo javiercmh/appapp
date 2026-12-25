@@ -100,5 +100,3 @@ as `identityChange` (and `otherRepository`), the update sheet asks for confirmat
 after the install later checks follow the new source. A bundle whose subapp declares no
 `app2Update` is not linked to any update source and never contacts GitHub. The store
 variant leaves out both update paths.
-
-The standalone repository still hosts iOS tooling until the iOS move in step 7.
