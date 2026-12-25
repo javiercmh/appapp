@@ -50,7 +50,7 @@ class UpdateBothSheet(
         view.updatesBothAppOnly.text = uiContext.getString(R.string.updates_both_app_only, name)
 
         view.updatesBothAction.setOnClickListener {
-            ChainedUpdate.of(activity).save(record.id)
+            ChainedUpdate.of(activity).save(listOf(record.id))
             sheet.dismiss()
             HostUpdateSheet(activity, host, checker, uiContext = uiContext, installNow = true).show()
         }

@@ -1,16 +1,11 @@
 package com.wynh.appapp.updates
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.format.Formatter
 import android.text.style.BulletSpan
 import android.text.style.StyleSpan
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
-import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -132,18 +127,7 @@ class HostUpdateSheet(
         }
     }
 
-    /** Android asks for the install permission if needed, confirms, and verifies the signature. */
-    private fun install(apk: File) {
-        // The system may clear cached files at any time.
-        if (!apk.isFile) { controller.cancel(); controller.download(); return }
-        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apk)
-        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        try { activity.startActivity(intent) }
-        catch (_: ActivityNotFoundException) { openPage(release.url) }
-    }
+    private fun install(apk: File) = HostUpdateController.install(activity, apk, release)
 
-    private fun openPage(url: String) {
-        try { activity.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-        catch (_: ActivityNotFoundException) { Toast.makeText(uiContext, R.string.updates_browser_missing, Toast.LENGTH_SHORT).show() }
-    }
+    private fun openPage(url: String) = HostUpdateController.openPage(activity, url)
 }

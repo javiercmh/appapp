@@ -16,9 +16,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.shape.CornerFamily
 import com.google.android.material.shape.ShapeAppearanceModel
 import com.wynh.appapp.R
-import com.wynh.appapp.databinding.ItemSubappUpdateBinding
 import com.wynh.appapp.databinding.SheetSubappUpdateBinding
-import com.wynh.appapp.databinding.SheetSubappUpdatesBinding
 import com.wynh.appapp.workspace.SubappRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -80,8 +78,6 @@ object SubappUpdateUi {
 class SubappUpdateSheet(
     private val activity: AppCompatActivity, private val update: SubappUpdate, private val queue: SubappUpdateQueue,
     downloader: GitHubUpdateDownloader, private val gone: () -> Unit,
-    /** "Update both": install as soon as it is ready unless a warning needs the user's decision. */
-    private val installUnlessWarned: Boolean = false,
 ) {
     private val view = SheetSubappUpdateBinding.inflate(activity.layoutInflater)
     private val controller = UpdateController(activity, update.record, downloader)
@@ -142,7 +138,6 @@ class SubappUpdateSheet(
         view.subappUpdateAction.text = controller.confirmLabel(value)
         view.subappUpdateAction.isEnabled = true
         view.subappUpdateAction.setOnClickListener { install(value) }
-        if (installUnlessWarned && warnings.isEmpty()) install(value)
     }
 
     private fun install(value: UpdateController.Pending) {
@@ -166,98 +161,4 @@ class SubappUpdateSheet(
     }
 
     private companion object { const val SHORT = 3 }
-}
-
-/**
- * Several apps' updates in one list. An update with warnings, or one that can only be described by
- * downloading it, is never installed from here: its button opens its own [SubappUpdateSheet].
- */
-class SubappUpdatesSheet(
-    private val activity: AppCompatActivity, private val updates: List<SubappUpdate>, private val queue: SubappUpdateQueue,
-    private val downloader: GitHubUpdateDownloader, private val gone: () -> Unit, private val review: (SubappRecord) -> Unit,
-) {
-    private enum class Phase { LOADING, READY, REVIEW, DONE }
-    private inner class Row(val update: SubappUpdate) {
-        val view = ItemSubappUpdateBinding.inflate(activity.layoutInflater)
-        val controller = UpdateController(activity, update.record, downloader)
-        var phase = Phase.LOADING
-        var pending: UpdateController.Pending? = null
-        var wasActive = false
-    }
-    private val view = SheetSubappUpdatesBinding.inflate(activity.layoutInflater)
-    private val sheet = SubappUpdateUi.sheet(activity, view.root)
-    private val rows = updates.map(::Row)
-
-    fun show(): BottomSheetDialog {
-        rows.forEach { row ->
-            val update = row.update
-            SubappUpdateUi.icon(row.view.updateIcon, update.icon)
-            row.view.updateName.text = update.name
-            row.view.updateVersions.text = if (update.available.version == update.installedVersion) activity.getString(R.string.subapp_update_same_version)
-                else activity.getString(R.string.subapp_update_versions, update.installedVersion, update.available.version)
-            row.view.updateNotesToggle.setOnClickListener { row.view.updateNotes.isVisible = !row.view.updateNotes.isVisible }
-            row.view.updateAction.setOnClickListener {
-                if (row.phase == Phase.READY) start(row) else { sheet.dismiss(); review(update.record) }
-            }
-            view.updatesList.addView(row.view.root)
-        }
-        HostUpdateController.pending(activity)?.let {
-            view.updatesHostNote.text = activity.getString(R.string.subapp_updates_host_advice, HostUpdateController.title(activity, it))
-            view.updatesHostNote.isVisible = true
-        }
-        view.updatesAll.setOnClickListener { startable().forEach(::start) }
-        val load = activity.lifecycleScope.launch { rows.forEach { prepare(it) } }
-        val states = activity.lifecycleScope.launch { queue.state.collect { render() } }
-        sheet.setOnDismissListener { load.cancel(); states.cancel() }
-        sheet.show()
-        return sheet
-    }
-
-    private suspend fun prepare(row: Row) {
-        val offer = try { row.controller.prepareAvailable(row.update.available, allowDownload = false) }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { UpdateController.Offer.NeedsDownload }
-        when (offer) {
-            is UpdateController.Offer.Ready -> {
-                row.pending = offer.update
-                row.phase = if (row.controller.warnings(offer.update).isEmpty()) Phase.READY else Phase.REVIEW
-                val notes = UpdateReviewCopy.whatsNew(offer.update.pkg, WorkspaceUpdater(row.update.record.directory).currentVersion(), offer.update.comparison)
-                SubappUpdateUi.bullets(row.view.updateNotes, notes)
-                row.view.updateNotesToggle.isVisible = notes.isNotEmpty()
-            }
-            UpdateController.Offer.NeedsDownload -> row.phase = Phase.REVIEW
-            UpdateController.Offer.None -> { row.phase = Phase.DONE; row.view.root.isVisible = false; gone() }
-        }
-        render()
-    }
-
-    private fun startable() = rows.filter { it.phase == Phase.READY && !queue.isActive(it.update.record.id) }
-
-    private fun start(row: Row) { row.pending?.let { queue.enqueue(row.controller.installation(it)) } }
-
-    private fun render() {
-        val state = queue.state.value
-        rows.forEach { row ->
-            val status = state.apps[row.update.record.id]
-            val active = status?.active == true
-            if (row.wasActive && status == null) row.phase = Phase.DONE
-            // Trying again goes through the app's own sheet, which prepares the update afresh.
-            if (status is SubappUpdateQueue.Status.Failed) row.phase = Phase.REVIEW
-            row.wasActive = active
-            val v = row.view
-            val asksReview = row.phase == Phase.REVIEW
-            v.updateAction.isVisible = !active && row.phase != Phase.DONE
-            v.updateAction.isEnabled = row.phase != Phase.LOADING
-            v.updateAction.setText(if (asksReview) R.string.updates_snackbar_review else R.string.subapp_update_action)
-            v.updateAction.contentDescription = activity.getString(if (asksReview) R.string.subapp_update_review_for else R.string.subapp_update_action_for, row.update.name)
-            v.updateDone.isVisible = row.phase == Phase.DONE
-            if (row.phase == Phase.DONE) { v.updateNotesToggle.isVisible = false; v.updateNotes.isVisible = false }
-            v.updateBar.isVisible = active
-            if (active) SubappUpdateUi.progress(status, v.updateBar, v.updateMessage)
-            else if (status is SubappUpdateQueue.Status.Failed) v.updateMessage.text = status.message
-            else if (asksReview) v.updateMessage.setText(R.string.subapp_update_needs_review)
-            v.updateMessage.isVisible = active || asksReview
-        }
-        view.updatesAll.isVisible = startable().size > 1
-    }
 }

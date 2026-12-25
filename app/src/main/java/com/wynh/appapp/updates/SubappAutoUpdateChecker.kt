@@ -193,7 +193,10 @@ class SubappAutoUpdateChecker(
 
     /** After "Update both" restarted App², this app's update follows: at once unless something in it needs review. */
     private fun resumeChainedUpdate(record: SubappRecord) {
-        if (ChainedUpdate.of(activity).take(only = record.id) == null) return
+        val chained = ChainedUpdate.of(activity)
+        // The library's queue may be updating it right now.
+        if (record.id !in chained.due(only = record.id) || WorkspaceOperations.isBusy(record.workspaceDir)) return
+        chained.done(record.id)
         UpdateController(activity, record, uiContext = uiContextProvider(), onClosed = {
             renderBanner(record)
             notifyPageUpdates()

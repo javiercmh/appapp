@@ -379,7 +379,9 @@ class UpdateController(
                 settings.setCachedHostUpdate(availableRelease)
                 close()
                 if (availableRelease != null) {
-                    HostUpdateSheet(activity, availableRelease, checker, uiContext = uiContext).show()
+                    val library = activity as? com.wynh.appapp.SubappLibraryActivity
+                    if (library != null) library.reviewHostUpdate(availableRelease, checker)
+                    else HostUpdateSheet(activity, availableRelease, checker, uiContext = uiContext).show()
                 } else {
                     android.widget.Toast.makeText(uiContext, com.wynh.appapp.R.string.subapp_update_host_up_to_date, android.widget.Toast.LENGTH_SHORT).show()
                 }

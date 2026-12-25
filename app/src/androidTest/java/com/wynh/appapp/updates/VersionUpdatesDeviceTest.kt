@@ -251,6 +251,47 @@ class VersionUpdatesDeviceTest {
         assertEquals("new code", File(records[2].workspaceDir, "index.html").readText())
     }
 
+    @Test fun appTwoCarriesTheTickedAppsIncludingOneThatNeedsIt() = withUpdates(3) { records, _, _, scenario ->
+        val store = SubappUpdateIndicators.of(context)
+        val tooNew = UpdatePackage.parse(manifest("2.0").replace("\"minimumHostVersionCode\":1", "\"minimumHostVersionCode\":${com.wynh.appapp.host.HostCompatibility.LEVEL + 1}"))
+        store.record(records[1].id, store.available(records[1])!!, UpdateDetails(source, "a".repeat(40), commit, tooNew, Comparison.parse(compare)))
+        File(records[2].workspaceDir, "index.html").writeText("edited by the user")
+        val chained = ChainedUpdate.of(context).apply { clear() }
+        val prefs = context.getSharedPreferences("chained_update", android.content.Context.MODE_PRIVATE)
+        fun saved() = prefs.getString("apps", null)?.split("\n")?.toSet().orEmpty()
+        val release = VersionUpdateChecker.Release("99.0.0", "https://github.com/javiercmh/appapp/releases", apk = VersionUpdateChecker.Apk("https://invalid.invalid/a.apk", 1_000_000, "a".repeat(64)))
+        fun boxes() = views(R.id.update_check) { list -> list.map { val box = it as android.widget.CompoundButton; box.isChecked to box.isEnabled } }
+        fun allBoxes(): List<Pair<Boolean, Boolean>> {
+            var result = emptyList<Pair<Boolean, Boolean>>()
+            instrumentation.runOnMainSync {
+                fun find(view: View): List<View> = (if (view.id == R.id.update_check) listOf(view) else emptyList()) +
+                    if (view is android.view.ViewGroup) (0 until view.childCount).flatMap { find(view.getChildAt(it)) } else emptyList()
+                result = android.view.inspector.WindowInspector.getGlobalWindowViews().flatMap(::find)
+                    .map { val box = it as android.widget.CompoundButton; box.isChecked to box.isEnabled }
+            }
+            return result
+        }
+        try {
+            for (dismiss in listOf(R.id.updates_cancel, R.id.updates_later)) {
+                scenario.onActivity { it.reviewHostUpdate(release, records = { records }) }
+                waitUntil { views(R.id.updates_all) { it.size == 1 } && boxes().size >= 3 }
+                // App², the plain update and the one that needs the new App² are ticked; the edited one is not.
+                assertEquals(listOf(true, true, true, false), allBoxes().map { it.first })
+                tap(R.id.updates_all)
+                waitUntil { saved() == setOf(records[0].id, records[1].id) }
+                // The download fails (no such address), which leaves the sheet open to decline.
+                waitUntil { views(R.id.updates_error) { it.isNotEmpty() } }
+                if (dismiss == R.id.updates_later) tap(R.id.updates_later) else pressBack()
+                waitUntil { views(R.id.updates_all) { it.isEmpty() } && saved().isEmpty() }
+            }
+            scenario.onActivity { it.reviewHostUpdate(release, records = { records }) }
+            waitUntil { views(R.id.updates_all) { it.size == 1 } }
+            tap(R.id.update_check, 0)
+            waitUntil { allBoxes()[2].second.not() }
+            assertEquals("1.0", version(records[0]))
+        } finally { chained.clear() }
+    }
+
     @Test fun waitingUpdatesSurviveRecreationAndAFailureDoesNotStopTheRest() = withUpdates(2) { records, _, _, scenario ->
         val calls = AtomicBoolean(false)
         val release = java.util.concurrent.CountDownLatch(1)
@@ -295,10 +336,10 @@ class VersionUpdatesDeviceTest {
         waitUntil { views(R.id.subapp_update_action) { it.isEmpty() } }
 
         scenario.onActivity { it.reviewUpdates(records, downloader) }
-        waitUntil { views(R.id.update_notes_toggle) { it.size == 2 } }
-        tap(R.id.update_notes_toggle, 1)
-        waitUntil { texts(R.id.update_notes).isNotEmpty() }
-        val row = texts(R.id.update_notes).single()
+        waitUntil { views(R.id.updates_notes_toggle) { it.size == 1 } && views(R.id.updates_all) { it.size == 1 } }
+        tap(R.id.updates_notes_toggle)
+        waitUntil { texts(R.id.updates_notes).isNotEmpty() }
+        val row = texts(R.id.updates_notes).single()
         assertTrue(row.contains("regional variety") && row.contains("1.5") && "Fixture commit" !in row)
         assertEquals("reviewing installs nothing", listOf("1.0", "1.0"), records.map(::version))
     }

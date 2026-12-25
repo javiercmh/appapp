@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -52,6 +53,7 @@ class SettingsUpdateController(
         reviews.visibility = View.GONE
         job = activity.lifecycleScope.launch {
             var failed = false
+            var appTwo: VersionUpdateChecker.Release? = null
             try {
                 try {
                     val latest = withContext(Dispatchers.IO) { checker.hostRelease(BuildConfig.BUILD_TYPE == "dev") }
@@ -59,10 +61,7 @@ class SettingsUpdateController(
                     com.wynh.appapp.settings.AppSettingsManager(activity).setCachedHostUpdate(if (newer) latest else null)
                     host.text = if (latest == null) activity.getString(R.string.updates_no_release)
                         else activity.getString(if (newer) R.string.updates_host_new else R.string.updates_host_current, latest.version)
-                    if (newer) {
-                        release.visibility = View.VISIBLE
-                        release.setOnClickListener { dialog.dismiss(); reviewHost(latest) }
-                    }
+                    if (newer) appTwo = latest
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { failed = true; host.setText(R.string.updates_host_failed) }
 
@@ -110,11 +109,16 @@ class SettingsUpdateController(
                 failed = failed || failures > 0
                 if (found.isNotEmpty()) {
                     reviews.visibility = View.VISIBLE
-                    reviews.setOnClickListener { dialog.dismiss(); review(found) }
+                    reviews.setOnClickListener { dialog.dismiss(); appTwo?.let(reviewHost) ?: review(found) }
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { failed = true; subapps.setText(R.string.updates_subapps_incomplete) }
             finally {
+                // Offered once the apps are checked, so its sheet lists all of them.
+                appTwo?.takeIf { isActive }?.let { latest ->
+                    release.visibility = View.VISIBLE
+                    release.setOnClickListener { dialog.dismiss(); reviewHost(latest) }
+                }
                 progress?.visibility = View.GONE
                 check.isEnabled = true
                 check.visibility = View.VISIBLE

@@ -76,6 +76,8 @@ class SubappUpdateQueue(application: Application) : AndroidViewModel(application
 
     private fun finish(install: UpdateController.Installation, error: String?) {
         val id = install.record.id
+        // Here rather than on a screen: the queue also finishes while the library is not visible.
+        ChainedUpdate.of(getApplication()).done(id)
         value.update {
             it.copy(apps = if (error == null) it.apps - id else it.apps + (id to Status.Failed(error)),
                 outcomes = it.outcomes + Outcome(id, install.name, install.version, error, ++sequence))

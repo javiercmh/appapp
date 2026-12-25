@@ -218,13 +218,22 @@ people to update App² first. Two cases are distinguished:
 - **Soft case.** An App² update is pending but the package does not require it. The
   subapp can still be updated alone, but every subapp review (banner, library, Settings,
   `updates.open()`) shows a warning to update App² first. The warning never blocks the
-  update and does not make the library's Update all ask for a review.
+  update and does not make the library's update list ask for a review.
+
+The library has one list for everything (`UpdatesSheet`): App² and every app with an
+update, ticked, behind one **Update** button, laid out like a standalone app's update sheet.
+It opens from the App² banner, from **Settings → About** and from the "updates found" message
+when App² is also new. With App² ticked, App² installs first: the ticked apps are recorded
+in `ChainedUpdate`, and when the library next opens on the newer App² it updates each of them,
+except those with warnings. A subapp that needs the new App² is ticked together with it. An
+app stays recorded until it was updated, failed or needs a review; **Not now**, **Cancel** and
+an App²-less **Update** clear the record.
 
 When the runtime banner finds both updates, Review opens one sheet whose main action is
 **Update both** (`UpdateBothSheet`). It records the subapp in `ChainedUpdate`, downloads
 App² and hands it to Android's installer, which ends the process. The newer App² takes the
-record the first time the library or that subapp's runtime starts, checks the subapp
-update again on the new host, and installs it at once unless the review has warnings
+record the first time the library or that subapp's runtime starts (the runtime only for its
+own app), checks the subapp update again on the new host, and installs it at once unless the review has warnings
 (edited files, a source change, an older version), in which case the review opens. The
 record is ignored while App² has not been replaced and expires after six hours, so a
 cancelled installer does not start an update later.

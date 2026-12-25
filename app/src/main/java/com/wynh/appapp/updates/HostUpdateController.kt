@@ -95,6 +95,27 @@ class HostUpdateController(application: Application) : AndroidViewModel(applicat
         fun adviceFor(context: android.content.Context, release: VersionUpdateChecker.Release): String =
             context.getString(com.wynh.appapp.R.string.subapp_update_host_advice, title(context, release))
 
+        /** Android asks for the install permission if needed, confirms, and verifies the signature. */
+        fun install(activity: androidx.appcompat.app.AppCompatActivity, apk: File, release: VersionUpdateChecker.Release) {
+            // The system may clear cached files at any time.
+            if (!apk.isFile) {
+                androidx.lifecycle.ViewModelProvider(activity)[HostUpdateController::class.java].run { cancel(); select(release); download() }
+                return
+            }
+            val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apk)
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            try { activity.startActivity(intent) }
+            catch (_: android.content.ActivityNotFoundException) { openPage(activity, release.url) }
+        }
+
+        fun openPage(activity: android.app.Activity, url: String) {
+            try { activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            catch (_: android.content.ActivityNotFoundException) {
+                android.widget.Toast.makeText(activity, com.wynh.appapp.R.string.updates_browser_missing, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+
         /** Removes a download left from before the running version was installed. */
         fun removeInstalled(application: Application) {
             val updated = runCatching { application.packageManager.getPackageInfo(application.packageName, 0).lastUpdateTime }.getOrNull() ?: return

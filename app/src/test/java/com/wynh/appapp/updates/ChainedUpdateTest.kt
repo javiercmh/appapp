@@ -2,7 +2,6 @@ package com.wynh.appapp.updates
 
 import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ChainedUpdateTest {
@@ -38,26 +37,52 @@ class ChainedUpdateTest {
     private fun app(build: Long) = ChainedUpdate(prefs, build) { clock }
 
     @Test
-    fun followsOnlyOnceAppTwoIsNewer() {
-        app(46).save("lingo")
-        assertNull("App² not replaced yet (installer cancelled)", app(46).take())
-        assertEquals("lingo", app(47).take())
-        assertNull("taken once", app(47).take())
+    fun dueOnlyOnceAppTwoIsNewerAndListedUntilDone() {
+        app(46).save(listOf("lingo", "hours"))
+        assertEquals("App² not replaced yet (installer cancelled)", emptySet<String>(), app(46).due())
+        assertEquals(setOf("lingo", "hours"), app(47).due())
+        assertEquals("reading it takes nothing", setOf("lingo", "hours"), app(47).due())
+        app(47).done("lingo")
+        assertEquals(setOf("hours"), app(47).due())
+        app(47).done("hours")
+        assertEquals(emptySet<String>(), app(47).due())
     }
 
     @Test
-    fun anotherAppsScreenLeavesItForItsOwn() {
-        app(46).save("lingo")
-        assertNull(app(47).take(only = "other"))
-        assertEquals("lingo", app(47).take(only = "lingo"))
+    fun oneAppsScreenSeesAndFinishesOnlyItsOwn() {
+        app(46).save(listOf("lingo", "hours"))
+        assertEquals(emptySet<String>(), app(47).due(only = "other"))
+        assertEquals(setOf("lingo"), app(47).due(only = "lingo"))
+        app(47).done("other")
+        app(47).done("lingo")
+        assertEquals(setOf("hours"), app(47).due())
+    }
+
+    @Test
+    fun theLastChoiceReplacesAnEarlierOne() {
+        app(46).save(listOf("lingo", "hours"))
+        app(46).save(listOf("hours"))
+        assertEquals(setOf("hours"), app(47).due())
+        app(46).save(emptyList())
+        assertEquals(emptySet<String>(), app(47).due())
+    }
+
+    @Test
+    fun readsTheSingleAppThatAnOlderVersionSaved() {
+        prefs.values["app"] = "lingo"
+        prefs.values["from_build"] = 46L
+        prefs.values["saved_at"] = clock
+        assertEquals(setOf("lingo"), app(47).due())
+        app(47).done("lingo")
+        assertEquals(emptySet<String>(), app(47).due())
     }
 
     @Test
     fun expires() {
-        app(46).save("lingo")
+        app(46).save(listOf("lingo"))
         clock += ChainedUpdate.MAX_AGE_MS + 1
-        assertNull(app(47).take())
+        assertEquals(emptySet<String>(), app(47).due())
         clock -= ChainedUpdate.MAX_AGE_MS + 1
-        assertNull("cleared when it expired", app(47).take())
+        assertEquals("cleared when it expired", emptySet<String>(), app(47).due())
     }
 }

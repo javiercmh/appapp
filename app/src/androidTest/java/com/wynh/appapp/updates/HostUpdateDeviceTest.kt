@@ -77,19 +77,19 @@ class HostUpdateDeviceTest {
                 controller.validate = { true }
                 it.reviewHostUpdate(release)
             }
-            await("sheet") { shown(R.id.host_update_action) }
-            assertFalse(shown(R.id.host_update_progress_group))
+            await("sheet") { shown(R.id.updates_all) }
+            assertFalse(shown(R.id.updates_progress_group))
 
-            click(R.id.host_update_action)
-            await("failure shown") { shown(R.id.host_update_error) }
+            click(R.id.updates_all)
+            await("failure shown") { shown(R.id.updates_error) }
 
             val cancelled = CountDownLatch(1)
             stream.set { gated(cancelled) }
-            click(R.id.host_update_action)
-            await("progress shown") { shown(R.id.host_update_progress_group) && (controller.state.value as? State.Downloading)?.bytes ?: 0 > 0 }
-            assertFalse(shown(R.id.host_update_error))
-            click(R.id.host_update_cancel)
-            await("cancelled") { shown(R.id.host_update_action) && !shown(R.id.host_update_progress_group) }
+            click(R.id.updates_all)
+            await("progress shown") { shown(R.id.updates_progress_group) && (controller.state.value as? State.Downloading)?.bytes ?: 0 > 0 }
+            assertFalse(shown(R.id.updates_error))
+            click(R.id.updates_cancel)
+            await("cancelled") { shown(R.id.updates_all) && !shown(R.id.updates_progress_group) }
             cancelled.countDown()
             await("nothing kept") { directory.list().orEmpty().isEmpty() }
             assertEquals(State.Idle, controller.state.value)
@@ -97,24 +97,24 @@ class HostUpdateDeviceTest {
             // Closing the sheet does not stop a download, and does not open the installer by itself.
             val finishing = CountDownLatch(1)
             stream.set { gated(finishing) }
-            click(R.id.host_update_action)
-            await("downloading") { shown(R.id.host_update_progress_group) }
+            click(R.id.updates_all)
+            await("downloading") { shown(R.id.updates_progress_group) }
             instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            await("sheet closed") { view(R.id.host_update_action) == null }
+            await("sheet closed") { view(R.id.updates_all) == null }
             finishing.countDown()
             await("ready") { controller.state.value is State.Ready }
             assertEquals(0, installer.hits)
             assertArrayEquals(body, (controller.state.value as State.Ready).apk.readBytes())
 
             scenario.onActivity { it.reviewHostUpdate(release) }
-            await("sheet again") { shown(R.id.host_update_action) }
-            click(R.id.host_update_action)
+            await("sheet again") { shown(R.id.updates_all) }
+            click(R.id.updates_all)
             await("installer opened") { installer.hits == 1 }
 
             // Finishing while the sheet is in front continues to the installer.
             directory.deleteRecursively()
             stream.set { body.inputStream() }
-            click(R.id.host_update_action)
+            click(R.id.updates_all)
             await("installer opened after download") { installer.hits == 2 }
         } finally {
             instrumentation.removeMonitor(installer)

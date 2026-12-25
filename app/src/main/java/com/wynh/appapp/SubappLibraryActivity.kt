@@ -94,28 +94,37 @@ class SubappLibraryActivity : AppCompatActivity() {
             libraryAdapter.notifyItemRangeChanged(1, displayedRecords.size)
         }
     }
-    internal fun reviewUpdates(records: List<SubappRecord>, downloader: com.wynh.appapp.updates.GitHubUpdateDownloader = com.wynh.appapp.updates.GitHubUpdateDownloader(cacheDir),
-                               installUnlessWarned: Boolean = false) {
+    internal fun reviewUpdates(records: List<SubappRecord>, downloader: com.wynh.appapp.updates.GitHubUpdateDownloader = com.wynh.appapp.updates.GitHubUpdateDownloader(cacheDir)) {
         subappUpdateSheet?.dismiss(); subappUpdateSheet = null
-        val offered = records.mapNotNull { record ->
-            if (updateQueue.isActive(record.id)) return@mapNotNull null
-            updateIndicators.available(record)?.let { available ->
-                val metadata = rowMetadata[record.id]
-                com.wynh.appapp.updates.SubappUpdate(record, available, metadata?.name?.takeIf { it.isNotBlank() }, metadata?.icon)
-            }
-        }
+        val offered = offeredUpdates(records)
         subappUpdateSheet = when (offered.size) {
             0 -> { refreshUpdateIndicators(); null }
-            1 -> com.wynh.appapp.updates.SubappUpdateSheet(this, offered.single(), updateQueue, downloader, gone = ::refreshUpdateIndicators,
-                installUnlessWarned = installUnlessWarned).show()
-            else -> com.wynh.appapp.updates.SubappUpdatesSheet(this, offered, updateQueue, downloader, gone = ::refreshUpdateIndicators,
-                review = { reviewUpdates(listOf(it), downloader) }).show()
+            1 -> com.wynh.appapp.updates.SubappUpdateSheet(this, offered.single(), updateQueue, downloader, gone = ::refreshUpdateIndicators).show()
+            else -> updatesSheet(null, { offered }, downloader)
         }
     }
-    internal fun reviewHostUpdate(release: VersionUpdateChecker.Release, checker: VersionUpdateChecker = VersionUpdateChecker()) {
-        hostUpdateSheet?.dismiss()
-        hostUpdateSheet = com.wynh.appapp.updates.HostUpdateSheet(this, release, checker).show()
+    /** App² and every app with an update, behind one button. */
+    internal fun reviewHostUpdate(release: VersionUpdateChecker.Release, checker: VersionUpdateChecker = VersionUpdateChecker(),
+                                  records: () -> List<SubappRecord> = repository::list) {
+        subappUpdateSheet?.dismiss()
+        subappUpdateSheet = updatesSheet(release, find = {
+            updateCheckJob?.join()
+            offeredUpdates(withContext(Dispatchers.IO) { records() })
+        }, checker = checker)
     }
+    private fun offeredUpdates(records: List<SubappRecord>) = records.mapNotNull { record ->
+        if (updateQueue.isActive(record.id)) return@mapNotNull null
+        updateIndicators.available(record)?.let { available ->
+            val metadata = rowMetadata[record.id]
+            com.wynh.appapp.updates.SubappUpdate(record, available, metadata?.name?.takeIf { it.isNotBlank() }, metadata?.icon)
+        }
+    }
+    private fun updatesSheet(
+        host: VersionUpdateChecker.Release?, find: suspend () -> List<com.wynh.appapp.updates.SubappUpdate>,
+        downloader: com.wynh.appapp.updates.GitHubUpdateDownloader = com.wynh.appapp.updates.GitHubUpdateDownloader(cacheDir),
+        autoStart: Set<String> = emptySet(), checker: VersionUpdateChecker = VersionUpdateChecker(),
+    ) = com.wynh.appapp.updates.UpdatesSheet(this, host, find, updateQueue, downloader, gone = ::refreshUpdateIndicators,
+        review = { reviewUpdates(listOf(it), downloader) }, autoStart = autoStart, checker = checker).show()
     private var refreshSettingsPermissions: (() -> Unit)? = null
     private val backups by lazy { ViewModelProvider(this)[SubappBackupController::class.java] }
     private var backupProgress: AlertDialog? = null
@@ -214,7 +223,6 @@ class SubappLibraryActivity : AppCompatActivity() {
     private var updateCheckJob: Job? = null
     private var updateCheckBusy = false
     private var hostUpdateRelease: VersionUpdateChecker.Release? = null
-    private var hostUpdateSheet: BottomSheetDialog? = null
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importApp(uri)
     }
@@ -365,19 +373,19 @@ class SubappLibraryActivity : AppCompatActivity() {
         resumeChainedUpdate()
     }
 
-    /** After "Update both" restarted App², the subapp update follows here when the library opens first. */
+    /** After App² restarted for an update, the apps chosen with it follow here. */
     private fun resumeChainedUpdate() {
-        val id = com.wynh.appapp.updates.ChainedUpdate.of(this).take() ?: return
-        lifecycleScope.launch {
-            val record = withContext(Dispatchers.IO) { repository.list().firstOrNull { it.id == id } } ?: return@launch
-            reviewUpdates(listOf(record), installUnlessWarned = true)
-        }
+        val chained = com.wynh.appapp.updates.ChainedUpdate.of(this)
+        val ids = chained.due().filterNot(updateQueue::isActive).toSet()
+        if (ids.isEmpty() || subappUpdateSheet?.isShowing == true) return
+        subappUpdateSheet = updatesSheet(null, find = {
+            offeredUpdates(withContext(Dispatchers.IO) { repository.list() }.filter { it.id in ids })
+        }, autoStart = ids)
     }
 
     override fun onDestroy() {
         configDialog?.dismiss()
         backupDialog?.dismiss()
-        hostUpdateSheet?.dismiss(); hostUpdateSheet = null
         librarySettingsDialog?.dismiss(); librarySettingsDialog = null
         subappUpdateSheet?.dismiss(); subappUpdateSheet = null
         backupProgress?.dismiss()
@@ -587,7 +595,10 @@ class SubappLibraryActivity : AppCompatActivity() {
                 found.isNotEmpty() -> {
                     val text = resources.getQuantityString(R.plurals.updates_subapps_found, found.size, found.size)
                     Snackbar.make(binding.libraryContent, text, Snackbar.LENGTH_LONG)
-                        .setAction(R.string.updates_snackbar_review) { reviewUpdates(found) }
+                        .setAction(R.string.updates_snackbar_review) {
+                            val host = hostUpdateRelease
+                            if (host != null) reviewHostUpdate(host) else reviewUpdates(found)
+                        }
                         .show()
                 }
                 hostNewer -> Unit
