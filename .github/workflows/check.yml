@@ -34,19 +34,7 @@ jobs:
           # Pull requests still only read it.
           cache-read-only: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev') }}
       - name: Build, test and lint
-        shell: bash
-        run: |
-          # One retry, only when a dependency download was refused or failed. Code, test and lint
-          # failures are never retried.
-          tasks=(-PAPPAPP_DEV_VERSION_CODE=3 :runtime:testDebugUnitTest :runtime:lintDebug :app:testDebugUnitTest :app:compileReleaseKotlin :app:assembleDev :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin)
-          if ./gradlew "${tasks[@]}" 2>&1 | tee gradle-attempt-1.log; then exit 0; fi
-          if grep -Eq 'status code (429|5[0-9][0-9])|Could not (GET|HEAD) .https?://|Connection reset|Read timed out|Connect timed out' gradle-attempt-1.log; then
-            echo "::warning::Dependency download failed (network or rate limit); retrying once in 60 s."
-            sleep 60
-            ./gradlew "${tasks[@]}"
-          else
-            exit 1
-          fi
+        run: scripts/gradle-retry.sh ./gradlew -PAPPAPP_DEV_VERSION_CODE=3 :runtime:testDebugUnitTest :runtime:lintDebug :app:testDebugUnitTest :app:compileReleaseKotlin :app:assembleDev :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin
       - name: Verify shared compatibility and independent Dev APK counter
         run: |
           python3 - <<'PYTHON'
@@ -91,7 +79,7 @@ jobs:
       - name: Build the Starter Demo in both Chimera flavors
         run: |
           sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
-          ./gradlew :chimera-android:assembleGithubDebug :chimera-android:assembleStoreDebug :chimera-android:testGithubDebugUnitTest :chimera-android:testStoreDebugUnitTest
+          scripts/gradle-retry.sh ./gradlew :chimera-android:assembleGithubDebug :chimera-android:assembleStoreDebug :chimera-android:testGithubDebugUnitTest :chimera-android:testStoreDebugUnitTest
           python3 scripts/check-chimera-artifacts.py
       - name: Enable the Android emulator
         run: |
@@ -106,8 +94,8 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.wynh.appapp.parity.StarterParityDeviceTest
-            ./gradlew :chimera-android:connectedGithubDebugAndroidTest :chimera-android:connectedStoreDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.wynh.chimera.parity.StarterParityDeviceTest
+            scripts/gradle-retry.sh ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.wynh.appapp.parity.StarterParityDeviceTest
+            scripts/gradle-retry.sh ./gradlew :chimera-android:connectedGithubDebugAndroidTest :chimera-android:connectedStoreDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.wynh.chimera.parity.StarterParityDeviceTest
       - uses: actions/upload-artifact@v6
         if: failure()
         with:
