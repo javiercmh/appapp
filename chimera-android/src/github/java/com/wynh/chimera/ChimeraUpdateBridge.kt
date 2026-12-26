@@ -27,41 +27,25 @@ internal class ChimeraUpdateBridge(
 ) : SubappUpdateApi {
     private val updates = ChimeraUpdates(activity, record)
 
-    private data class Offer(
-        val token: String, val update: ChimeraUpdates.ContentUpdate, val installedCommit: String,
-        val change: ChimeraUpdates.PublisherChange?, val staged: ChimeraUpdates.StagedContent?,
-    )
+    private data class Offer(val token: String, val review: ChimeraUpdates.ContentReview)
     @Volatile private var offer: Offer? = null
-
-    init {
-        // The reviewed download is only useful to this page: drop it with the activity.
-        activity.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
-            override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) { dropOffer() }
-        })
-    }
-
-    private fun dropOffer() { offer?.staged?.discard(); offer = null }
     private var apkOffer: VersionUpdateChecker.Release? = null
 
     override suspend fun review(): JsonObject {
-        dropOffer()
+        offer = null
         val update = explained { updates.checkContent() } ?: return JsonObject().apply {
             addProperty("status", if (updates.status().linked) "up_to_date" else "not_linked")
             addProperty("version", updates.installedVersion())
         }
         val review = explained { updates.reviewContent(update) }
-        if (activity.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.DESTROYED) {
-            review.staged?.discard()
-            throw CancellationException("Activity destroyed")
-        }
         val token = UUID.randomUUID().toString()
-        offer = Offer(token, update, review.installedCommit, review.publisherChange, review.staged)
+        offer = Offer(token, review)
         return JsonObject().apply {
             addProperty("status", "available")
             addProperty("token", token)
-            addProperty("version", review.pkg.version)
+            addProperty("version", update.pkg.version)
             addProperty("installedVersion", review.installedVersion)
-            addProperty("direction", if (review.pkg.version == review.installedVersion) "same" else "upgrade")
+            addProperty("direction", if (update.pkg.version == review.installedVersion) "same" else "upgrade")
             addProperty("autoCheck", updates.autoCheck)
             add("source", JsonObject().apply {
                 addProperty("owner", update.source.owner)
@@ -71,16 +55,19 @@ internal class ChimeraUpdateBridge(
             })
             // The same fields as App²'s own update review (`identityChange`, `otherRepository`). Allowed, but the page must warn.
             review.publisherChange?.let { change -> identityChange(this, change) }
-            add("files", JsonObject().apply {
-                add("added", strings(review.preview.added))
-                add("changed", strings(review.preview.changed))
-                add("removed", strings(review.preview.removed))
-            })
-            add("editedFiles", strings(review.preview.edited))
+            // Left out when GitHub could not list the files: the page then names no changes.
+            review.preview?.let { preview ->
+                add("files", JsonObject().apply {
+                    add("added", strings(preview.added))
+                    add("changed", strings(preview.changed))
+                    add("removed", strings(preview.removed))
+                })
+            }
+            add("editedFiles", strings(review.edited))
             add("releaseNotes", JsonArray().apply {
-                review.pkg.whatsNew[review.pkg.version]?.let { lines ->
+                update.pkg.whatsNew[update.pkg.version]?.let { lines ->
                     add(JsonObject().apply {
-                        addProperty("version", review.pkg.version)
+                        addProperty("version", update.pkg.version)
                         add("lines", strings(lines))
                     })
                 }
@@ -89,7 +76,7 @@ internal class ChimeraUpdateBridge(
     }
 
     override suspend fun install(token: String, progress: (String, Float?) -> Unit): JsonObject {
-        val selected = offer?.takeIf { it.token == token }
+        val review = offer?.takeIf { it.token == token }?.review
             ?: throw UpdateApiException("expired", "Review the update again.")
         offer = null
         results.remove(record.id)
@@ -97,9 +84,9 @@ internal class ChimeraUpdateBridge(
             try {
                 val outcome = JsonObject().apply {
                     addProperty("updated", true)
-                    addProperty("version", selected.update.version)
+                    addProperty("version", review.update.version)
                 }
-                updates.applyContentAndReload(selected.update, selected.installedCommit, selected.change, selected.staged, progress = { done, total ->
+                updates.applyContentAndReload(review, progress = { done, total ->
                     progress("download", if (total > 0) done.toFloat() / total else null)
                 }, installing = { progress("install", null) }, installed = { results[record.id] = outcome })
                 outcome

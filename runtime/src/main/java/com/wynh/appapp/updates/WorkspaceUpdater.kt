@@ -138,6 +138,12 @@ class WorkspaceUpdater(private val directory: File) {
         return UpdatePlan(UpdatePreview(added, changed, removed, edited, adoption = false), unchanged, reusable)
     }
 
+    /** Managed files whose content is no longer what the last install wrote, or that are gone. */
+    fun edited(): List<String> = installed()?.hashes.orEmpty().filter { (path, hash) ->
+        val file = File(workspace, path)
+        !file.isFile || digest(file) != hash
+    }.keys.toList()
+
     /** Plans from whichever of the stored details can describe the update. */
     fun plan(details: UpdateDetails): UpdatePlan? =
         details.comparison?.let { plan(details.pkg, it, details.source) } ?: details.tree?.let { plan(details.pkg, it, details.source) }

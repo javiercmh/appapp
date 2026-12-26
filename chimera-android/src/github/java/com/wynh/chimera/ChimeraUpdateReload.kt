@@ -11,10 +11,7 @@ import java.util.concurrent.CountDownLatch
  * Blocking; call from a background thread.
  */
 internal fun ChimeraUpdates.applyContentAndReload(
-    update: ChimeraUpdates.ContentUpdate,
-    expectedCommit: String? = null,
-    acceptedChange: ChimeraUpdates.PublisherChange? = null,
-    staged: ChimeraUpdates.StagedContent? = null,
+    review: ChimeraUpdates.ContentReview,
     progress: (done: Int, total: Int) -> Unit = { _, _ -> },
     installing: () -> Unit = {},
     installed: () -> Unit = {},
@@ -22,7 +19,7 @@ internal fun ChimeraUpdates.applyContentAndReload(
     val main = Handler(Looper.getMainLooper())
     var paused = false
     try {
-        applyContent(update, expectedCommit, acceptedChange, staged, progress, installing = {
+        applyContent(review, progress, installing = {
             installing()
             val suspended = CountDownLatch(1)
             main.post { SubappSessionRegistry.pause(appId); suspended.countDown() }

@@ -10,8 +10,12 @@ import com.wynh.appapp.updates.GitHubClient
 import com.wynh.appapp.updates.GitHubSource
 import com.wynh.appapp.updates.GitHubUpdateDownloader
 import com.wynh.appapp.updates.HostUpdateDownloader
+import com.wynh.appapp.updates.InstalledUpdate
+import com.wynh.appapp.updates.UpdatePackage
+import com.wynh.appapp.updates.UpdatePreview
 import com.wynh.appapp.updates.UpdateReviewCopy
 import com.wynh.appapp.updates.VersionUpdateChecker
+import com.wynh.appapp.updates.WorkspaceLocks
 import com.wynh.appapp.updates.WorkspaceUpdater
 import com.wynh.appapp.workspace.SubappRecord
 import com.wynh.appapp.workspace.WorkspaceOperations
@@ -30,7 +34,9 @@ class ChimeraUpdates(
     private val record: SubappRecord,
     private val connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
-    data class ContentUpdate(val source: GitHubSource, val version: String, val commit: String)
+    data class ContentUpdate(val source: GitHubSource, val commit: String, val pkg: UpdatePackage) {
+        val version: String get() = pkg.version
+    }
     data class Found(val content: ContentUpdate?, val app: VersionUpdateChecker.Release?, val failed: Boolean) {
         val any: Boolean get() = content != null || app != null
     }
@@ -126,7 +132,7 @@ class ChimeraUpdates(
             // An installed commit GitHub does not know (a content digest) cannot be compared; versions then decide alone.
             (comparison == 0 && published.commit != installedCommit &&
                 runCatching { checker.compare(source, installedCommit, published.commit).status == "ahead" }.getOrDefault(false))
-        return if (newer) ContentUpdate(source, published.version, published.commit) else null
+        return if (newer) ContentUpdate(source, published.commit, pkg) else null
     }
 
     /** The newest APK of this install's own track in the repository's releases. */
@@ -138,130 +144,88 @@ class ChimeraUpdates(
         return parseApp(text, source, devInstall, installedCode, installedName)
     }
 
-    /** The downloaded content names another publisher ID or repository than the installed one. */
+    /** The new content names another publisher ID or repository than the installed one. */
     data class PublisherChange(val previousAppId: String, val appId: String, val previousSource: GitHubSource, val source: GitHubSource)
 
+    /** What the user is shown before anything of [update] but its manifest is downloaded. */
     data class ContentReview(
+        val update: ContentUpdate,
         val installedCommit: String,
         val installedVersion: String,
-        val pkg: com.wynh.appapp.updates.UpdatePackage,
-        val preview: com.wynh.appapp.updates.UpdatePreview,
+        /** Which files the update adds, changes and removes; null when GitHub could not list the new files. */
+        val preview: UpdatePreview?,
+        /** Managed files the user changed since the last install; the update replaces them. */
+        val edited: List<String>,
         /** Allowed, but the user must be warned before installing. */
-        val publisherChange: PublisherChange? = null,
-        /** The verified download this review looked at; [applyContent] reuses it, and whoever drops the review must [StagedContent.discard] it. */
-        val staged: StagedContent? = null,
-    ) {
-        val publisherChanged: Boolean get() = publisherChange != null
-    }
+        val publisherChange: PublisherChange?,
+        /** Files the workspace already holds with the new content, with their hashes; they are not downloaded. */
+        internal val reusable: Map<String, String>,
+    )
+
+    /** How the publisher of [pkg] differs from the installed one, if it does. */
+    private fun publisherChange(installed: InstalledUpdate, pkg: UpdatePackage): PublisherChange? =
+        publisherChange(installed.appId, installed.source.copy(branch = branch), pkg.appId, pkg.source.copy(branch = branch))
 
     /**
-     * A content download kept on disk between review and install, so the package is fetched once.
-     * It lives in the staging cache until [discard] (idempotent); [applyContent] always discards it.
+     * Describes [update] from its manifest and one listing of the new commit's files. The package is
+     * downloaded only by [applyContent], after the user chose to update; without the listing the
+     * review just cannot name the changed files. Blocking.
      */
-    class StagedContent internal constructor(
-        internal val download: GitHubUpdateDownloader.Download,
-        /** For the next APK's bundle installer; without it that bundle wins at the same version. */
-        internal val commitTime: Long?,
-    ) {
-        internal fun discard() {
-            synchronized(stagingLock) {
-                live.remove(download.directory)
-                download.directory.deleteRecursively()
-            }
-        }
-
-        /** Still on disk with every package file, and exactly [update]'s commit and version. */
-        internal fun matches(update: ContentUpdate): Boolean = synchronized(stagingLock) {
-            val dir = download.directory
-            download.commit == update.commit && download.pkg.version == update.version && dir in live && dir.isDirectory &&
-                (download.pkg.managed + download.pkg.seeds + "manifest.json").all { path ->
-                    runCatching { File(dir, path).isFile }.getOrDefault(false)
-                }
-        }
-    }
-
-    /** Checks the package is the offered version and returns how its publisher differs from the installed one, if it does. */
-    private fun validateIdentity(updater: WorkspaceUpdater, update: ContentUpdate, pkg: com.wynh.appapp.updates.UpdatePackage): PublisherChange? {
+    fun reviewContent(update: ContentUpdate): ContentReview {
+        val updater = WorkspaceUpdater(appDir)
         val installed = requireNotNull(updater.installed()) { "No installed content" }
-        require(pkg.version == update.version) { "The downloaded content is not the offered version." }
-        return publisherChange(installed.appId, installed.source.copy(branch = branch), pkg.appId, pkg.source.copy(branch = branch))
+        require(update.source == installed.source.copy(branch = branch)) { "The update source differs from the installed repository" }
+        val tree = runCatching { GitHubUpdateDownloader(stagingDir, connect).tree(update.source, update.commit, update.pkg) }.getOrNull()
+        return synchronized(WorkspaceLocks.forWorkspace(record.workspaceDir)) {
+            val plan = tree?.let { updater.plan(update.pkg, it, update.source) }
+            ContentReview(
+                update, installed.commit, installed.version, plan?.preview, updater.edited(),
+                publisherChange(installed, update.pkg), plan?.reusable.orEmpty(),
+            )
+        }
     }
 
     private val stagingDir get() = File(context.cacheDir, "chimera-update")
 
     /**
-     * Downloads the package into the staging cache and registers it as live. Staged downloads of
-     * other reviews are kept; leftovers of a crashed process (not registered) are cleared first.
-     */
-    private fun downloadContent(update: ContentUpdate, progress: (Int, Int) -> Unit = { _, _ -> }): StagedContent =
-        synchronized(stagingLock) {
-            GitHubUpdateDownloader.sweepStaged(stagingDir, keep = live)
-            val download = GitHubUpdateDownloader(stagingDir, connect)
-                .download(update.source, HostCompatibility.LEVEL.toLong(), knownCommit = update.commit, progress = progress)
-            live.add(download.directory)
-            StagedContent(download, runCatching { commitTime(update.source, download.commit) }.getOrNull())
-        }
-
-    /** Downloads once and keeps the verified download in [ContentReview.staged]; pass it to [applyContent] or discard it. */
-    fun reviewContent(update: ContentUpdate): ContentReview {
-        val updater = WorkspaceUpdater(appDir)
-        val installed = requireNotNull(updater.installed()) { "No installed content" }
-        require(update.source == installed.source.copy(branch = branch)) { "The update source differs from the installed repository" }
-        val staged = downloadContent(update)
-        try {
-            val download = staged.download
-            val change = validateIdentity(updater, update, download.pkg)
-            return ContentReview(
-                installed.commit, installed.version, download.pkg,
-                updater.preview(download.pkg, download.directory, acceptMismatch = true, source = change?.source ?: update.source),
-                change, staged,
-            )
-        } catch (e: Throwable) {
-            staged.discard()
-            throw e
-        }
-    }
-
-    /**
-     * Applies the pinned content update in place with a recovery snapshot. Blocking. A changed
-     * publisher is installed only when it is exactly the [acceptedChange] the user was warned about;
-     * the new repository is then the one later checks follow. A [staged] download from [reviewContent]
-     * is reused when it is still intact and is that exact update, otherwise the package is downloaded
-     * once here. Either way the staged download is discarded before this returns.
+     * Downloads the reviewed content and applies it in place with a recovery snapshot. Blocking. The
+     * caller must have warned the user about [ContentReview.publisherChange], if there is one; the new
+     * repository is then the one later checks follow. The download is deleted before this returns.
      */
     fun applyContent(
-        update: ContentUpdate,
-        expectedCommit: String? = null,
-        acceptedChange: PublisherChange? = null,
-        staged: StagedContent? = null,
+        review: ContentReview,
         progress: (done: Int, total: Int) -> Unit = { _, _ -> },
         installing: () -> Unit = {},
         installed: () -> Unit = {}
-    ) {
+    ) = synchronized(stagingLock) {
+        val update = review.update
         val updater = WorkspaceUpdater(appDir)
         val before = requireNotNull(updater.installed()) { "No installed content" }
         require(update.source == before.source.copy(branch = branch)) { "The update source differs from the installed repository" }
-        var kept: StagedContent? = staged
+        // The lock is held until the install ends, so whatever is staged now was left by a crashed process.
+        GitHubUpdateDownloader.sweepStaged(stagingDir)
+        val download = GitHubUpdateDownloader(stagingDir, connect).download(
+            update.source, HostCompatibility.LEVEL.toLong(), knownCommit = update.commit,
+            reuse = { path, target -> review.reusable[path]?.let { updater.copyIfUnchanged(path, it, target) } ?: false },
+            progress = progress,
+        )
         try {
-            val usable = staged?.takeIf { it.matches(update) }
-            if (usable == null) staged?.discard()
-            val ready = usable ?: downloadContent(update, progress)
-            kept = ready
-            val download = ready.download
-            progress(1, 1)
+            // For the next APK's bundle installer; without it that bundle wins at the same version.
+            val commitTime = runCatching { commitTime(update.source, download.commit) }.getOrNull()
             WorkspaceOperations.run(record.workspaceDir, replacement = true) {
                 val current = requireNotNull(updater.installed())
-                require(current.commit == (expectedCommit ?: before.commit)) { "The installed app changed. Review the update again." }
-                val change = validateIdentity(updater, update, download.pkg)
-                require(change == null || change == acceptedChange) { "The publisher changed. Review the update again." }
+                require(current.commit == review.installedCommit) { "The installed app changed. Review the update again." }
+                require(download.pkg == update.pkg) { "The downloaded content is not the offered version." }
+                val change = publisherChange(current, download.pkg)
+                require(change == review.publisherChange) { "The publisher changed. Review the update again." }
                 require((UpdateReviewCopy.compareVersions(download.pkg.version, current.version) ?: -1) >= 0) { "The update is older than the installed app." }
                 installing()
                 updater.install(download.pkg, download.directory, download.commit, HostCompatibility.LEVEL.toLong(), acceptMismatch = true, source = change?.source ?: update.source)
-                ready.commitTime?.let { runCatching { ContentUpdateRecord.write(appDir, download.commit, it) } }
+                commitTime?.let { runCatching { ContentUpdateRecord.write(appDir, download.commit, it) } }
                 installed()
             }
         } finally {
-            kept?.discard()
+            download.directory.deleteRecursively()
         }
         prefs.edit().remove(KEY_FOUND_CONTENT).apply()
     }
@@ -329,9 +293,8 @@ class ChimeraUpdates(
             return edit.putLong(KEY_FOUND_BUILD, build)
         }
 
-        /** Guards the staging cache; [live] holds the directories of staged downloads that are still owned. */
+        /** Held while a content update downloads and installs, so only one uses the staging cache. */
         private val stagingLock = Any()
-        private val live = mutableSetOf<File>()
 
         /**
          * Bundles whose subapp declares no `app2Update` get this placeholder source from the chimera CLI

@@ -95,6 +95,11 @@ A `vX.Y.Z` tag publishes the GitHub APK and store AAB as release assets. A
 `chimera-dev-N` tag publishes the Dev APK as a prerelease. The GitHub variant reviews
 content updates in the subapp when it uses the update bridge. The native update sheet
 is available as a fallback. Content updates follow the installed repository and track.
+A check downloads no package files: it reads the branch's newest commit, that commit's
+`manifest.json`, the release feed and, when there is an update to review, GitHub's listing of
+the commit's files. The content is downloaded only after the user taps Update, without
+the files the workspace already holds. If the listing fails, the review leaves out `files` and
+the install downloads everything.
 A changed publisher ID or repository is allowed but never silent: the review reports it
 as `identityChange` (and `otherRepository`), the update sheet asks for confirmation, and
 after the install later checks follow the new source. A new APK installs its bundled files

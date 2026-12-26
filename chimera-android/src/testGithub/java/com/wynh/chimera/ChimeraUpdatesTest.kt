@@ -112,30 +112,36 @@ class ChimeraUpdatesTest {
         assertEquals("bundle 1.3.0", File(dir, "index.html").readText())
     }
 
-    // Review then install fetches the content once; a missing staged copy falls back to one download.
+    // A review reads only the file listing; the content is downloaded by the install, without files already present.
 
     private val newCommit = "d".repeat(40)
 
     private fun contentManifest(version: String) =
-        """{"name":"Test App","version":"$version","app2Update":{"appId":"com.example.test","minimumHostVersionCode":1,"github":{"owner":"owner","repository":"repo","branch":"main"},"managedFiles":["index.html","manifest.json"],"seedFiles":[]}}"""
+        """{"name":"Test App","version":"$version","app2Update":{"appId":"com.example.test","minimumHostVersionCode":1,"github":{"owner":"owner","repository":"repo","branch":"main"},"managedFiles":["index.html","manifest.json","same.js"],"seedFiles":[]}}"""
 
-    private class Response(url: java.net.URL, val body: ByteArray) : java.net.HttpURLConnection(url) {
+    private fun tree(vararg files: Pair<String, String>): String = files.joinToString(",", """{"truncated":false,"tree":[""", "]}") { (path, content) ->
+        val file = temp.newFile().also { it.writeText(content) }
+        """{"path":"$path","type":"blob","mode":"100644","sha":"${com.wynh.appapp.updates.gitBlobId(file)}"}"""
+    }
+
+    private class Response(url: java.net.URL, val body: ByteArray?) : java.net.HttpURLConnection(url) {
         override fun connect() {}
         override fun disconnect() {}
         override fun usingProxy() = false
-        override fun getResponseCode() = 200
-        override fun getInputStream() = body.inputStream()
+        override fun getResponseCode() = if (body == null) 403 else 200
+        override fun getInputStream() = body!!.inputStream()
     }
 
     private class Fixture(val updates: ChimeraUpdates, val requests: MutableList<String>, val workspace: File, val cache: File)
 
-    private fun fixture(): Fixture {
+    private fun fixture(listing: Boolean = true): Fixture {
         val files = temp.newFolder("files"); val cache = temp.newFolder("cache")
         val record = com.wynh.appapp.workspace.SubappRecord("app1", File(files, "subapps/app1"))
         File(record.workspaceDir, "index.html").also { it.parentFile.mkdirs() }.writeText("old")
+        File(record.workspaceDir, "same.js").writeText("same")
         File(record.workspaceDir, "manifest.json").writeText(contentManifest("1.0.0"))
         val staging = temp.newFolder("staging-source").also {
-            File(it, "index.html").writeText("old"); File(it, "manifest.json").writeText(contentManifest("1.0.0"))
+            File(it, "index.html").writeText("old"); File(it, "same.js").writeText("same"); File(it, "manifest.json").writeText(contentManifest("1.0.0"))
         }
         WorkspaceUpdater(record.directory).install(
             com.wynh.appapp.updates.UpdatePackage.parse(contentManifest("1.0.0")), staging, "1".repeat(40), 1, acceptMismatch = true)
@@ -148,25 +154,77 @@ class ChimeraUpdatesTest {
         }
         val updates = ChimeraUpdates(context, record) { url ->
             synchronized(requests) { requests.add(url.toString()) }
-            Response(url, if (url.path.endsWith("manifest.json")) contentManifest("1.1.0").toByteArray() else "new".toByteArray())
+            Response(url, when {
+                "/git/trees/" in url.path -> if (!listing) null else
+                    tree("index.html" to "new", "same.js" to "same", "manifest.json" to contentManifest("1.1.0")).toByteArray()
+                url.path.endsWith("manifest.json") -> contentManifest("1.1.0").toByteArray()
+                url.path.endsWith("same.js") -> "same".toByteArray()
+                else -> "new".toByteArray()
+            })
         }
         return Fixture(updates, requests, record.workspaceDir, File(cache, "chimera-update"))
     }
 
-    private val update get() = ChimeraUpdates.ContentUpdate(source, "1.1.0", newCommit)
+    private val update get() = ChimeraUpdates.ContentUpdate(source, newCommit, com.wynh.appapp.updates.UpdatePackage.parse(contentManifest("1.1.0")))
 
     private fun leftovers(cache: File) = cache.listFiles()?.size ?: 0
 
+    private fun Fixture.downloads() = requests.filter { "raw.githubusercontent.com" in it }.map { it.substringAfterLast('/') }.sorted()
+
     @Test
-    fun reviewThenInstallDownloadsTheContentOnce() {
+    fun aReviewDownloadsNothingAndTheInstallOnlyWhatChanged() {
         val f = fixture()
         val review = f.updates.reviewContent(update)
-        val reviewRequests = f.requests.size
-        assertTrue(reviewRequests > 0)
-        assertEquals(1, leftovers(f.cache))
-        f.updates.applyContent(update, expectedCommit = review.installedCommit, staged = review.staged)
-        assertEquals(reviewRequests, f.requests.size)
+        assertEquals(1, f.requests.size)
+        assertEquals(emptyList<String>(), f.downloads())
+        assertEquals(0, leftovers(f.cache))
+        assertEquals(listOf("index.html", "manifest.json"), review.preview!!.changed.sorted())
+        assertEquals("old", File(f.workspace, "index.html").readText())
+        f.updates.applyContent(review)
+        assertEquals(listOf("index.html", "manifest.json"), f.downloads())
         assertEquals("new", File(f.workspace, "index.html").readText())
+        assertEquals("same", File(f.workspace, "same.js").readText())
+        assertEquals(0, leftovers(f.cache))
+    }
+
+    @Test
+    fun withoutAFileListingTheReviewStillDownloadsNothing() {
+        val f = fixture(listing = false)
+        File(f.workspace, "same.js").writeText("edited")
+        val review = f.updates.reviewContent(update)
+        assertNull(review.preview)
+        assertEquals(listOf("same.js"), review.edited)
+        assertEquals(emptyList<String>(), f.downloads())
+        f.updates.applyContent(review)
+        assertEquals(listOf("index.html", "manifest.json", "same.js"), f.downloads())
+        assertEquals("new", File(f.workspace, "index.html").readText())
+        assertEquals("same", File(f.workspace, "same.js").readText())
+    }
+
+    @Test
+    fun aFileEditedAfterTheReviewIsDownloadedInsteadOfReused() {
+        val f = fixture()
+        val review = f.updates.reviewContent(update)
+        File(f.workspace, "same.js").writeText("edited")
+        f.updates.applyContent(review)
+        assertEquals("same", File(f.workspace, "same.js").readText())
+    }
+
+    @Test
+    fun aReviewOfAnotherInstalledCommitIsRefused() {
+        val f = fixture()
+        val review = f.updates.reviewContent(update)
+        f.updates.applyContent(review)
+        assertTrue(runCatching { f.updates.applyContent(review) }.isFailure)
+        assertEquals("new", File(f.workspace, "index.html").readText())
+        assertEquals(0, leftovers(f.cache))
+    }
+
+    @Test
+    fun anInstallClearsCrashLeftovers() {
+        val f = fixture()
+        File(f.cache, "update-crashed").also { it.mkdirs(); File(it, "x").writeText("x") }
+        f.updates.applyContent(f.updates.reviewContent(update))
         assertEquals(0, leftovers(f.cache))
     }
 
@@ -199,28 +257,6 @@ class ChimeraUpdatesTest {
         assertEquals("repository_not_found", code(IllegalStateException("GitHub request failed (404)")))
         assertEquals("offline", code(java.net.UnknownHostException("api.github.com")))
         assertEquals("failed", code(IllegalStateException("anything else")))
-    }
-
-    @Test
-    fun missingStagedFilesFallBackToOneDownload() {
-        val f = fixture()
-        val review = f.updates.reviewContent(update)
-        val reviewRequests = f.requests.size
-        review.staged!!.download.directory.deleteRecursively()
-        f.updates.applyContent(update, expectedCommit = review.installedCommit, staged = review.staged)
-        assertEquals(reviewRequests * 2, f.requests.size)
-        assertEquals("new", File(f.workspace, "index.html").readText())
-        assertEquals(0, leftovers(f.cache))
-    }
-
-    @Test
-    fun anAbandonedReviewLeavesNothingAndANewReviewClearsCrashLeftovers() {
-        val f = fixture()
-        f.updates.reviewContent(update).staged!!.discard()
-        assertEquals(0, leftovers(f.cache))
-        File(f.cache, "update-crashed").also { it.mkdirs(); File(it, "x").writeText("x") }
-        f.updates.reviewContent(update).staged!!.discard()
-        assertEquals(0, leftovers(f.cache))
     }
 
     private object MemoryPrefs : android.content.SharedPreferences {

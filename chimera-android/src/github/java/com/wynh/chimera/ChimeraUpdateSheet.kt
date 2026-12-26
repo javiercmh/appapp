@@ -55,8 +55,6 @@ class ChimeraUpdateSheet(
     private var app: CheckBox? = null
     private var busy = false
     private var closed = false
-    /** The download of a review waiting for the publisher confirmation; discarded when the user declines or the sheet closes. */
-    private var waiting: ChimeraUpdates.StagedContent? = null
 
     /** The launcher label: "LingoMage" or, for the Dev app, "LingoMage Dev". */
     private val label: String by lazy {
@@ -69,7 +67,7 @@ class ChimeraUpdateSheet(
             setContentView(view)
             behavior.state = BottomSheetBehavior.STATE_EXPANDED
             behavior.skipCollapsed = true
-            setOnDismissListener { closed = true; waiting?.discard(); waiting = null; onClosed() }
+            setOnDismissListener { closed = true; onClosed() }
         }
         bind()
         dialog.show()
@@ -207,8 +205,8 @@ class ChimeraUpdateSheet(
         return box
     }
 
-    /** [accepted] is the publisher change the user has just been warned about and agreed to. */
-    private fun install(accepted: ChimeraUpdates.PublisherChange? = null, reviewed: ChimeraUpdates.StagedContent? = null) {
+    /** [confirmed] is the review whose publisher change the user has just been warned about and agreed to. */
+    private fun install(confirmed: ChimeraUpdates.ContentReview? = null) {
         val result = found ?: return
         val wantContent = content?.isChecked == true && result.content != null
         val wantApp = app?.isChecked == true && result.app != null
@@ -218,29 +216,30 @@ class ChimeraUpdateSheet(
         dialog.setCancelable(false)
         thread(name = "chimera-update") {
             // A changed publisher is allowed, but only after the user has seen a warning and confirmed.
-            // The review's download is kept and installed, so the content is fetched once.
-            var staged = reviewed
-            if (wantContent && accepted == null) {
-                val review = runCatching { updates.reviewContent(result.content!!) }
-                review.onFailure { main.post { if (!closed) { setBusy(false); stateText(activity.getString(R.string.updates_install_failed), R.color.error) } } }
-                val reviewResult = review.getOrNull() ?: return@thread
-                val change = reviewResult.publisherChange
-                staged = reviewResult.staged
+            var review = confirmed
+            if (wantContent && review == null) {
+                val reviewed = runCatching { updates.reviewContent(result.content!!) }.getOrElse {
+                    main.post { if (!closed) { setBusy(false); stateText(activity.getString(R.string.updates_install_failed), R.color.error) } }
+                    return@thread
+                }
+                val change = reviewed.publisherChange
                 if (change != null) {
                     main.post {
-                        if (closed) { staged?.discard(); return@post }
+                        if (closed) return@post
                         setBusy(false)
-                        waiting = staged
-                        confirmPublisher(change, onConfirm = { waiting = null; install(change, staged) }, onDecline = { staged?.discard(); waiting = null })
+                        confirmPublisher(change) { install(reviewed) }
                     }
                     return@thread
                 }
+                review = reviewed
             }
             val problem = runCatching {
                 if (wantContent) {
                     main.post { stateText(activity.getString(R.string.updates_installing_content, appName)) }
-                    updates.applyContentAndReload(result.content!!, acceptedChange = accepted, staged = staged)
-                } else staged?.discard()
+                    updates.applyContentAndReload(review!!, progress = { done, total ->
+                        main.post { progress.isIndeterminate = done >= total; progress.max = total; progress.progress = done }
+                    })
+                }
                 var apk: File? = null
                 if (wantApp) {
                     main.post { stateText(activity.getString(R.string.updates_downloading_app)); progress.isIndeterminate = false; progress.max = 100 }
@@ -265,18 +264,16 @@ class ChimeraUpdateSheet(
         }
     }
 
-    private fun confirmPublisher(change: ChimeraUpdates.PublisherChange, onConfirm: () -> Unit, onDecline: () -> Unit) {
+    private fun confirmPublisher(change: ChimeraUpdates.PublisherChange, onConfirm: () -> Unit) {
         val lines = buildList {
             if (change.previousAppId != change.appId) add(activity.getString(R.string.updates_publisher_id, change.previousAppId, change.appId))
             if (change.previousSource != change.source) add(activity.getString(R.string.updates_publisher_source, change.previousSource.display, change.source.display))
         }
-        var confirmed = false
         AlertDialog.Builder(activity)
             .setTitle(R.string.updates_publisher_title)
             .setMessage(activity.getString(R.string.updates_publisher_message, lines.joinToString("\n")))
-            .setPositiveButton(R.string.updates_publisher_install) { _, _ -> confirmed = true; onConfirm() }
+            .setPositiveButton(R.string.updates_publisher_install) { _, _ -> onConfirm() }
             .setNegativeButton(android.R.string.cancel, null)
-            .setOnDismissListener { if (!confirmed) onDecline() }
             .show()
     }
 
