@@ -67,6 +67,30 @@ and store distribution. Use the existing signing identity for an already release
 Every package carries a JSON receipt alongside the artifact with both commit SHAs and
 the artifact SHA-256. Use `--output` to choose a destination.
 
+## Test a real update
+
+Run this on the emulator after changing the updater. It updates a disposable app from an older
+release to the subapp's current `main`, over the real GitHub repository. LingoMage is the example;
+any subapp with a `chimera.json` works.
+
+1. Clone the subapp into a temporary folder at an older release tag, and give it its own application
+   ID so it cannot touch an installed app. Do not end the ID in `.dev`: that selects the Dev track.
+   ```sh
+   git clone ../lingomage "$TMP/lingomage" && git -C "$TMP/lingomage" checkout v1.16.0
+   sed -i '' 's/"com.wynh.lingomage"/"com.wynh.lingomage.updtest"/' "$TMP/lingomage/chimera.json"
+   ```
+2. Build it with this checkout and install the debug APK:
+   ```sh
+   ./chimera/chimera build "$TMP/lingomage" --platform android --flavor github --output "$TMP/out"
+   adb -s <serial> install -t "$TMP"/out/*/*-github.apk
+   ```
+3. Open the app and check for updates. The sheet must offer the new version while
+   `adb -s <serial> shell run-as com.wynh.lingomage.updtest ls cache/chimera-update` finds no download.
+4. Tap Update. The page reloads, `version` in `files/subapps/<id>/workspace/manifest.json` is the
+   new one and `cache/chimera-update` is empty.
+5. Uninstall the test app and delete the temporary folder. It has updated itself and holds the
+   updater it was built with, so build a new one for the next test.
+
 ## Release from a subapp repository
 
 Call [the reusable release workflow](../.github/workflows/chimera.yml) from a tag workflow
