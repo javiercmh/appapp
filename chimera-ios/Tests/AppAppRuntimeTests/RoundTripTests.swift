@@ -9,8 +9,8 @@ import Testing
 /// the Starter Demo UI and a binary photo through the bridge, and exports the result for Android.
 @MainActor
 @Suite struct RoundTripTests {
-    static let input = ProcessInfo.processInfo.environment["APP2_ROUNDTRIP_IN"]
-    static let output = ProcessInfo.processInfo.environment["APP2_ROUNDTRIP_OUT"]
+    nonisolated static let input = ProcessInfo.processInfo.environment["APP2_ROUNDTRIP_IN"]
+    nonisolated static let output = ProcessInfo.processInfo.environment["APP2_ROUNDTRIP_OUT"]
 
     @Test(.enabled(if: input != nil && output != nil))
     func androidPackageRunsAndExportsBack() async throws {

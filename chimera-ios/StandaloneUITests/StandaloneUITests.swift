@@ -2,8 +2,7 @@ import XCTest
 
 final class StandaloneUITests: XCTestCase {
     func testDirectLaunchAndSettings() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launchEnglishApp()
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["app_card"].exists)
@@ -12,8 +11,13 @@ final class StandaloneUITests: XCTestCase {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "HostConfig", withExtension: "json"))
         let config = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
         try XCTSkipUnless(config?["appId"] as? String == "com.wynh.lingomage")
-        web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Profile'")).firstMatch.tap()
-        web.buttons["Settings"].tap()
+        dismissOnboardingIfNeeded(in: web)
+        let profile = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Profile'")).firstMatch
+        XCTAssertTrue(profile.waitForExistence(timeout: 12))
+        profile.tap()
+        let settings = web.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        settings.tap()
         let page = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'AI services and models'")).firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 8))
         page.tap()
@@ -33,13 +37,13 @@ final class StandaloneUITests: XCTestCase {
     }
 
     func testLingoMageImportEntryAndLibrary() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launchEnglishApp()
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 20))
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "HostConfig", withExtension: "json"))
         let config = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
         try XCTSkipUnless(config?["appId"] as? String == "com.wynh.lingomage")
+        dismissOnboardingIfNeeded(in: web)
         // Importing starts on Create, the first screen; Library is its own tab.
         XCTAssertTrue(importEntry(in: web).waitForExistence(timeout: 12))
         let library = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Library'")).firstMatch
@@ -57,11 +61,10 @@ final class StandaloneUITests: XCTestCase {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "HostConfig", withExtension: "json"))
         let config = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
         try XCTSkipUnless(config?["appId"] as? String == "com.wynh.lingomage")
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        let app = launchEnglishApp()
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 20))
+        dismissOnboardingIfNeeded(in: web)
         let importStory = importEntry(in: web)
         XCTAssertTrue(importStory.waitForExistence(timeout: 12))
         importStory.tap()
@@ -81,6 +84,39 @@ final class StandaloneUITests: XCTestCase {
         let text = web.textViews.firstMatch.value as? String ?? ""
         XCTAssertEqual(text, "Es war einmal ein kleiner Fuchs, der im Wald wohnte. Jeden Morgen ging er zum Fluss.\n\n"
             + "Eines Tages sah er dort einen alten Bären, der traurig am Ufer saß.")
+    }
+
+    private func launchEnglishApp() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        return app
+    }
+
+    private func dismissOnboardingIfNeeded(in web: XCUIElement) {
+        let languageTitle = web.staticTexts["Choose the app language"].firstMatch
+        let skip = web.buttons["Skip tutorial"].firstMatch
+        let profile = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Profile'")).firstMatch
+
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline {
+            if languageTitle.exists {
+                let next = web.buttons["Continue"].firstMatch
+                if next.waitForExistence(timeout: 5) { next.tap() }
+                if skip.waitForExistence(timeout: 8) { skip.tap() }
+                _ = profile.waitForExistence(timeout: 8)
+                return
+            }
+            if skip.exists {
+                skip.tap()
+                _ = profile.waitForExistence(timeout: 8)
+                return
+            }
+            if profile.exists {
+                return
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
     }
 
     private func importEntry(in web: XCUIElement) -> XCUIElement {
