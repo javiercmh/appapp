@@ -120,6 +120,6 @@ final class StandaloneUITests: XCTestCase {
     }
 
     private func importEntry(in web: XCUIElement) -> XCUIElement {
-        web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Import a story'")).firstMatch
+        web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Import'")).firstMatch
     }
 }
