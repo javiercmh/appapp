@@ -69,7 +69,7 @@ HTTPS Chat Completions endpoints use device-only Keychain credentials. The host 
 endpoint’s model list to verify the chosen connection. Adding a service is the user's
 consent to send it content, so there is no separate prompt; turning the service off or removing
 it withdraws that consent and stops its unfinished requests. The host adds no request rate limit.
-ChatGPT sign-in is unavailable. Requests
+ChatGPT sign-in is available. Requests
 return complete responses. Background time is limited. The active process retains an expiration
 error for a resumed page. Process termination discards the native request ledger.
 
@@ -88,8 +88,8 @@ and returns raw lines with confidences and top-left boxes; joining them is the s
 - With authorized test accounts, verify provider connection, removing and turning off a service, generation,
   cancellation, network loss and foreground recovery. Test free and paid limits separately.
 - Review vocabulary licensing before distribution. The current LingoMage repository documents
-  non-commercial datasets. Review the [privacy draft](https://github.com/javiercmh/lingomage/blob/dev/docs/product/ios-privacy-draft.md) against the final
-  providers, supply publisher contact details and publish an approved policy before submission.
+  non-commercial datasets. Review the [privacy policy](https://github.com/javiercmh/lingomage/blob/main/PRIVACY.md) against the final
+  providers and check that it is published before submission.
 - Confirm the bundle ID and team, install signing credentials, and use a unique build number.
   From the App² repository root, with CHIMERA_IOS_DEVELOPMENT_TEAM set, run the following command.
 

@@ -20,6 +20,8 @@ config = json.loads((app / "HostConfig.json").read_text())
 info = plistlib.loads((app / "Info.plist").read_bytes())
 assert info["CFBundleIdentifier"] == config["appId"] == "com.wynh.lingomage"
 assert info["CFBundleDisplayName"] == config["name"]
+# A file input offers Take Photo; iOS ends an app that opens the camera without this text.
+assert info["NSCameraUsageDescription"]
 assert (app / "PrivacyInfo.xcprivacy").is_file()
 assert (app / "Assets.car").is_file()
 payload = app / "SubappPayload"
