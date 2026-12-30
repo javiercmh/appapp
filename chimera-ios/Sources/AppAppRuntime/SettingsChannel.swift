@@ -8,6 +8,7 @@ public protocol SettingsHost: AnyObject {
     var activeProvider: String { get }
     var aiActive: Bool { get }
     var notificationsAllowed: Bool { get }
+    /// "dark", "light", or "system" when the page follows the phone.
     func themeChanged(_ theme: String)
     /// Opens the system's notification settings; `returned` runs when the app is active again.
     func openNotificationSettings(returned: @escaping () -> Void) -> Bool
@@ -37,7 +38,9 @@ public final class SettingsChannel: RuntimeChannel {
         let id = request.id
         func value(_ value: Any) { reply(ChannelMessages.value(id, value)) }
         func fail(_ code: String, _ text: String) { reply(ChannelMessages.error(id, ChannelError(code, text))) }
-        if let theme = request.options["theme"] as? String, ["dark", "light"].contains(theme) { host.themeChanged(theme) }
+        if let theme = request.options["theme"] as? String, ["dark", "light"].contains(theme) {
+            host.themeChanged(request.options["followSystem"] as? Bool == true ? "system" : theme)
+        }
         let permissions: [String: Any] = ["notifications": host.notificationsAllowed, "exactAlarms": true]
         switch request.action {
         case "theme":

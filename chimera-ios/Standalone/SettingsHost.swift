@@ -24,7 +24,7 @@ final class StandaloneSettingsHost: NSObject, SettingsHost, UIDocumentPickerDele
     var activeProvider: String { model.settings.aiExposure }
     var aiActive: Bool { model.ai.requests.values.contains { $0.appId == record.id && !$0.done } }
     var notificationsAllowed: Bool { model.notifications.systemAuthorized }
-    func themeChanged(_ theme: String) { model.dialogScheme = theme == "light" ? .light : .dark }
+    func themeChanged(_ theme: String) { model.pageTheme = theme }
 
     func openNotificationSettings(returned: @escaping () -> Void) -> Bool {
         Task { @MainActor in

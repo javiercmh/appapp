@@ -15,7 +15,11 @@ struct StandaloneConfig: Decodable {
 final class AppModel: ObservableObject {
     @Published private(set) var record: SubappRecord?
     @Published private(set) var launchError: String?
-    @Published var dialogScheme: ColorScheme?
+    /// The page's last theme, kept so the next launch starts in it before the page loads. "system" follows the phone.
+    @Published var pageTheme = UserDefaults.standard.string(forKey: "pageTheme") {
+        didSet { if pageTheme != oldValue { UserDefaults.standard.set(pageTheme, forKey: "pageTheme") } }
+    }
+    var dialogScheme: ColorScheme? { pageTheme == "light" ? .light : pageTheme == "dark" ? .dark : nil }
     let root: URL
     let settings: HostSettings
     let notifications: NotificationService
@@ -129,6 +133,7 @@ struct StandaloneApp: App {
                     ProgressView("Opening \(model.name)…")
                 }
             }
+            .preferredColorScheme(model.dialogScheme)
             .task { await model.open() }
             .onChange(of: phase) { _, value in
                 if value == .active { model.notifications.refreshAuthorization() }
@@ -144,7 +149,6 @@ private struct StandaloneScreen: View {
     var body: some View {
         StandaloneRuntime(record: record, model: model)
             .ignoresSafeArea(.container, edges: .all)
-            .preferredColorScheme(model.dialogScheme)
     }
 }
 

@@ -44,7 +44,8 @@ private final class FakeSettingsHost: SettingsHost {
     var notificationsAllowed = true
     var exported: Data?
     var toChoose: Data?
-    func themeChanged(_ theme: String) {}
+    var themes: [String] = []
+    func themeChanged(_ theme: String) { themes.append(theme) }
     func openNotificationSettings(returned: @escaping () -> Void) -> Bool { true }
     func exportBackup(_ data: Data, completion: @escaping (Result<String?, Error>) -> Void) -> Bool {
         exported = data
@@ -121,6 +122,11 @@ private final class FakeSettingsHost: SettingsHost {
         func code(_ action: String, _ options: [String: Any] = [:]) async -> String? { (await call(action, options)["error"] as? [String: Any])?["code"] as? String }
 
         #expect(await value("status")["dataBackup"] as? Bool == true)
+        _ = await value("theme", ["theme": "light"])
+        _ = await value("theme", ["theme": "dark", "followSystem": false])
+        _ = await value("theme", ["theme": "dark", "followSystem": true])
+        _ = await value("theme", ["theme": "sepia"])
+        #expect(host.themes == ["light", "dark", "system"])
         #expect(await code("provider") == "unavailable")
         #expect(await code("backup") == "unavailable")
         #expect(await value("exportData")["saved"] as? Bool == true)
