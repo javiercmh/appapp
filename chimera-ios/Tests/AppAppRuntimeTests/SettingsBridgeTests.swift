@@ -33,7 +33,7 @@ private final class StoredProvider: AIProvider {
     init(_ id: String, _ store: MemoryStore) { self.id = id; name = id; self.store = store }
     var connected: Bool { (id == "custom" ? store.customKey : store.openRouterKey) != nil }
     func models() async throws -> [AIModel] { ["a", "b"].map { AIModel(id: $0, name: $0, reasoningLevels: []) } }
-    func generate(model: String, instructions: String, input: String, effort: String?) async throws -> String { "ok" }
+    func generate(model: String, instructions: String, input: String, effort: String?, images: [AIImage]) async throws -> String { "ok" }
 }
 
 @MainActor

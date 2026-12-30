@@ -37,6 +37,7 @@ final class RuntimeController: UIViewController, RuntimeHost {
         #endif
         let session = RuntimeSession(record: record, notifications: model.notifications,
                                      storageDirectory: model.root, channels: channels)
+        session.bridge.readClipboard = { UIPasteboard.general.string }
         session.host = self
         #if CHIMERA_STANDALONE
         // A shortcut tapped while the page reloads waits for the new document.

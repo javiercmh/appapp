@@ -27,7 +27,9 @@ public final class StorageBridge: @unchecked Sendable {
     weak var notifications: NotificationHost?
     let log: (String) -> Void
     public var onSelectionMenuSuppressed: ((Bool) -> Void)?
+    public var readClipboard: (() -> String?)?
     public var storageDirectory: URL
+    public static let maxClipboardChars = 1_000_000
 
     private let policy: StandaloneWorkspace.Policy?
     private var workspaceVersion: Int64
@@ -93,6 +95,7 @@ public final class StorageBridge: @unchecked Sendable {
             "requestExactNotificationPermission": m { _, _ in true },
             "openExactAlarmSettings": m { _, _ in true },
             "cancelNotification": m(i) { $0.cancelDelivered($1[0] as! Int32) },
+            "readClipboardText": m { b, _ in b.readClipboardText() },
         ]
     }()
 
@@ -216,6 +219,13 @@ public final class StorageBridge: @unchecked Sendable {
         guard let callback = onSelectionMenuSuppressed else { return false }
         callback(suppressed)
         return true
+    }
+
+    func readClipboardText() -> String {
+        guard let reader = readClipboard else { return "{\"error\":\"unavailable\"}" }
+        let text = reader() ?? ""
+        if text.utf16.count > Self.maxClipboardChars { return "{\"error\":\"too_large\"}" }
+        return JSON.string(["text": text]) ?? "{\"text\":\"\"}"
     }
 
     func showNotification(_ title: String, _ message: String) -> Bool {

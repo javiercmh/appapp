@@ -39,8 +39,13 @@ final class AppModel: ObservableObject {
         settings = HostSettings(file: root.appendingPathComponent("settings.json"))
         notifications = NotificationService()
         aiCredentials = KeychainCredentials(settings: settings)
-        ai = AIEngine(credentials: aiCredentials, providers: [OpenRouterProvider(credentials: aiCredentials),
-                                                              CustomEndpointProvider(credentials: aiCredentials)])
+        ai = AIEngine(credentials: aiCredentials, providers: [
+            ChatGPTProvider(store: aiCredentials),
+            OpenRouterProvider(credentials: aiCredentials),
+            GeminiProvider(credentials: aiCredentials),
+            ClaudeProvider(credentials: aiCredentials),
+            CustomEndpointProvider(credentials: aiCredentials),
+        ])
         ai.onFinished = { id, _ in NotificationCenter.default.post(name: .aiFinished, object: nil, userInfo: ["id": id]) }
         notifications.displayName = { [weak self] id in self?.items.first { $0.id == id }?.metadata.name ?? "This app" }
         notifications.onOpen = { [weak self] id in self?.open(id: id) }

@@ -1,5 +1,6 @@
 import AppAppCore
 import AppAppRuntime
+import SafariServices
 import Security
 import SwiftUI
 import UIKit
@@ -15,6 +16,18 @@ final class KeychainCredentials: AICredentials {
     var disabledProviders: Set<String> { settings.disabledAIProviders }
     func allowedModels(_ providerId: String) -> [String]? { settings.allowedAIModels(providerId) }
     var openRouterKey: String? { Self.read("openrouter") }
+    var geminiKey: String? { Self.read("gemini") }
+    var claudeKey: String? { Self.read("claude") }
+    var chatGPTAccount: ChatGPTAccount? {
+        guard let raw = Self.read("chatgpt") else { return nil }
+        return try? JSONDecoder().decode(ChatGPTAccount.self, from: Data(raw.utf8))
+    }
+
+    @discardableResult func saveChatGPTAccount(_ account: ChatGPTAccount?) -> Bool {
+        guard let account else { return Self.write("chatgpt", nil) }
+        guard let data = try? JSONEncoder().encode(account) else { return false }
+        return Self.write("chatgpt", String(decoding: data, as: UTF8.self))
+    }
     #if CHIMERA_STANDALONE
     private var connection: [String: String]? {
         guard let value = Self.read("customConnection") else { return nil }
@@ -34,8 +47,16 @@ final class KeychainCredentials: AICredentials {
         var result: AnyObject?
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                     kSecAttrAccount as String: account, kSecReturnData as String: true]
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecSuccess, let data = result as? Data {
+            return String(data: data, encoding: .utf8)
+        }
+        #if targetEnvironment(simulator)
+        if status == errSecMissingEntitlement {
+            return simulatorFallbackRead(account)
+        }
+        #endif
+        return nil
     }
 
     @discardableResult static func write(_ account: String, _ value: String?) -> Bool {
@@ -43,25 +64,68 @@ final class KeychainCredentials: AICredentials {
                                     kSecAttrAccount as String: account]
         guard let value, !value.isEmpty else {
             let status = SecItemDelete(query as CFDictionary)
+            #if targetEnvironment(simulator)
+            if status == errSecMissingEntitlement { return simulatorFallbackWrite(account, nil) }
+            #endif
             return status == errSecSuccess || status == errSecItemNotFound
         }
         let attributes: [String: Any] = [kSecValueData as String: Data(value.utf8),
                                          kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
         let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        #if targetEnvironment(simulator)
+        if status == errSecMissingEntitlement { return simulatorFallbackWrite(account, value) }
+        #endif
         guard status == errSecItemNotFound else { return status == errSecSuccess }
-        return SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil) == errSecSuccess
+        let addStatus = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
+        #if targetEnvironment(simulator)
+        if addStatus == errSecMissingEntitlement { return simulatorFallbackWrite(account, value) }
+        #endif
+        return addStatus == errSecSuccess
     }
+
+    #if targetEnvironment(simulator)
+    /// Unsigned simulator builds lack Keychain entitlements (`errSecMissingEntitlement`); never compiled for physical devices.
+    private static var simulatorFallbackURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Chimera", isDirectory: true)
+            .appendingPathComponent(".sim-keychain.json")
+    }
+
+    private static func simulatorFallbackRead(_ account: String) -> String? {
+        guard let data = try? Data(contentsOf: simulatorFallbackURL),
+              let dict = try? JSONDecoder().decode([String: String].self, from: data) else { return nil }
+        return dict[account]
+    }
+
+    private static func simulatorFallbackWrite(_ account: String, _ value: String?) -> Bool {
+        let url = simulatorFallbackURL
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var dict = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+        dict[account] = value
+        guard let data = try? JSONEncoder().encode(dict) else { return false }
+        return (try? data.write(to: url, options: .atomic)) != nil
+    }
+    #endif
 }
+
+extension KeychainCredentials: ChatGPTAccountStore {}
 
 #if CHIMERA_STANDALONE
 extension KeychainCredentials: AIServiceStore {
     func saveKey(_ key: String, url: String?, provider: String) -> Bool {
-        guard provider == "custom" else { return Self.write("openrouter", key) }
-        guard let url, let value = try? JSONEncoder().encode(["url": url, "key": key]) else { return false }
-        return Self.write("customConnection", String(decoding: value, as: UTF8.self))
+        if provider == "custom" {
+            guard let url, let value = try? JSONEncoder().encode(["url": url, "key": key]) else { return false }
+            return Self.write("customConnection", String(decoding: value, as: UTF8.self))
+        }
+        guard ["openrouter", "gemini", "claude"].contains(provider) else { return false }
+        return Self.write(provider, key)
     }
 
-    func removeKey(_ provider: String) -> Bool { Self.write(provider == "custom" ? "customConnection" : "openrouter", nil) }
+    func removeKey(_ provider: String) -> Bool {
+        if provider == "custom" { return Self.write("customConnection", nil) }
+        guard ["chatgpt", "openrouter", "gemini", "claude"].contains(provider) else { return false }
+        return Self.write(provider, nil)
+    }
     func setAllowPaid(_ allow: Bool) { settings.openRouterAllowPaid = allow }
     func setExposure(_ exposure: String) { settings.aiExposure = exposure }
     func setDisabledProviders(_ providers: Set<String>) { settings.disabledAIProviders = providers }
@@ -85,6 +149,10 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
     weak var session: RuntimeSession?
     private var observers: [NSObjectProtocol] = []
     private var backgroundTasks: [String: UIBackgroundTaskIdentifier] = [:]
+    #if CHIMERA_STANDALONE
+    private var chatGPTSignInTask: Task<Void, Never>?
+    private weak var chatGPTSafari: SFSafariViewController?
+    #endif
 
     init(record: SubappRecord, model: AppModel, presenter: UIViewController) {
         self.record = record
@@ -112,7 +180,7 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
 
     func receive(_ message: String, session: RuntimeSession, reply: @escaping (String) -> Void) {
         self.session = session
-        guard message.utf8.count <= 1_000_000, let request = JSON.object(message), let id = request["id"] as? String,
+        guard message.utf8.count <= 20_000_000, let request = JSON.object(message), let id = request["id"] as? String,
               let action = request["action"] as? String else { return }
         let data = request["data"] as? [String: Any] ?? [:]
         func text(_ key: String) -> String? { data[key] as? String }
@@ -124,7 +192,7 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
             Task {
                 do {
                     let models = try await engine.models(providerId)
-                    respond(reply, id, "result", ["models": models.map { ["id": $0.id, "name": $0.name, "reasoningLevels": $0.reasoningLevels] }])
+                    respond(reply, id, "result", ["models": models.map { $0.json() }])
                 } catch let failure as AIFailure {
                     fail(reply, id, failure.code, failure.message)
                 } catch {
@@ -132,7 +200,8 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
                 }
             }
         case "capabilities":
-            var features: [String: Any] = ["sessions": 1, "idle": "visible", "maxOutputUnits": AIEngine.maxOutputUnits]
+            var features: [String: Any] = ["sessions": 1, "idle": "visible", "maxOutputUnits": AIEngine.maxOutputUnits,
+                                           "images": AIImage.capabilities]
             #if CHIMERA_STANDALONE
             features["services"] = 2
             #endif
@@ -155,9 +224,10 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
                         }
                         respond(reply, id, "result", ["sessionId": try engine.beginSession(appId: record.id, providerId: providerId, model: modelId)])
                     } else {
+                        let images = try AIImage.parse(data["images"])
                         let requestId = try engine.start(appId: record.id, providerId: providerId, model: modelId,
                                                          instructions: text("instructions") ?? "", input: text("input") ?? "",
-                                                         effort: text("reasoningEffort"), sessionId: text("sessionId"))
+                                                         effort: text("reasoningEffort"), sessionId: text("sessionId"), images: images)
                         holdBackground(requestId, title: text("title"))
                         respond(reply, id, "result", requestId)
                         session.broadcast(JSON.string(["event": "status", "id": requestId, "data": ["status": "running"]]) ?? "")
@@ -225,11 +295,14 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
                     try list.setAllowPaid(allow)
                     done()
                 case "servicesDisconnect":
+                    if providerId == "chatgpt", let chatGPT = model.chatGPT {
+                        await chatGPT.signOut()
+                    }
                     try list.disconnect(providerId)
                     done()
                 default:
                     let models = try await list.models(providerId)
-                    respond(reply, id, "result", ["models": models.map { ["id": $0.id, "name": $0.name, "reasoningLevels": $0.reasoningLevels] }])
+                    respond(reply, id, "result", ["models": models.map { $0.json() }])
                 }
             } catch let failure as AIFailure {
                 fail(reply, id, failure.code, failure.message)
@@ -245,8 +318,13 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
             throw AIFailure("not_visible", "Open the app to change settings.")
         }
         guard presenter.presentedViewController == nil else { throw AIFailure("busy", "Another window is open.") }
+        if provider == "chatgpt" {
+            try connectChatGPT(presenter: presenter)
+            return
+        }
         let custom = provider == "custom"
-        let alert = UIAlertController(title: custom ? "Custom endpoint" : "OpenRouter",
+        let titles = ["openrouter": "OpenRouter", "gemini": "Gemini", "claude": "Claude", "custom": "Custom endpoint"]
+        let alert = UIAlertController(title: titles[provider] ?? provider,
                                       message: problem ?? "The key is stored in this device’s Keychain.", preferredStyle: .alert)
         if custom {
             alert.addTextField { [model] field in
@@ -273,6 +351,44 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
         })
         alert.overrideUserInterfaceStyle = model.dialogStyle
         presenter.present(alert, animated: true)
+    }
+
+    private func connectChatGPT(presenter: UIViewController) throws {
+        guard let chatGPT = model.chatGPT else { throw AIFailure("unknown_provider", "Unknown AI provider.") }
+        chatGPTSignInTask?.cancel()
+        let server = try ChatGPTLoopbackServer(appName: model.name)
+        let hostId = chatGPT.account?.hostId ?? "urn:uuid:\(UUID().uuidString.lowercased())"
+        let attempt = ChatGPTOAuthAttempt(redirectURI: server.redirectURI, hostId: hostId,
+                                          existing: chatGPT.account, agentName: model.name)
+        let safari = SFSafariViewController(url: attempt.authorizationURL())
+        safari.delegate = self
+        safari.dismissButtonStyle = .cancel
+        safari.overrideUserInterfaceStyle = model.dialogStyle
+        chatGPTSafari = safari
+        model.services.chatGPTConnecting = true
+        model.connectionChanged()
+        presenter.present(safari, animated: true)
+
+        chatGPTSignInTask = Task { @MainActor [weak self, weak safari] in
+            defer {
+                self?.model.services.chatGPTConnecting = false
+                self?.chatGPTSignInTask = nil
+                self?.model.connectionChanged()
+            }
+            do {
+                let result = try await server.awaitCallback(attempt: attempt)
+                safari?.dismiss(animated: true)
+                switch result {
+                case .denied:
+                    return
+                case .success(let code, let clientId):
+                    _ = try await chatGPT.exchange(attempt: attempt, code: code, clientId: clientId)
+                    self?.model.services.chatGPTConnected()
+                }
+            } catch {
+                safari?.dismiss(animated: true)
+            }
+        }
     }
     #endif
 
@@ -307,12 +423,27 @@ final class AIChannel: NSObject, RuntimeChannel, ClosableChannel {
 
     /// Closing the screen cancels this app's unfinished requests, like swiping its task away.
     func close() {
+        #if CHIMERA_STANDALONE
+        chatGPTSignInTask?.cancel()
+        chatGPTSignInTask = nil
+        #endif
         engine.cancelApp(record.id)
         for id in Array(backgroundTasks.keys) { releaseBackground(id) }
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
     }
 }
+
+#if CHIMERA_STANDALONE
+extension AIChannel: SFSafariViewControllerDelegate {
+    nonisolated func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+        Task { @MainActor [weak self] in
+            self?.chatGPTSignInTask?.cancel()
+            self?.chatGPTSignInTask = nil
+        }
+    }
+}
+#endif
 
 #if !CHIMERA_STANDALONE
 struct AISettingsSection: View {

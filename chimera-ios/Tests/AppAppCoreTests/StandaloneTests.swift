@@ -61,4 +61,17 @@ import Testing
         #expect(try files.readText("data/stories.json") == "[1]")
         #expect(try files.readText("index.html") == "version one")
     }
+
+    @Test func clipboardBridgeReadsAndEnforcesLimit() throws {
+        let root = try temporaryDirectory()
+        let bundle = try fixture(root)
+        let record = try StandaloneWorkspace.open(payload: bundle.root, root: root)
+        let bridge = StorageBridge(record: record, notifications: nil, storageDirectory: root, log: { _ in })
+
+        #expect(bridge.call(method: "readClipboardText", argsJSON: "[]").contains(#"\"error\":\"unavailable\""#))
+        bridge.readClipboard = { "Hello clipboard" }
+        #expect(bridge.call(method: "readClipboardText", argsJSON: "[]").contains("Hello clipboard"))
+        bridge.readClipboard = { String(repeating: "a", count: StorageBridge.maxClipboardChars + 1) }
+        #expect(bridge.call(method: "readClipboardText", argsJSON: "[]").contains(#"\"error\":\"too_large\""#))
+    }
 }

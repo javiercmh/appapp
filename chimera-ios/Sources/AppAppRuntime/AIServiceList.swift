@@ -30,7 +30,19 @@ public final class AIServiceList {
         self.changed = changed
     }
 
-    private static let names = ["openrouter": "OpenRouter", "custom": "Custom endpoint"]
+    private static let names = [
+        "chatgpt": "ChatGPT",
+        "openrouter": "OpenRouter",
+        "gemini": "Gemini",
+        "claude": "Claude",
+        "custom": "Custom endpoint",
+    ]
+    public var chatGPTConnecting = false
+    private static let keyURLs = [
+        "openrouter": "https://openrouter.ai/settings/keys",
+        "gemini": "https://aistudio.google.com/apikey",
+        "claude": "https://platform.claude.com/settings/keys",
+    ]
 
     /// The page names a custom endpoint `custom`, `custom:new` or `custom:<id>`; this host keeps one.
     public func resolve(_ providerId: String) throws -> String {
@@ -43,16 +55,20 @@ public final class AIServiceList {
         let services: [[String: Any]] = engine.providers.compactMap { provider in
             // An endpoint that was never added is not a service yet.
             if provider.id == "custom" && !provider.connected { return nil }
+            let status: String
+            if let chatGPT = provider as? ChatGPTProvider {
+                status = chatGPTConnecting ? "connecting" : chatGPT.status
+            } else {
+                status = provider.connected ? "connected" : "not_connected"
+            }
             var item: [String: Any] = [
                 "id": provider.id, "name": Self.names[provider.id] ?? provider.name, "kind": provider.id,
-                "status": provider.connected ? "connected" : "not_connected", "connected": provider.connected,
-                "enabled": provider.connected && !store.disabledProviders.contains(provider.id),
+                "status": status, "connected": status == "connected",
+                "enabled": status == "connected" && !store.disabledProviders.contains(provider.id),
             ]
             if let models = store.allowedModels(provider.id) { item["models"] = models }
-            if provider.id == "openrouter" {
-                item["allowPaid"] = store.allowPaidOpenRouter
-                item["keyUrl"] = "https://openrouter.ai/settings/keys"
-            }
+            if let keyURL = Self.keyURLs[provider.id] { item["keyUrl"] = keyURL }
+            if provider.id == "openrouter" { item["allowPaid"] = store.allowPaidOpenRouter }
             if provider.id == "custom", let url = store.customBaseURL { item["url"] = url }
             return item
         }
@@ -89,6 +105,11 @@ public final class AIServiceList {
         store.setDisabledProviders(store.disabledProviders.subtracting([id]))
         applied()
         return id
+    }
+
+    public func chatGPTConnected() {
+        store.setDisabledProviders(store.disabledProviders.subtracting(["chatgpt"]))
+        applied()
     }
 
     public func disconnect(_ providerId: String) throws {

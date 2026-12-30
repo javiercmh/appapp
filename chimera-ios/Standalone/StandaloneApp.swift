@@ -8,7 +8,7 @@ struct StandaloneConfig: Decodable {
     let ai: AI?
     let ui: UI?
 
-    var declaredProviders: [String] { ai?.providers ?? ["chatgpt", "openrouter", "custom"] }
+    var declaredProviders: [String] { ai?.providers ?? ["chatgpt", "openrouter", "gemini", "claude", "custom"] }
 }
 
 @MainActor
@@ -25,12 +25,17 @@ final class AppModel: ObservableObject {
     private var opening = false
     var providers: [String] { ai.providers.map(\.id) }
     var aiAvailable: Bool { !providers.isEmpty }
+    var chatGPT: ChatGPTProvider? { ai.providers.first { $0.id == "chatgpt" } as? ChatGPTProvider }
     var dialogStyle: UIUserInterfaceStyle { dialogScheme == .dark ? .dark : dialogScheme == .light ? .light : .unspecified }
     private(set) lazy var services = AIServiceList(
         engine: ai, store: aiCredentials,
         verify: { [aiCredentials] provider, key, url in
-            if provider == "custom" { _ = try await CustomEndpointProvider(credentials: aiCredentials).verify(base: url ?? "", key: key) }
-            else { try await OpenRouterProvider(credentials: aiCredentials).verify(key: key) }
+            switch provider {
+            case "custom": _ = try await CustomEndpointProvider(credentials: aiCredentials).verify(base: url ?? "", key: key)
+            case "gemini": _ = try await GeminiProvider(credentials: aiCredentials).verify(key: key)
+            case "claude": _ = try await ClaudeProvider(credentials: aiCredentials).verify(key: key)
+            default: try await OpenRouterProvider(credentials: aiCredentials).verify(key: key)
+            }
         },
         changed: { [unowned self] in connectionChanged() })
     var name: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "App" }
@@ -51,7 +56,13 @@ final class AppModel: ObservableObject {
             launchError = "Could not read the bundled host configuration. \(error.localizedDescription)"
         }
 
-        let supported: [AIProvider] = [OpenRouterProvider(credentials: credentials), CustomEndpointProvider(credentials: credentials)]
+        let supported: [AIProvider] = [
+            ChatGPTProvider(store: credentials),
+            OpenRouterProvider(credentials: credentials),
+            GeminiProvider(credentials: credentials),
+            ClaudeProvider(credentials: credentials),
+            CustomEndpointProvider(credentials: credentials),
+        ]
         let declared = config?.declaredProviders ?? []
         ai = AIEngine(credentials: credentials, providers: supported.filter { declared.contains($0.id) })
         ai.onFinished = { id, _ in
@@ -132,7 +143,8 @@ private struct StandaloneScreen: View {
 
     var body: some View {
         StandaloneRuntime(record: record, model: model)
-            .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+            .ignoresSafeArea(.container, edges: .all)
+            .preferredColorScheme(model.dialogScheme)
     }
 }
 
