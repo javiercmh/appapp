@@ -293,6 +293,8 @@
     <string name="update_status_pinned">Pinned to commit %1$s</string>
     <string name="settings_auto_updates_title">Check for updates automatically</string>
     <string name="settings_auto_updates_summary">Checks this app and App² periodically when you open an app.</string>
+    <string name="settings_pull_updates_title">Pull down to check for updates</string>
+    <string name="settings_pull_updates_summary">Pull down on the library to check for App² and app updates.</string>
     <string name="subapp_update_banner_both">Updates available (%1$s &amp; App²)</string>
     <string name="updates_both_title">2 updates available</string>
     <string name="updates_both_order">App² installs first, then %1$s.</string>

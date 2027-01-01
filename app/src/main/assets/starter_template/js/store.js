@@ -7,6 +7,7 @@ const FILE = 'data/entries.json';
 const ACCENT_KEY = 'demo.accent';
 const THEME_KEY = 'demo.theme';
 const TIP_KEY = 'demo.tip.v3';
+const PULL_UPDATE_KEY = 'demo.pullToCheckUpdates';
 
 // Long edge in pixels. A raw camera photo is several megabytes; bridge calls are synchronous
 // and block the JS thread, so always downscale before saving. See AGENTS.md §4.
@@ -134,6 +135,14 @@ export function dismissTip() {
 
 export function resetTip() {
   bridge.removePref(TIP_KEY);
+}
+
+export function pullToCheckUpdates() {
+  return bridge.loadPref(PULL_UPDATE_KEY, '1') !== '0';
+}
+
+export function setPullToCheckUpdates(enabled) {
+  bridge.savePref(PULL_UPDATE_KEY, enabled ? '1' : '0');
 }
 
 // AI request handles and results are inspectable, exportable JSON, never credentials.

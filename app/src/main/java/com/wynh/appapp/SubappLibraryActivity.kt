@@ -219,6 +219,7 @@ class SubappLibraryActivity : AppCompatActivity() {
     private lateinit var touchHelper: ItemTouchHelper
     private var reorderOriginal = emptyList<SubappRecord>()
     private var dragCancelled = false
+    private var draggingOrder = false
     private val stableIds = mutableMapOf<String, Long>()
     private var updateCheckJob: Job? = null
     private var updateCheckBusy = false
@@ -490,6 +491,7 @@ class SubappLibraryActivity : AppCompatActivity() {
             override fun onSelectedChanged(holder: RecyclerView.ViewHolder?, actionState: Int) {
                 super.onSelectedChanged(holder, actionState)
                 if (actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+                    draggingOrder = true
                     reorderOriginal = displayedRecords.toList()
                     dragCancelled = false
                     holder?.itemView?.translationZ = resources.displayMetrics.density * 12
@@ -499,15 +501,103 @@ class SubappLibraryActivity : AppCompatActivity() {
                     }
                     holder?.itemView?.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                 } else if (actionState == ItemTouchHelper.ACTION_STATE_IDLE) {
+                    draggingOrder = false
                     finishReorder(!dragCancelled)
                 }
             }
         })
         touchHelper.attachToRecyclerView(appList)
+        attachLibraryPullToRefresh()
         header.emptyImportApp.setOnClickListener { showNewAppMenu() }
 
         rowsReady = true
         refreshRows()
+    }
+
+    private fun attachLibraryPullToRefresh() {
+        val density = resources.displayMetrics.density
+        val thresholdPx = 72f * density
+        val maxOffsetPx = 36f * density
+        val touchSlopPx = android.view.ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+        val pull = com.wynh.appapp.updates.PullToRefreshState(touchSlopPx, thresholdPx)
+        val indicator = binding.pullUpdateIndicator
+        val canPull = {
+            settingsManager.pullToCheckUpdates && !updateCheckBusy && !draggingOrder &&
+                !appList.canScrollVertically(-1)
+        }
+        fun resetIndicator() {
+            pull.reset()
+            indicator.visibility = View.GONE
+            indicator.translationY = 0f
+            indicator.rotation = 0f
+        }
+        fun updateIndicator() {
+            val progress = pull.progress
+            indicator.visibility = View.VISIBLE
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                indicator.translationY = progress * maxOffsetPx
+                indicator.rotation = progress * 360f
+            } else {
+                indicator.translationY = maxOffsetPx
+                indicator.rotation = 0f
+            }
+        }
+        appList.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: android.view.MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        resetIndicator()
+                        if (e.pointerCount == 1) {
+                            pull.start(e.getPointerId(0), e.x, e.y, canPull())
+                        }
+                        return false
+                    }
+                    android.view.MotionEvent.ACTION_POINTER_DOWN,
+                    android.view.MotionEvent.ACTION_CANCEL -> {
+                        resetIndicator()
+                        return false
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        if (e.pointerCount != 1) { resetIndicator(); return false }
+                        val idx = e.findPointerIndex(pull.activePointerId)
+                        if (idx < 0) { resetIndicator(); return false }
+                        val claimed = pull.move(e.getX(idx), e.getY(idx), canPull())
+                        if (claimed) updateIndicator()
+                        return claimed
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val ready = pull.release(canPull())
+                        resetIndicator()
+                        if (ready) refreshAll()
+                        return false
+                    }
+                }
+                return false
+            }
+
+            override fun onTouchEvent(rv: RecyclerView, e: android.view.MotionEvent) {
+                when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        if (e.pointerCount != 1) { resetIndicator(); return }
+                        val idx = e.findPointerIndex(pull.activePointerId)
+                        if (idx < 0) { resetIndicator(); return }
+                        if (pull.move(e.getX(idx), e.getY(idx), canPull())) updateIndicator()
+                        else resetIndicator()
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val ready = pull.release(canPull())
+                        resetIndicator()
+                        if (ready) refreshAll()
+                    }
+                    android.view.MotionEvent.ACTION_CANCEL,
+                    android.view.MotionEvent.ACTION_POINTER_DOWN -> resetIndicator()
+                }
+            }
+
+            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+                if (disallowIntercept) resetIndicator()
+            }
+        })
     }
 
     private fun updateRefreshIndicator() {
@@ -592,16 +682,12 @@ class SubappLibraryActivity : AppCompatActivity() {
             }
 
             when {
-                found.isNotEmpty() -> {
-                    val text = resources.getQuantityString(R.plurals.updates_subapps_found, found.size, found.size)
-                    Snackbar.make(binding.libraryContent, text, Snackbar.LENGTH_LONG)
-                        .setAction(R.string.updates_snackbar_review) {
-                            val host = hostUpdateRelease
-                            if (host != null) reviewHostUpdate(host) else reviewUpdates(found)
-                        }
-                        .show()
+                hostNewer || found.isNotEmpty() -> {
+                    if (!isFinishing && !isDestroyed) {
+                        val host = hostUpdateRelease
+                        if (host != null) reviewHostUpdate(host) else reviewUpdates(found)
+                    }
                 }
-                hostNewer -> Unit
                 hostFailed && failures == apps.size -> {
                     Snackbar.make(binding.libraryContent, R.string.updates_snackbar_failed, Snackbar.LENGTH_SHORT).show()
                 }
@@ -690,6 +776,10 @@ class SubappLibraryActivity : AppCompatActivity() {
         dialog.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.settings_switch_auto_updates)?.apply {
             isChecked = settingsManager.autoCheckUpdates
             setOnCheckedChangeListener { _, checked -> settingsManager.autoCheckUpdates = checked }
+        }
+        dialog.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.settings_switch_pull_updates)?.apply {
+            isChecked = settingsManager.pullToCheckUpdates
+            setOnCheckedChangeListener { _, checked -> settingsManager.pullToCheckUpdates = checked }
         }
         dialog.findViewById<View>(R.id.settings_btn_privacy_policy)?.setOnClickListener {
             try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.settings_privacy_policy_url)))) }

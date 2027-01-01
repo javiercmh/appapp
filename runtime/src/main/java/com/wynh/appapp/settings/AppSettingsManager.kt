@@ -23,6 +23,7 @@ class AppSettingsManager(private val context: Context) {
         const val KEY_MAX_HISTORY_SNAPSHOTS = "max_history_snapshots"
         const val KEY_LAST_BACKUP_AT = "last_backup_at_millis"
         const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+        const val KEY_PULL_TO_CHECK_UPDATES = "pull_to_check_updates"
         const val KEY_LAST_HOST_AUTO_CHECK = "last_host_auto_check_at_millis"
         const val KEY_DISMISSED_HOST_TAG = "dismissed_host_update_tag"
         const val KEY_CACHED_HOST_RELEASE = "cached_host_update_release"
@@ -50,6 +51,12 @@ class AppSettingsManager(private val context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, false)
         set(value) {
             prefs.edit { putBoolean(KEY_AUTO_CHECK_UPDATES, value) }
+        }
+
+    var pullToCheckUpdates: Boolean
+        get() = prefs.getBoolean(KEY_PULL_TO_CHECK_UPDATES, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_PULL_TO_CHECK_UPDATES, value) }
         }
 
     var lastHostAutoCheckAtMillis: Long

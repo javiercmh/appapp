@@ -768,6 +768,8 @@ export async function refreshHostSettings() {
       }
       const btn = $('settings-btn-updates');
       if (btn) btn.onclick = () => updateScreens.open().catch((err) => toast(err.message));
+      const pullToggle = $('pull-to-check-updates');
+      if (pullToggle) pullToggle.checked = store.pullToCheckUpdates();
     }
   }
 }
@@ -800,6 +802,15 @@ export function initSettings() {
   colorSchemeQuery?.addEventListener('change', () => {
     if (store.theme() === 'system') applyTheme('system');
   });
+  updateScreens.attachPull({
+    target: $('pane-demo'),
+    enabled: () => store.pullToCheckUpdates()
+  });
+  const pullToggle = $('pull-to-check-updates');
+  if (pullToggle) {
+    pullToggle.checked = store.pullToCheckUpdates();
+    pullToggle.addEventListener('change', (e) => store.setPullToCheckUpdates(e.target.checked));
+  }
   applyTheme(store.theme());
   refreshHostSettings();
 }
