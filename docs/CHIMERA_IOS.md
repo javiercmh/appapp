@@ -87,8 +87,11 @@ and returns raw lines with confidences and top-left boxes; joining them is the s
   interruptions. Check notification denial and revocation in iOS Settings, offline reading and data restore.
 - With authorized test accounts, verify provider connection, removing and turning off a service, generation,
   cancellation, network loss and foreground recovery. Test free and paid limits separately.
-- Review vocabulary licensing before distribution. The current LingoMage repository documents
-  non-commercial datasets. Review the [privacy policy](https://github.com/javiercmh/lingomage/blob/main/PRIVACY.md) against the final
+- Review vocabulary licensing before distribution. LingoMage 1.19.0 and earlier package word lists for
+  non-commercial use only. Later versions (from LingoMage commit `7e5e7c08`) package only lists that allow
+  commercial use, with credit to the sources and changed lists under the same license. Check the
+  [License section](https://github.com/javiercmh/lingomage#license) of the version you package.
+- Review the [privacy policy](https://github.com/javiercmh/lingomage/blob/main/PRIVACY.md) against the final
   providers and check that it is published before submission.
 - Confirm the bundle ID and team, install signing credentials, and use a unique build number.
   From the App² repository root, with CHIMERA_IOS_DEVELOPMENT_TEAM set, run the following command.
